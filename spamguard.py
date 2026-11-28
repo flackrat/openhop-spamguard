@@ -81,7 +81,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.56.0"
+VERSION = "6.57.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.5.0"
@@ -2577,7 +2577,7 @@ class Event:
                  "name_score", "random", "obfuscated", "matched", "campaign", "exempt", "recorded", "logged", "packet", "seen_at",
                  "length", "leaked", "known_then", "in_passing", "local", "sent_ts", "replay", "unverified", "keyed", "machine", "rssi", "snr",
                  "direction", "copy", "reaction", "mode_then", "trust_then", "chan_then", "way_known", "new_via",
-                 "replay_watch")
+                 "replay_watch", "xp_counted")
 
     def __init__(self, ts, path, sender, text, channel):
         self.ts = ts
@@ -2602,6 +2602,7 @@ class Event:
         self.way_known: Optional[int] = None     # known names that came in by the same first repeater this week
         self.new_via: Optional[int] = None       # new names that came in that way in the last hour
         self.replay_watch: Optional[dict] = None  # replay watch: this packet looks like an old one sent again
+        self.xp_counted = False   # counted in the experimental settings' weekly lines
         self.in_passing = False                   # held only for passing THROUGH a blocked repeater
         self.campaign: Optional[int] = None
         self.exempt = False
@@ -2819,6 +2820,7 @@ class SpamGuard:
         # duplicate memory, and what was flagged. Flags only; nothing is held because of them.
         self.rw_seen: collections.OrderedDict[bytes, int] = collections.OrderedDict()
         self.rw_adv: dict[str, int] = {}     # node key -> newest advert time heard
+        self.rw_way: collections.OrderedDict[bytes, str] = collections.OrderedDict()   # first repeater it came by (not saved)
         self.rw_flags: collections.deque = collections.deque(maxlen=300)
         self._rw_saved = 0.0
         self._rw_loaded = False
@@ -5753,6 +5755,8 @@ class SpamGuard:
                 "junk": "Random keyboard symbols from a name SpamGuard doesn't know",
                 "spoof": "A copy of a nearby person's name, arriving from far away"}
     Q_STATUSES = ("stopped", "held", "letthrough", "genuine")
+    Q_UNLISTED_NEW = "A new arrival"          # left off Missed spam by newcomer_quiet (experimental)
+    Q_UNLISTED_BOTSAFE = "On a Bot-safe channel"   # left off Missed spam: copied greetings are normal there
 
     def _q_classify(self, m: dict) -> tuple:
         """(status, reason) for one message: stopped (spam SpamGuard held back), held (possibly genuine,
@@ -5768,10 +5772,10 @@ class SpamGuard:
         if spammy and not m.get("known") and not m.get("obfuscated"):
             text = str(m.get("text") or "")
             if (m.get("channel") or "Public") in self.botsafe_channels:
-                return "genuine", "On a Bot-safe channel, where many names sending the same words is normal. Passed on as normal"
+                return "genuine", self.Q_UNLISTED_BOTSAFE + ", where many names sending the same words is normal. Passed on as normal"
             if self.cfg.get("newcomer_quiet") and int(m.get("way_known") or 0) >= 1 and int(m.get("new_via") or 99) < 2 \
                     and not URL.search(text) and not WEB_ADDRESS.search(text):
-                return "genuine", "A new arrival that came in the way people SpamGuard knows come in. Passed on as normal"
+                return "genuine", self.Q_UNLISTED_NEW + " that came in the way people SpamGuard knows come in. Passed on as normal"
         if spammy and not m.get("known"):
             why = ("Hidden or look-alike characters in the name" if m.get("obfuscated")
                    else "The same message as other names" if (m.get("campaign_senders") or 0) >= 2
@@ -5842,7 +5846,7 @@ class SpamGuard:
         """One list of channel messages, like a mail quarantine. Filters: status, words, route codes (where
         it entered the mesh), names (a repeat spammer), 1 or 7 days, and copies of one message grouped."""
         status = body.get("status") or "all"
-        if status not in ("all", "review", "reviewed", "matched") + self.Q_STATUSES:
+        if status not in ("all", "review", "reviewed", "matched", "unlisted") + self.Q_STATUSES:
             raise ValueError("Unknown filter")
         packets = {str(x) for x in (body.get("packets") or [])[:500] if x}
         days = 7 if int(body.get("days") or 1) >= 7 else 1
@@ -5854,6 +5858,7 @@ class SpamGuard:
         raw, source = self._q_rows(days)
         counts = {k: 0 for k in self.Q_STATUSES}
         counts["review"] = counts["reviewed"] = counts["matched"] = 0
+        counts["unlisted_new"] = counts["unlisted_botsafe"] = 0
         ask_missed = bool(self.cfg.get("review_missed"))
         picked = []
         # What you have already answered: a message and its copies leave "To review" once any one of them is marked
@@ -5888,6 +5893,11 @@ class SpamGuard:
             if packets and str(m.get("packet") or "") not in packets:
                 continue
             st, why = self._q_classify(m)
+            unlisted = "new" if why.startswith(self.Q_UNLISTED_NEW) else "botsafe" if why.startswith(self.Q_UNLISTED_BOTSAFE) else None
+            if unlisted:
+                counts["unlisted_" + unlisted] += 1
+            if status == "unlisted" and not unlisted:
+                continue
             if st == "genuine" and (m.get("sender"), normalise(str(m.get("text") or ""))) in repeated:
                 st, why = "letthrough", "An earlier copy of a message this name kept repeating"
             if codes and not (path and str(path[0]).upper() in codes and (st != "genuine" or names)):
@@ -5914,6 +5924,8 @@ class SpamGuard:
             elif status == "matched":
                 if not like:
                     continue
+            elif status == "unlisted":
+                pass
             elif done or like or (status == "review" and not todo) or (status not in ("all", "review") and st != status):
                 continue
             picked.append((m, st, why, like))
@@ -7064,6 +7076,7 @@ class SpamGuard:
                 forget_at = (v[1] or now) + self.LEARNING_KEEP_DAYS * 86400
             elif st == "known":
                 forget_at = (v[1] or now) + int(self.cfg.get("known_days", 30)) * 86400
+            la = self.lookalike_names(n, now, scores=True) if w else None
             out.append({"name": n, "standing": st2, "quiet": quiet, "why": why, "msgs": v[2], "first": v[0], "last": v[1],
                         "known": self.is_known(n), "trusted": n in self.allow_senders,
                         "trusted_on": sorted(self.trust_on.get(n) or ()) if n not in self.allow_senders else [],
@@ -7078,7 +7091,8 @@ class SpamGuard:
                         "warmth": self.warmth(n, st2, now),
                         "device": self.device_names(n, now),
                         "spam": self.spam_record(n, now) if st == "held" else None,
-                        "lookalikes": self.lookalike_names(n, now) if w else None,
+                        "lookalikes": [x[0] for x in la] if la is not None else None,
+                        "lookalike_pct": [x[1] for x in la] if la is not None else None,
                         "watch": ({"since": w["since"], "need": int(w.get("need", self.WATCH_DAYS)),
                                    "days": max(0, min(int(w.get("need", self.WATCH_DAYS)), int((now - w["clean_from"]) // 86400))),
                                    "ok": int(w.get("ok", 0)), "min_msgs": self.WATCH_MIN_MSGS, "times": int(w.get("times", 1)),
@@ -7104,7 +7118,7 @@ class SpamGuard:
     def _lookalike_key(name: str) -> str:
         return re.sub(r"[^a-z0-9]", "", strip_emoji(name).lower())
 
-    def lookalike_names(self, name: str, now: Optional[float] = None, limit: int = 10) -> list:
+    def lookalike_names(self, name: str, now: Optional[float] = None, limit: int = 10, scores: bool = False) -> list:
         """Other names heard this week that look like this one (the same words with a symbol or letter changed),
         not trusted and not already on watch: offered so a family of lookalike names can be watched in one go.
         A suggestion only; nothing changes until you choose it."""
@@ -7119,9 +7133,12 @@ class SpamGuard:
             if not v[1] or now - float(v[1]) > self.LOOKALIKE_DAYS * 86400:
                 continue
             k2 = self._lookalike_key(n)
-            if len(k2) >= 6 and difflib.SequenceMatcher(None, key, k2).ratio() >= self.LOOKALIKE_RATIO:
-                out.append((float(v[1]), n))
-        return [n for _, n in sorted(out, reverse=True)[:limit]]
+            if len(k2) >= 6:
+                r = difflib.SequenceMatcher(None, key, k2).ratio()
+                if r >= self.LOOKALIKE_RATIO:
+                    out.append((float(v[1]), n, round(100 * r)))
+        out = sorted(out, reverse=True)[:limit]
+        return [(n, pct) for _, n, pct in out] if scores else [n for _, n, _ in out]
 
     def _copied_names(self, now: float) -> set:
         """Names someone else has probably used (red) in the last week."""
@@ -7281,10 +7298,12 @@ class SpamGuard:
         except OSError as ex:
             log.debug("couldn't save the replay memory: %s", ex)
 
-    def _rw_flag(self, kind: str, p: dict, gap: float, **extra) -> dict:
+    def _rw_flag(self, kind: str, p: dict, gap: float, first_way: Optional[str] = None, **extra) -> dict:
         path = parse_path(p.get("original_path"))
+        hop = path[0] if path else "DIRECT"
         f = {"ts": round(float(p.get("timestamp") or time.time()), 1), "kind": kind, "gap": int(gap),
-             "packet": str(p.get("packet_hash") or ""), "hop": path[0] if path else "DIRECT", **extra}
+             "packet": str(p.get("packet_hash") or ""), "hop": hop, "hops": len(path),
+             "first_way": first_way, "same_way": None if first_way is None else first_way == hop, **extra}
         self.rw_flags.append(f)
         self.ev(dict({"type": "replay", "path": path}, **f))
         return f
@@ -7308,6 +7327,10 @@ class SpamGuard:
             self.rw_seen[k] = int(ts)
             while len(self.rw_seen) > self.RW_KEEP:
                 self.rw_seen.popitem(last=False)
+            path0 = parse_path(p.get("original_path"))
+            self.rw_way[k] = path0[0] if path0 else "DIRECT"
+            while len(self.rw_way) > self.RW_KEEP:
+                self.rw_way.popitem(last=False)
         elif ts - first >= self.RW_GAP and not p.get("is_duplicate") and not any(x["packet"] == h for x in self.rw_flags):
             extra = {}
             if ptype == PAYLOAD_TYPE_GRP_TXT:
@@ -7318,13 +7341,13 @@ class SpamGuard:
                 if dec:
                     extra = {"sender": dec.get("sender") or "?", "channel": dec.get("channel")}
                     if dec.get("signed"):
-                        self._rw_flag("signed", p, ts - first, **extra)
+                        self._rw_flag("signed", p, ts - first, self.rw_way.get(k), **extra)
                         return
             elif ptype == PAYLOAD_TYPE_ADVERT:
                 adv = self.parse_advert(bytes.fromhex(p.get("payload") or ""))
                 if adv:
                     extra = {"sender": adv.get("name") or adv["key"][:8]}
-            self._rw_flag("packet", p, ts - first, **extra)
+            self._rw_flag("packet", p, ts - first, self.rw_way.get(k), **extra)
             return
         if ptype == PAYLOAD_TYPE_ADVERT and first is None:
             adv = self.parse_advert(bytes.fromhex(p.get("payload") or ""))
@@ -7353,7 +7376,8 @@ class SpamGuard:
         return {"on": True, "packet": sum(1 for f in week if f["kind"] == "packet"),
                 "signed": sum(1 for f in week if f["kind"] == "signed"),
                 "advert": sum(1 for f in week if f["kind"] == "advert"), "days": days,
-                "latest": [{k: f.get(k) for k in ("ts", "kind", "gap", "sender", "channel", "hop")} for f in reversed(week)][:5],
+                "latest": [{k: f.get(k) for k in ("ts", "kind", "gap", "sender", "channel", "hop", "hops", "first_way", "same_way")}
+                           for f in reversed(week)][:5],
                 "remembered": len(self.rw_seen)}
 
     WAY_DAYS = 7
@@ -7539,6 +7563,9 @@ class SpamGuard:
             e.replay = bool(self.cfg.get("replay_guard", True)) and not e.local and not e.exempt and self.replay_of(e)
             trusted = e.sender in self.allow_senders or self.trusted_here(e.sender, e.channel)
             e.name_score = name_score(e.sender, self.name_res, bool(self.cfg.get("punct_names")))
+            if self.cfg.get("punct_names") and e.name_score >= self.cfg["name_score_threshold"] and key not in self.counted_packets \
+                    and name_score(e.sender, self.name_res) < self.cfg["name_score_threshold"]:
+                self._hist_bump(e.ts, "xn")   # counted as made up only because of the experimental check
             # Unreadable text only counts from names SpamGuard doesn't know: a regular whose radio sends
             # one garbled message is not a spammer.
             e.garbage = e.garbage and bool(self.cfg.get("detect_garbage", True)) and not trusted \
@@ -8180,6 +8207,36 @@ class SpamGuard:
         fams.append(f)
         return {"days": round(days, 1), "messages": msgs, "steady": steady, "families": fams,
                 "note": "Suggestions only. Nothing changes until you press the button."}
+
+    def _xp_count(self, events) -> None:
+        """New arrivals left off Missed spam, counted once each message has settled (campaigns have had time to show)."""
+        if not self.cfg.get("newcomer_quiet"):
+            return
+        now = time.time()
+        for e in events:
+            if e.xp_counted or now - e.ts < 120 or e.local:
+                continue
+            e.xp_counted = True
+            cc = self.clusters.get(e.campaign) if e.campaign is not None else None
+            m = {"caught_by": e.matched, "random": e.random, "obfuscated": e.obfuscated, "known": self.is_known(e.sender),
+                 "campaign_senders": len(cc["senders"]) if cc else 0, "channel": e.channel, "text": e.text,
+                 "way_known": e.way_known, "new_via": e.new_via, "machine": e.machine}
+            if self._q_classify(m)[1].startswith(self.Q_UNLISTED_NEW):
+                self._hist_bump(e.ts, "xq")
+
+    def experimental_week(self) -> dict:
+        """What each experimental setting did in the last 7 days, shown next to it, so you can judge whether to keep it."""
+        d = time.time() - 7 * 86400
+        c = self.cfg
+        rw = sum(1 for f in self.rw_flags if f["ts"] >= d)
+        n = {"punct_names": self._hist_sum("xn", d), "newcomer_quiet": self._hist_sum("xq", d),
+             "replay_watch": rw, "renew_holds": self._hist_sum("xr", d)}
+        text = {"punct_names": "{} message{} came from names of that shape and counted as made up",
+                "newcomer_quiet": "{} message{} from new arrivals left off Missed spam",
+                "replay_watch": "{} packet{} flagged as possible replays",
+                "renew_holds": "{} hold{} renewed while still catching spam"}
+        return {k: {"on": bool(c.get(k)), "n": v, "text": "Last 7 days: " + text[k].format(v, "" if v == 1 else "s") + "."}
+                for k, v in n.items()}
 
     def experiments_summary(self) -> dict:
         """What the experiments saw over the history kept, for the evidence log and the advisor."""
@@ -10087,6 +10144,7 @@ class SpamGuard:
 
         # 4. A spammer whose repeater keeps changing identity: unknown first repeaters, same onward route.
         self.record_routes(a["long"])
+        self._xp_count(a["long"])
         self.log_messages(a["long"])
         if self.evidence is not None:
             self.evidence.flush(keep_days=c["evidence_days"])
@@ -10399,6 +10457,7 @@ class SpamGuard:
                     life = max(self.KEEP_STEP, min(self.RENEW_STEP_MAX, float(b.get("ttl") or (b["expires"] - made))))
                     b["expires"] = min(now + life, made + self.RENEW_MAX)
                     b["renewed"] = int(b.get("renewed") or 0) + 1
+                    self._hist_bump(now, "xr")
                     if b["renewed"] == 1:
                         self.note(f"Kept blocking {self.describe(b)}: it is still catching spam, so it was renewed")
         # A sentence hold that has caught nothing for two days is let go instead of waiting out its fortnight. It comes
@@ -13394,6 +13453,7 @@ class SpamGuard:
             for k, b in sorted(self.blocks.items(), key=lambda kv: (rank.get(kv[1].get("source"), 2), -kv[1].get("hits", 0))):
                 blocks.append({"key": k, "kind": b["kind"], "value": b["value"], "source": b.get("source"),
                                "reason": b.get("reason"), "hits": b.get("hits", 0), "last_hit": b.get("last_hit"),
+                               "renewed": int(b.get("renewed") or 0), "last_spam": b.get("last_spam"),
                                "created": b["created"], "expires_in": round(b["expires"] - now),
                                "permanent": b["expires"] - now > PERMANENT_SECONDS / 2,
                                "action": b.get("action"), "effective": "paused" if c.get("paused") else self.rule_action(b),
@@ -13462,6 +13522,7 @@ class SpamGuard:
                 "botsafe_review": sorted(self.__dict__.get("botsafe_review") or ()),
                 "route_checks": self.route_check_status(),
                 "replay_watch": self.replay_watch_status(),
+                "experimental_week": self.experimental_week(),
                 "cross_channel_blocks": bool(c.get("cross_channel_blocks")),
                 "rule_summary": getattr(self, "rule_summary", None),
                 "profiles": {"list": [dict(v, name=k) for k, v in sorted(self.profiles.items())],
