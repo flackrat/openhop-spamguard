@@ -17,7 +17,7 @@ async def main():
         await pg.click('#qBulk [data-qb="spam"]'); await pg.wait_for_timeout(500)
         w=await pg.locator("#qBulkWarn").text_content() if await pg.locator("#qBulkWarn").count() else ""
         check(not sent,"the first press sends nothing")
-        check("6 different names" in w and "again" in w,f"it says how many names and asks again: {w!r}")
+        check("from 6 names" in w and "again" in w,f"it says how many names and asks again: {w!r}")
         await pg.click('#qBulk [data-qb="spam"]'); await pg.wait_for_timeout(1500)
         check(len(sent)==6,f"the second press answers them all ({len(sent)})")
         # ticking a different set asks again

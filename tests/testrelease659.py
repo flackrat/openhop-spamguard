@@ -68,12 +68,12 @@ g._save_state()
 st2=read_state(g.cfg["state_file"])
 text=json.dumps(st2)
 check("long_watch" in text,"the watch survives a restart")
-check(all(set(r)<= {"type","event","verdict","on_hours","limit","level","proposed","busy","flood_share","peak","stopped_24h","caught_24h","messages_24h","checks","would_raise","ts"} for r in g.evidence.rows if r.get("type")=="floodguard_watch"),"records hold only numbers")
+check(all(set(r)<= {"type","event","verdict","on_hours","limit","level","proposed","busy","flood_share","peak","stopped_24h","caught_24h","messages_24h","checks","would_raise","ts","hours_over_now","hours_over_proposed","stopped_in_freed_hours"} for r in g.evidence.rows if r.get("type")=="floodguard_watch"),"records hold only numbers")
 
 # --- off when FloodGuard is off
 m,g=setup(); g.cfg["floodguard"]=False; g.fg.update(limit=12,since=now-3*86400); g.fg_long_watch(now)
 check(not [r for r in g.evidence.rows if r.get("event")=="check"],"nothing recorded with FloodGuard off")
 
-check(sg.VERSION=="6.59.0" and sg.FLOODGUARD_VERSION=="1.7.0","versions")
+check(tuple(map(int,sg.VERSION.split(".")))>=(6,59,0) and tuple(map(int,sg.FLOODGUARD_VERSION.split(".")))>=(1,7,0),"versions")
 print(f"{ok} passed, {fail} failed")
 raise SystemExit(1 if fail else 0)

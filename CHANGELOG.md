@@ -15,6 +15,15 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.60.0
+
+Safer incident answers, and a better FloodGuard measurement:
+
+- **Incident answers ask more often.** An answer covering different messages now asks for a second press, even from one name, and says how many different messages and names it covers.
+- **Incidents say what is not shown.** When part of an incident is past the list's row limit, the screen says how many more messages belong to it and that an answer covers only the ones listed. The old warning could never appear.
+- **Take back says what it does.** It shows how many messages and names it covers, that a block or trust made by an answer is lifted, and that blocks from other sources stay.
+- **FloodGuard 1.7.1.** The long-limit watch now measures the past day hour by hour: hours over the level now, hours still over at the small rise, and messages stopped in hours the rise would have left alone. Still only a record; nothing is changed.
+
 ## v6.59.0
 
 Incidents on one screen, and a watch on a limit that stays on:

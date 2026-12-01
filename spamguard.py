@@ -82,10 +82,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.59.0"
+VERSION = "6.60.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.7.0"
+FLOODGUARD_VERSION = "1.7.1"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -4231,7 +4231,7 @@ class SpamGuard:
             return
         if not isinstance(w, dict):
             w = f["long_watch"] = {"started": since, "checks": 0, "last": 0.0, "would_raise": 0, "stopped": 0}
-            self.note("FloodGuard's limit has been on for over two days. SpamGuard is only watching what a small, capped rise would do, and changes nothing.")
+            self.note("FloodGuard's limit has been on for over two days. SpamGuard is only measuring what a small, capped rise would have changed, and changes nothing.")
         if now - float(w.get("last") or 0) < self.FG_LONG_CHECK:
             return
         w["last"] = now
@@ -4248,11 +4248,24 @@ class SpamGuard:
             verdict = "would_raise"
             w["would_raise"] = int(w.get("would_raise") or 0) + 1
         w["stopped"] = stopped
+        hours_now = hours_rise = freed = 0
+        for k, v in self.hist.items():
+            if int(k) < day or v.get("bz") is None:
+                continue
+            bz = float(v["bz"])
+            hours_now += bz >= level
+            if bz >= proposed:
+                hours_rise += 1
+            elif bz >= level:
+                freed += int(v.get("fc") or 0)   # stopped in an hour a higher level would not have limited
         w["last_verdict"] = {"verdict": verdict, "level": level, "proposed": proposed if verdict == "would_raise" else None, "at": now}
         self.ev({"type": "floodguard_watch", "event": "check", "verdict": verdict, "on_hours": round((now - since) / 3600, 1),
                  "limit": f.get("limit"), "level": level, "proposed": proposed if verdict == "would_raise" else None,
                  "busy": f.get("busy_now"), "flood_share": f.get("share_now"), "peak": f.get("peak"),
-                 "stopped_24h": stopped, "caught_24h": caught, "messages_24h": msgs})
+                 "stopped_24h": stopped, "caught_24h": caught, "messages_24h": msgs,
+                 # hour by hour over the last day: hours at or over the level now, hours still over at the proposed
+                 # level, and messages FloodGuard stopped in hours the proposed level would have left alone
+                 "hours_over_now": hours_now, "hours_over_proposed": hours_rise, "stopped_in_freed_hours": freed})
 
     # ---- FloodGuard learning: how busy this radio normally gets and how far packets normally come
     @staticmethod
@@ -6086,6 +6099,7 @@ class SpamGuard:
                     return gid
             groups.append((m.get("channel"), sh, len(groups)))
             return len(groups) - 1
+        over: list = []   # what did not fit under the row limit, so an incident can say how much of it is not shown
         for m, st, why, like in picked:
             text = str(m.get("text") or "")
             key = (st, m.get("channel"), normalise(text)[:120]) if grouped else id(m)
@@ -6096,6 +6110,8 @@ class SpamGuard:
                     r["_names"].add(m.get("sender"))
                 continue
             if len(rows) >= limit:
+                if len(over) < 2000:
+                    over.append((m, st))
                 continue
             path = m.get("path") or []
             r = index[key] = {"ts": m.get("ts"), "sender": m.get("sender"), "text": text[:300], "channel": m.get("channel"),
@@ -6118,7 +6134,14 @@ class SpamGuard:
             r["_all"] = {n for n in nm if n}
             r["names"] = sorted(r["_all"])[:6]
             r["evidence"] = self._q_evidence(r)
-        self._q_incidents(rows)
+        def find_group(m) -> Optional[int]:
+            n = normalise(str(m.get("text") or ""))
+            sh = shingles(n)
+            for ch, gsh, gid in groups:
+                if ch == m.get("channel") and (gsh == sh or (len(n) >= 8 and self._similar(sh, gsh, 0.6))):
+                    return gid
+            return None
+        self._q_incidents(rows, over, find_group)
         # similar messages side by side, so a group can be answered together; newest group first
         newest: dict = {}
         for r in rows:
@@ -6166,7 +6189,7 @@ class SpamGuard:
             con.append("openHop stopped it for its own reasons, not SpamGuard")
         return {"for": pro, "against": con}
 
-    def _q_incidents(self, rows: list) -> None:
+    def _q_incidents(self, rows: list, over: Optional[list] = None, find_group=None) -> None:
         """Join rows into incidents: similar messages, and the unknown names that sent them. A name SpamGuard knows
         never joins two incidents together, so a genuine person can't pull unrelated messages into one. Only
         for display and answering together: nothing is held or blocked because of it."""
@@ -6193,7 +6216,24 @@ class SpamGuard:
         comp: dict = {}
         for i, r in enumerate(rows):
             comp.setdefault(find(i), []).append(r)
-        for members in comp.values():
+        # messages past the row limit that would belong to an incident: counted, never listed
+        more: collections.Counter = collections.Counter()
+        if over and find_group:
+            by_group = {r["group"]: find(i) for i, r in enumerate(rows)}
+            by_name = {}
+            for i, r in enumerate(rows):
+                if not (r.get("known") or r.get("status") == "genuine"):
+                    for n in r["_all"]:
+                        by_name.setdefault(n, find(i))
+            for m, st in over:
+                gid = find_group(m)
+                root = by_group.get(gid) if gid is not None else None
+                n = m.get("sender")
+                if root is None and n not in (None, "?", "Unknown") and not m.get("known") and st != "genuine":
+                    root = by_name.get(n)
+                if root is not None:
+                    more[root] += 1
+        for root, members in comp.items():
             names, chans, hops, status = set(), set(), collections.Counter(), collections.Counter()
             for r in members:
                 names |= r["_all"]
@@ -6206,7 +6246,8 @@ class SpamGuard:
             info = {"incident": min(r["group"] for r in members), "incident_rows": len(members),
                     "incident_messages": sum(r["copies"] for r in members), "incident_names": len(names),
                     "incident_first": min(tss), "incident_last": max(tss), "incident_channels": sorted(chans)[:4],
-                    "incident_hops": hops.most_common(3), "incident_status": dict(status)}
+                    "incident_hops": hops.most_common(3), "incident_status": dict(status),
+                    "incident_kinds": len({r["group"] for r in members}), "incident_more": more.get(root, 0)}
             camp = self._incident_campaign(names)
             for r in members:
                 r.update(info)
