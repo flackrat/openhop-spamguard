@@ -19,11 +19,10 @@ back someone who has done nothing wrong. [Our principles](docs/principles.md) sa
    with what really happens.
 3. **Every decision explained and reversible.** For any held message: what happened, what it was based on,
    what was done, what else that affects, and how to undo it, all on one screen per incident.
-4. **New names handled gently.** A first ordinary message from someone new shouldn't need your attention, but
-   it never skips the checks that catch campaigns and repeats. This will be replayed on real, labelled traffic
-   before it ships.
+4. **An encrypted page.** HTTPS for the web page on the repeater, without making setup harder.
 5. **Keep pace with openHop.** Support each new openHop release, and use its own interfaces as they appear:
-   richer rule fields, and route traces for the optional route checks, which wait for them.
+   richer rule fields, separate hop limits for floods with no region, and route traces for the optional route
+   checks, which wait for them.
 6. **Detection separate from openHop.** Split the detection code from the openHop-specific parts, so it can be
    tested on its own and could later work with other MeshCore repeaters.
 7. **Published, repeatable measurements.** How often genuine messages are held, how much spam is caught, CPU,
