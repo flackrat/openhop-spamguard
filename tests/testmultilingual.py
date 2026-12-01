@@ -40,5 +40,15 @@ check(N("Café हिंदी")=="cafe हिंदी","accents dropped on the
 # different messages stay different
 for a,b in (("hindi","tamil"),("japanese","katakana"),("korean","chinese"),("arabic","hebrew")):
     check(N(S[a])!=N(S[b]),"%s and %s differ"%(a,b))
+# mixed scripts, combining marks, emoji and punctuation in one message
+mixed=[("Hello नमस्ते world","hello नमस्ते world"),("नमस्ते 🎉 prize!!!","नमस्ते prize"),("สวัสดี!!! ฟรี… รางวัล","สวัสดี ฟรี รางวัล"),
+       ("Cafe\u0301 नमस्ते","cafe नमस्ते"),("ドリーム ✨ キャンペーン!","ドリーム キャンペーン"),("க்\u200dஷ ok","க்ஷ ok"),
+       ("Ａｌｌ ＦＲＥＥ नमस्ते","all free नमस्ते"),("👨\u200d👩\u200d👧 नमस्ते 👍🏽 ok","नमस्ते ok"),("Ñandú नमस्ते","nandu नमस्ते"),
+       ("हिंदी, ไทย, 日本語 mixed","हिंदी ไทย 日本語 mixed")]
+for t,want in mixed:
+    check(N(t)==want,"mixed: %r gives %r, wanted %r"%(t,N(t),want))
+check(N("が")!=N("か") and N("ぱ")!=N("は"),"a kana sound mark still makes a different word")
+check(N("नमस्ते 🎉 prize")==N("नमस्ते prize!!") and N("स्वागत")!=N("सवागत"),"emoji and punctuation do not matter, a vowel sign does")
+check(N("\U0001F389\U0001F389")=="" ,"a message of only emoji has nothing left to compare")
 print(f"{ok} passed, {fail} failed")
 raise SystemExit(1 if fail else 0)

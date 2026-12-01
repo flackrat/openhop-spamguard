@@ -45,6 +45,29 @@ g.fg_long_watch(now)
 r=[x for x in g.evidence.rows if x.get("event")=="check"][0]
 check(r["hours_over_now"]==2 and r["hours_over_proposed"]==1 and r["stopped_in_freed_hours"]==7,"hour-level what-if: %s"%{k:r.get(k) for k in ("hours_over_now","hours_over_proposed","stopped_in_freed_hours")})
 check(g.cfg.get("flood_busy_percent")==g.cfg.get("flood_busy_percent") and g.fg["limit"]==12,"and still nothing changed")
+# --- the undo preview: what taking back an answer would lift and what stays
+m=mock(); g=guard(m,floodguard=False); g.poll_once()
+t0=time.time()
+g.blocks["text:made up"]={"kind":"text","value":"made up spam","source":"manual","created":t0,"expires":t0+3600,"hits":1,"id":2}
+g.blocks["hop:C4"]={"kind":"hop","value":"C4","source":"route-auto","created":t0,"expires":t0+3600,"hits":1,"id":3}
+g.allow_senders.add("Quarry Ann")
+g.verdict_done["pk1"]={"block":"text:made up","let_in":"Quarry Ann"}
+u=g._undo_view({"packet":"pk1","sender":"Quarry Ann","text":"x","caught_by":"hop:C4"},"spam")
+check(u and len(u["lift"])==1 and u["trust"]=="Quarry Ann" and len(u["stays"])==1,"undo preview lifts the block and trust it made and keeps the other: %s"%u)
+check(g._undo_view({"packet":"pk1","sender":"Quarry Ann","text":"x"},None) is None,"nothing to preview without an answer")
+before=set(g.blocks); g._undo_view({"packet":"pk1"},"spam"); check(set(g.blocks)==before and "pk1" in g.verdict_done,"reading the preview changes nothing")
+
+# --- the stopped packets keep how far they had come, and the watch reports it
+class Ev2:
+    def __init__(self): self.rows=[]
+    def add(self,r): self.rows.append(dict(r))
+    def flush(self,*a,**k): pass
+m=mock(); g=guard(m,floodguard=True); g.poll_once(); g.evidence=Ev2()
+now2=time.time(); h2=int(now2//3600)*3600
+g.hist.clear(); g.hist[str(h2-3600)]={"m":10,"fc":5,"bz":40,"fhp":{"3":2,"4":3}}; g.hist[str(h2-7200)]={"m":10,"fc":1,"bz":40,"fhp":{"3":1}}
+g.fg.update(limit=12,since=now2-3*86400); g.fg_long_watch(now2)
+rr=[x for x in g.evidence.rows if x.get("event")=="check"][0]
+check(rr.get("stopped_by_hops")=={"3":3,"4":3},"the watch record carries how far stopped packets had come: %s"%rr.get("stopped_by_hops"))
 import spamguard as sg
 check(sg.VERSION=="6.60.0" and sg.FLOODGUARD_VERSION=="1.7.1","versions")
 print(f"{ok} passed, {fail} failed")

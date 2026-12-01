@@ -23,6 +23,8 @@ check(r["live"] and r["catching"] and r["hold_hours"]==24.0,"a live, catching ru
 e=next(x for x in rep if x["key"]=="text:ended rule")
 check(not e["live"] and not e["catching"] and e["describe"] is None,"an ended, quiet rule says so")
 check(all(x["key"]!="mine" for x in rep) and r["messages"]==4,"your own messages are left out")
+check(r["repeats"]==2 and r["spam_rate"]==67 and r["age_days"]==0.0,"repeats, spam rate and age: %s"%{k:r[k] for k in ("repeats","spam_rate","age_days")})
+check(e["spam_rate"] is None and e["age_days"] is None,"no answers or no block: nothing made up")
 check(g.blocks==blocks_before,"reading the report changes no block")
 check(g.rule_report() is rep,"the report is kept for a couple of minutes")
 check("rule_report" in g.status(),"the status carries it") if hasattr(g,"status") else None

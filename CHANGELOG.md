@@ -21,8 +21,10 @@ Safer incident answers, and a better FloodGuard measurement:
 
 - **Incident answers ask more often.** An answer covering different messages now asks for a second press, even from one name, and says how many different messages and names it covers.
 - **Incidents say what is not shown.** When part of an incident is past the list's row limit, the screen says how many more messages belong to it and that an answer covers only the ones listed. The old warning could never appear.
-- **Take back says what it does.** It shows how many messages and names it covers, that a block or trust made by an answer is lifted, and that blocks from other sources stay.
-- **FloodGuard 1.7.1.** The long-limit watch now measures the past day hour by hour: hours over the level now, hours still over at the small rise, and messages stopped in hours the rise would have left alone. Still only a record; nothing is changed.
+- **Take back lists what it does.** Before you press, it names the blocks and trust that taking back would lift, and the blocks that stay because they came from somewhere else.
+- **Blocks table, more detail.** Each block also shows how many catches were repeats of a name already caught, how long it has been in place, and what share of the messages you answered were spam.
+- **People history.** A name's recent moves between stages (for example known, then on watch, then known again) are kept for thirty days and shown on People with a short reason. Reading only.
+- **FloodGuard 1.7.1.** The long-limit watch now measures the past day hour by hour: hours over the level now, hours still over at the small rise, and messages stopped in hours the rise would have left alone. The record also keeps how far the stopped messages had come, so a later version can replay the limit. Still only a record; nothing is changed.
 
 ## v6.59.0
 

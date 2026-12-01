@@ -74,6 +74,7 @@ async def main():
             check("Press again" in (await u.text_content()) and sum(1 for x,d in posts if x=="verdict" and '"none"' in (d or ""))==n0,"the first press only asks")
             uw=await pg.text_content("#qUndoWarn") if await pg.query_selector("#qUndoWarn") else ""
             check("removes your answers on 2 messages from 2 names" in uw and "stay" in uw,"the take-back says what it does: "+uw[:200])
+            check("Nothing else is lifted" in uw,"and says when nothing else is lifted: "+uw[:200])
             await u.click(); await pg.wait_for_timeout(1200)
             check(sum(1 for x,d in posts if x=="verdict" and '"none"' in (d or ""))>n0,"the second takes the answers back")
         check(not errs,"no page errors: %s"%errs)
