@@ -82,10 +82,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.58.0"
+VERSION = "6.59.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.6.0"
+FLOODGUARD_VERSION = "1.7.0"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -3331,7 +3331,7 @@ class SpamGuard:
         self.hist_mark = float(st.get("hist_mark") or 0)
         fg = st.get("floodguard") or {}
         if isinstance(fg, dict):
-            self.fg.update({k: v for k, v in fg.items() if k in ("limit", "since", "last_step", "mark", "peak", "episodes", "learn_start", "ready", "learnt", "learnt_at", "welcomed", "relearn", "v61", "busy_site")})
+            self.fg.update({k: v for k, v in fg.items() if k in ("limit", "since", "last_step", "mark", "peak", "episodes", "learn_start", "ready", "learnt", "learnt_at", "welcomed", "relearn", "v61", "busy_site", "long_watch", "long_last")})
             if not isinstance(self.fg.get("learnt"), dict):
                 self.fg["learnt"] = {}
             self.fg_hops = {k: {int(h): int(n) for h, n in v.items()} for k, v in (fg.get("hops") or {}).items()
@@ -3593,7 +3593,7 @@ class SpamGuard:
                     "daily": self.daily,
                     "hist_mark": self.hist_mark,
                     "interference": {k: self.jam.get(k) for k in ("mark", "since", "peak", "episodes", "backfilled")},
-                    "floodguard": {**{k: self.fg.get(k) for k in ("limit", "since", "last_step", "mark", "peak", "episodes", "learn_start", "ready", "learnt", "learnt_at", "welcomed", "relearn", "v61", "busy_site")},
+                    "floodguard": {**{k: self.fg.get(k) for k in ("limit", "since", "last_step", "mark", "peak", "episodes", "learn_start", "ready", "learnt", "learnt_at", "welcomed", "relearn", "v61", "busy_site", "long_watch", "long_last")},
                                    "hops": self.fg_hops, "adv": self.fg_adv,
                                    "hops_all": self.fg_hops_all, "adv_all": self.fg_adv_all},
                     "reset_at": getattr(self, "reset_at", 0.0),
@@ -4173,9 +4173,57 @@ class SpamGuard:
                         changed = True
                 else:
                     f["calm_since"] = 0.0
+        self.fg_long_watch(now)
         if changed and (not f.get("limit") or f.get("since") == now):
             self._important = True   # started or lifted: save now. A step tighter waits for the next 5-minute save.
         return changed
+
+    FG_LONG_AFTER = 2 * 86400   # a limit on this long is worth a look
+    FG_LONG_CHECK = 6 * 3600    # looked at every six hours while it lasts
+    FG_LONG_STEP = 5            # the busy level it would raise by, a step at a time
+    FG_LONG_SPAM = 20           # this many messages caught in a day means spam is active: it would not raise
+
+    def fg_long_watch(self, now: float):
+        """Watch only. When the flood limit has been on for more than two days, write down what a small, capped
+        raise of the busy level would have done, and why not if it would not. Nothing is changed: the record
+        (evidence log, FloodGuard page, diagnostics) is what a later version is tuned from."""
+        f, c = self.fg, self.cfg
+        w = f.get("long_watch")
+        if not f.get("limit") or not c.get("floodguard"):
+            if isinstance(w, dict):   # the limit is gone: keep a short summary, drop the live watch
+                f["long_last"] = {"started": w.get("started"), "ended": now, "checks": w.get("checks", 0),
+                                  "would_raise": w.get("would_raise", 0), "stopped": w.get("stopped", 0)}
+                self.ev({"type": "floodguard_watch", "event": "ended", "on_hours": round((now - float(w.get("started") or now)) / 3600, 1),
+                         "checks": w.get("checks", 0), "would_raise": w.get("would_raise", 0)})
+                f.pop("long_watch", None)
+            return
+        since = float(f.get("since") or now)
+        if now - since < self.FG_LONG_AFTER:
+            return
+        if not isinstance(w, dict):
+            w = f["long_watch"] = {"started": since, "checks": 0, "last": 0.0, "would_raise": 0, "stopped": 0}
+            self.note("FloodGuard's limit has been on for over two days. SpamGuard is only watching what a small, capped rise would do, and changes nothing.")
+        if now - float(w.get("last") or 0) < self.FG_LONG_CHECK:
+            return
+        w["last"] = now
+        w["checks"] = int(w.get("checks") or 0) + 1
+        day = now - 86400
+        level = float(c.get("flood_busy_percent") or 15)
+        caught, stopped, msgs = self._hist_sum("c", day), self._hist_sum("fc", day), self._hist_sum("m", day)
+        proposed = min(float(self.BUSY_SITE_CEILING), level + self.FG_LONG_STEP)
+        if proposed <= level:
+            verdict = "at_ceiling"
+        elif caught >= self.FG_LONG_SPAM:
+            verdict = "spam_active"
+        else:
+            verdict = "would_raise"
+            w["would_raise"] = int(w.get("would_raise") or 0) + 1
+        w["stopped"] = stopped
+        w["last_verdict"] = {"verdict": verdict, "level": level, "proposed": proposed if verdict == "would_raise" else None, "at": now}
+        self.ev({"type": "floodguard_watch", "event": "check", "verdict": verdict, "on_hours": round((now - since) / 3600, 1),
+                 "limit": f.get("limit"), "level": level, "proposed": proposed if verdict == "would_raise" else None,
+                 "busy": f.get("busy_now"), "flood_share": f.get("share_now"), "peak": f.get("peak"),
+                 "stopped_24h": stopped, "caught_24h": caught, "messages_24h": msgs})
 
     # ---- FloodGuard learning: how busy this radio normally gets and how far packets normally come
     @staticmethod
@@ -4466,6 +4514,17 @@ class SpamGuard:
                 "air_share": round(100 * dr / ar, 1) if ar > 0 and gp >= 20 else None,
                 "now_share": round(100 * self._dmg_share, 1)}
 
+    def _long_watch_view(self) -> Optional[dict]:
+        f = self.fg
+        w, last = f.get("long_watch"), f.get("long_last")
+        if isinstance(w, dict):
+            lv = w.get("last_verdict") or {}
+            return {"active": True, "started": w.get("started"), "checks": w.get("checks", 0), "would_raise": w.get("would_raise", 0),
+                    "verdict": lv.get("verdict"), "proposed": lv.get("proposed"), "stopped": w.get("stopped", 0)}
+        if isinstance(last, dict):
+            return {"active": False, **{k: last.get(k) for k in ("started", "ended", "checks", "would_raise", "stopped")}}
+        return None
+
     def fg_status(self) -> dict:
         c, f = self.cfg, self.fg
         reach = self.fg_reach()
@@ -4479,7 +4538,7 @@ class SpamGuard:
                 "reach_all": bool(f.get("reach_all")) and reach is not None,
                 "learn_start": ls or None, "learn_until": ls + FG_LEARN_DAYS * 86400 if ls else None,
                 "learn_days": FG_LEARN_DAYS, "learnt": dict(f.get("learnt") or {}), "learnt_at": f.get("learnt_at"),
-                "learn_sample": dict(f.get("learn_sample") or {}), "regions": getattr(self, "oh_regions", None),
+                "long_watch": self._long_watch_view(), "learn_sample": dict(f.get("learn_sample") or {}), "regions": getattr(self, "oh_regions", None),
                 "stopped_24h": self._hist_sum("fc", time.time() - 86400), "stopped_7d": self._hist_sum("fc", time.time() - 7 * 86400),
                 "auto": sorted(k for k in FG_AUTO_KEYS if k not in self.settings and k not in self.file_cfg),
                 "busy": f.get("busy_now"), "flood_share": f.get("share_now"), "level": c.get("flood_busy_percent"),
