@@ -38,7 +38,8 @@ It helps to know what SpamGuard is allowed to touch, both for checking it and fo
    only from this repository's releases over HTTPS, keeps the previous version, and puts it back if the new
    one doesn't start. From 6.28.0 it checks the download against the SHA-256 checksum published with the release
    and refuses to install if it doesn't match or is missing (and checks the checksum file's Sigstore signature too
-   if `cosign` is installed). The page only installs newer versions; going back a version is done on the Pi
+   if `cosign` is installed). From 6.58.0 it also checks GitHub's build record for the download itself, using
+   SpamGuard's own check, so no extra tools are needed. The page only installs newer versions; going back a version is done on the Pi
    itself. You can also check releases by hand (below), or use the plugin, whose updates are checked against
    the same checksums and, from 6.49.0, against GitHub's build record for the exact file. From 6.50.0 that
    record is checked the way Sigstore's own tools do: the signing certificate must come from Sigstore's
