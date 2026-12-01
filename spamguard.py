@@ -6084,7 +6084,12 @@ class SpamGuard:
                               "label_at": self.label_at.get(str(m.get("packet") or "")) or self.label_at.get(f"{m.get('sender')}|{text}")}
             rows.append(r)
         for r in rows:
-            r["senders"] = len(r.pop("_names"))
+            nm = r.pop("_names")
+            r["senders"] = len(nm)
+            r["_all"] = {n for n in nm if n}
+            r["names"] = sorted(r["_all"])[:6]
+            r["evidence"] = self._q_evidence(r)
+        self._q_incidents(rows)
         # similar messages side by side, so a group can be answered together; newest group first
         newest: dict = {}
         for r in rows:
@@ -6096,6 +6101,87 @@ class SpamGuard:
         msgs = sum(r["copies"] for r in rows)
         return {"source": source, "days": days, "counts": counts, "groups": len({r["group"] for r in rows}), "messages": msgs, "total": sum(counts[k] for k in self.Q_STATUSES),
                 "shown": len(picked), "rows": rows, "mode": "paused" if self.cfg.get("paused") else self.cfg["mode"]}
+
+    def _q_evidence(self, r: dict) -> dict:
+        """Short facts for and against a message being spam, from what is already known about it (nothing new is
+        measured here). Shown on the incident screen so an answer can be weighed."""
+        pro, con = [], []
+        if r.get("copies", 1) > 1:
+            pro.append(f"{r['copies']} copies from {r.get('senders', 1)} name{'' if r.get('senders', 1) == 1 else 's'}")
+        if r.get("matched"):
+            pro.append("It matched one of SpamGuard's blocks")
+        if r.get("spammer"):
+            pro.append("This name has had repeated messages held this week")
+        rt = r.get("route") or {}
+        if (rt.get("spam", 0) + rt.get("spoof", 0)) > 0:
+            pro.append("Other unknown names sent spam the same way")
+        if r.get("copy"):
+            pro.append("The name looks like a copy of another")
+        if r.get("replay_watch"):
+            pro.append("Possible replay of an earlier message")
+        if r.get("like"):
+            pro.append("A reworded copy of a message you marked spam")
+        if r.get("label") == "spam":
+            pro.append("You marked it spam")
+        if r.get("known"):
+            con.append("A name SpamGuard knows from genuine messages")
+        if r.get("identity") == "signed":
+            con.append("Signed by the key tied to this name")
+        if rt.get("known", 0) > 0:
+            con.append("Known people used the same route")
+        if r.get("reaction"):
+            con.append("An emoji reaction, not a repeat")
+        if r.get("label") == "not_spam":
+            con.append("You said it was not spam")
+        if r.get("not_passed"):
+            con.append("openHop stopped it for its own reasons, not SpamGuard")
+        return {"for": pro, "against": con}
+
+    def _q_incidents(self, rows: list) -> None:
+        """Join rows into incidents: similar messages, and the unknown names that sent them. A name SpamGuard knows
+        never joins two incidents together, so a genuine person can't pull unrelated messages into one. Only
+        for display and answering together: nothing is held or blocked because of it."""
+        parent = list(range(len(rows)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        def join(a, b):
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[max(ra, rb)] = min(ra, rb)
+        first_group, first_name = {}, {}
+        for i, r in enumerate(rows):
+            join(i, first_group.setdefault(r["group"], i))
+            if r.get("known") or r.get("status") == "genuine":
+                continue
+            for n in r["_all"]:
+                if n not in ("?", "Unknown"):
+                    join(i, first_name.setdefault(n, i))
+        comp: dict = {}
+        for i, r in enumerate(rows):
+            comp.setdefault(find(i), []).append(r)
+        for members in comp.values():
+            names, chans, hops, status = set(), set(), collections.Counter(), collections.Counter()
+            for r in members:
+                names |= r["_all"]
+                if r.get("channel"):
+                    chans.add(r["channel"])
+                if r.get("first_hop"):
+                    hops[r["first_hop"]] += r["copies"]
+                status[r["status"]] += 1
+            tss = [r["ts"] or 0 for r in members]
+            info = {"incident": min(r["group"] for r in members), "incident_rows": len(members),
+                    "incident_messages": sum(r["copies"] for r in members), "incident_names": len(names),
+                    "incident_first": min(tss), "incident_last": max(tss), "incident_channels": sorted(chans)[:4],
+                    "incident_hops": hops.most_common(3), "incident_status": dict(status)}
+            for r in members:
+                r.update(info)
+        for r in rows:
+            r.pop("_all", None)
 
     def to_review(self) -> int:
         """How many messages are waiting for your answer (worked out at most once a minute)."""

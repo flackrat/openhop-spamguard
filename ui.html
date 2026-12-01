@@ -1989,7 +1989,7 @@ $("#mapBy").addEventListener("click",e=>{ const b=e.target.closest("button"); if
 document.addEventListener("click",e=>{ const b=e.target.closest("[data-msgs]"); if(!b) return; e.preventDefault(); showMsgs(JSON.parse(b.dataset.msgs)); });
 /* ---------- the quarantine: one list of every channel message ---------- */
 const QLOOK={stopped:["Stopped","var(--signal)"],held:["Stopped, may be real","var(--amber)"],letthrough:["Missed spam","var(--stop)"],notpassed:["Not passed on","var(--soft)"],genuine:["Delivered","var(--field)"]};
-let Q={status:"review",auto:true,q:"",group:true,days:1,codes:[],names:[],packets:[],title:"",limit:100,sel:-1,ticks:{},data:null,busy:false,t:0};
+let Q={status:"review",auto:true,q:"",group:true,days:1,codes:[],names:[],packets:[],title:"",limit:100,sel:-1,inc:null,ticks:{},data:null,busy:false,t:0};
 function showMsgs(spec){
   Q.codes=spec.codes||[]; Q.names=spec.names||[]; Q.packets=spec.packets||[]; Q.title=spec.title||""; Q.status="all"; Q.auto=false; Q.days=7; Q.sel=-1; Q.ticks={};
   $("#qDays").value="7";
@@ -2046,8 +2046,35 @@ const qTrust=()=>store.get("sgQTrust")==="1"?"channel":"none";
 const qLabTag=r=>!r.label&&r.like?`<span class="tag plain q-lab">Like one you said was spam</span>`:r.label?`<span class="tag ${r.label==="spam"?"stop":"plain"} q-lab" title="${esc(qLab(r)+(r.label_at?" "+qLabWhen(r.label_at):""))}">${r.label==="spam"?"You said spam":r.label==="bot"?"You said bot":"You said not spam"}</span>`:"";
 // A message that may be someone else using the name: red is probably a copy, amber only came from somewhere new
 function copyTag(c){ return !c?"":c.level==="red"?" <span class='tag stop'>Probably a copy</span>":" <span class='tag plain'>New direction</span>"; }
+// One screen for messages that belong together: what happened, why it was flagged, who is involved, the facts for and
+// against, and what each answer will do. Answers go through the same bulk bar as ticked messages, with its check.
+function qIncident(){
+  const d=Q.data, box=$("#qDetail");
+  const rs=(d.rows||[]).map((r,i)=>({r,i})).filter(x=>x.r.incident===Q.inc);
+  if(!rs.length){ Q.inc=null; qDetail(); return; }
+  const r0=rs[0].r, tally=f=>{ const m=new Map(); rs.forEach(({r})=>f(r).forEach(t=>m.set(t,(m.get(t)||0)+1))); return [...m.entries()].sort((a,b)=>b[1]-a[1]); };
+  const li=(items,empty)=>items.length?`<ul class="q-prev">${items.map(([t,n])=>`<li>${esc(t)}${rs.length>1?` <span class="explain">(${n} of ${rs.length} lines)</span>`:""}</li>`).join("")}</ul>`:`<p class="explain" style="margin:0">${empty}</p>`;
+  const stat=Object.entries(r0.incident_status||{}).map(([k,v])=>`${v} ${(QLOOK[k]||[k])[0].toLowerCase()}`).join(", ");
+  const names=[...new Set(rs.flatMap(({r})=>r.names||[r.sender]))], known=new Set(rs.filter(({r})=>r.known).map(({r})=>r.sender));
+  const hops=(r0.incident_hops||[]).map(([h,n])=>`${repLink(h,h)} (${n})`).join(", ");
+  const span=r0.incident_last-r0.incident_first<90?qWhen(r0.incident_first):`${qWhen(r0.incident_first)} to ${qWhen(r0.incident_last)}`;
+  const nm=r0.incident_names, trust=qTrust()==="channel";
+  box.innerHTML=`<p style="margin:0"><button type="button" class="quiet" data-qinc-back="1">Back to the message</button></p>
+    <h3 style="margin:10px 0 0;font-size:1rem">Incident: ${fmtN(r0.incident_messages)} message${r0.incident_messages===1?"":"s"} from ${fmtN(nm)} name${nm===1?"":"s"}</h3>
+    <p class="explain" style="margin:4px 0 0">${esc(span)}${(r0.incident_channels||[]).length?", "+esc(r0.incident_channels.join(", ")):""}. Joined by similar wording or the same unknown name. Joining is only for showing and answering together; it never holds anything.</p>
+    <dl><dt>What happened</dt><dd>${esc(stat||"")}${hops?`. First heard through ${hops}`:""}. For example: <span class="msg-text" style="display:block">${esc(r0.text)}</span></dd>
+      <dt>Why it was flagged</dt><dd>${li(tally(r=>[r.why].filter(Boolean)).slice(0,4),"No reason recorded.")}</dd>
+      <dt>Who is involved</dt><dd>${names.slice(0,10).map(n=>`${esc(n)}${known.has(n)?" <span class='tag ok'>known</span>":""}`).join(", ")}${nm>names.length||names.length>10?` and ${fmtN(Math.max(nm-10,names.length-10))} more`:""}</dd>
+      <dt>For it being spam</dt><dd>${li(tally(r=>r.evidence.for).slice(0,6),"Nothing specific beyond why it was flagged.")}</dd>
+      <dt>Against</dt><dd>${li(tally(r=>r.evidence.against).slice(0,6),"Nothing found against it.")}</dd>
+      <dt>If you answer</dt><dd><ul class="q-prev"><li><b>Spam:</b> these messages and copies of them from any name are treated as spam. You will be asked to confirm first.</li>
+        <li><b>Not spam:</b> ${trust?"these names are trusted on the channel they wrote on":"these messages are marked fine and the names are not held for them"}; copies from other names stay as they are.</li></ul></dd></dl>
+    ${d.rows.length<(d.shown||0)&&rs.length<r0.incident_rows?`<p class="explain">Only ${rs.length} of ${r0.incident_rows} lines are in the list now, so an answer here covers those.</p>`:""}
+    <p class="q-line" style="gap:8px" role="group" aria-label="Answer the whole incident"><button type="button" class="danger" data-qinc-ans="spam">Spam (all ${fmtN(r0.incident_messages)})</button><button type="button" class="go" data-qinc-ans="not_spam">Not spam (all ${fmtN(r0.incident_messages)})</button></p>`;
+}
 function qDetail(){
   const d=Q.data, r=d&&d.rows[Q.sel], box=$("#qDetail");
+  if(Q.inc!=null&&d) return qIncident();
   if(!r){ box.innerHTML=`<p class="explain" style="margin:0">Choose a message to see why SpamGuard did what it did, and to change it.</p>`; return; }
   const who=r.spammer?"Has repeated messages held this week":r.known?"Someone SpamGuard knows from genuine messages":"A name SpamGuard doesn't know yet";
   const b=(label,path,body,cls)=>`<button type="button" class="${cls||"quiet"}" data-p="${path}" data-b="${esc(JSON.stringify(body))}" onclick="act(this)">${label}</button>`;
@@ -2073,6 +2100,7 @@ function qDetail(){
       ${r.copy?`<dt>Name</dt><dd>${copyTag(r.copy)} ${esc(r.copy.signs.join(". "))}.</dd>`:""}
       ${rhTxt?`<dt>This route</dt><dd>${esc(rhTxt)}<span class="explain"> (after the first repeater, this week)</span></dd>`:""}
       <dt>Sender</dt><dd>${who}${r.identity==="signed"?" <span class='tag ok' title='Signed by the key you tied to this name'>Signed</span>":r.identity==="copied"?" <span class='tag sus' title='Uses the name of someone you tied to a key, but is not signed by it'>Name copied</span>":r.identity==="name"?" <span class='tag plain' title='A name SpamGuard knows. Names can be copied'>Name only</span>":""}</dd></dl>
+    ${r.incident_rows>1||r.incident_names>1?`<p style="margin:10px 0 0"><button type="button" class="quiet" data-qinc="${r.incident}">See the whole incident: ${fmtN(r.incident_messages)} message${r.incident_messages===1?"":"s"} from ${fmtN(r.incident_names)} name${r.incident_names===1?"":"s"}</button></p>`:""}
     <p class="q-line" style="gap:8px" role="group" aria-label="Your answer">${acts}</p>
     ${routeBtn||(r.label==="spam"&&r.sender&&r.sender!=="?")?`<details class="q-more"><summary>More options</summary><p class="q-line" style="gap:8px;margin:8px 0 0">${routeBtn}${r.label==="spam"&&r.sender&&r.sender!=="?"?(()=>{ const every=((S||{}).channels||[]).length>1, ch=every?"*":r.channel; return `<button type="button" class="quiet" data-confirm="Hold everything from ${esc(r.sender)} on ${every?"every channel":esc(r.channel||"Public")} for 7 days? Anyone using that name is held, so only do this for a name that keeps sending spam." data-p="/mute" data-b="${esc(JSON.stringify({sender:r.sender,channel:ch,days:7}))}" onclick="act(this)">Mute this name for 7 days</button>`; })():""}${r.label==="spam"&&r.sender&&r.sender!=="?"&&r.path&&r.path.length?`<button type="button" class="quiet" data-confirm="Hold ${esc(r.sender)} only when it comes through repeater ${esc(r.path[0])}, for 7 days? The real person still gets through from anywhere else." data-p="/hold_name_hop" data-b="${esc(JSON.stringify({sender:r.sender,channel:((S||{}).channels||[]).length>1?"*":r.channel,hop:r.path[0]}))}" onclick="act(this)">Hold this name from ${esc(r.path[0])}</button>`:""}</p></details>`:""}
     ${r.spammer&&!Q.names.length?`<p style="margin:6px 0 0"><button type="button" class="quiet" data-msgs="${esc(JSON.stringify({names:[r.sender],title:"Everything from "+r.sender}))}">Everything from this name</button></p>`:""}
@@ -2084,7 +2112,15 @@ let qTimer=null; $("#qFind").addEventListener("input",e=>{ clearTimeout(qTimer);
 $("#qGroup").addEventListener("change",e=>{ Q.group=e.target.checked; Q.sel=-1; Q.ticks={}; qLoad(); });
 $("#qDays").addEventListener("change",e=>{ Q.days=+e.target.value; Q.sel=-1; Q.ticks={}; qLoad(); });
 $("#qMore").addEventListener("click",e=>{ if(e.target.id==="qMoreBtn"){ Q.limit+=100; qLoad(); } });
-$("#qList").addEventListener("click",e=>{ const o=e.target.closest("[data-qi]"); if(!o) return; Q.sel=+o.dataset.qi;
+$("#qDetail").addEventListener("click",e=>{
+  const o=e.target.closest("[data-qinc]"); if(o){ Q.inc=+o.dataset.qinc; qDetail(); return; }
+  if(e.target.closest("[data-qinc-back]")){ Q.inc=null; qDetail(); return; }
+  const a=e.target.closest("[data-qinc-ans]"); if(!a||!Q.data) return;
+  Q.ticks={}; Q.armed=null;
+  (Q.data.rows||[]).forEach((r,i)=>{ if(r.incident===Q.inc) Q.ticks[i]=true; });
+  document.querySelectorAll("#qList [data-qt]").forEach(x=>{ x.checked=!!Q.ticks[+x.dataset.qt]; });
+  qBulk(); const btn=document.querySelector(`#qBulk [data-qb="${a.dataset.qincAns}"]`); if(btn) btn.click(); });
+$("#qList").addEventListener("click",e=>{ const o=e.target.closest("[data-qi]"); if(!o) return; Q.inc=null; Q.sel=+o.dataset.qi;
   document.querySelectorAll("#qList > li").forEach((li,i)=>li.classList.toggle("sel",i===Q.sel)); qDetail();
   if(window.matchMedia("(max-width:720px)").matches) $("#qDetail").scrollIntoView({block:"start"}); });
 $("#qList").addEventListener("click",e=>{ const t=e.target.closest("[data-qt]"); if(!t) return;
@@ -2100,7 +2136,7 @@ $("#qBulk").addEventListener("click",async e=>{ const b=e.target.closest("[data-
   const sel=Object.keys(Q.ticks).filter(k=>Q.ticks[k]).map(k=>Q.data.rows[+k]).filter(Boolean);
   if(v==="clear"){ Q.ticks={}; Q.armed=null; document.querySelectorAll("#qList [data-qt]").forEach(x=>x.checked=false); qBulk(); return; }
   // One answer for several names: say what it covers and ask for a second press, so a group isn't answered by mistake
-  const names=new Set(sel.map(r=>r.sender)), msgs=sel.reduce((a,r)=>a+(r.copies||1),0), kinds=new Set(sel.map(r=>r.status));
+  const names=new Set(sel.flatMap(r=>r.names&&r.names.length?r.names:[r.sender])), msgs=sel.reduce((a,r)=>a+(r.copies||1),0), kinds=new Set(sel.map(r=>r.status));
   const key=v+"|"+sel.map(r=>r.packet).join(",");
   if(names.size>1&&Q.armed!==key){ Q.armed=key;
     const n=$("#qBulkWarn")||Object.assign(document.createElement("div"),{id:"qBulkWarn",className:"explain"}); n.setAttribute("role","status");

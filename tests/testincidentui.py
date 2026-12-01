@@ -1,0 +1,44 @@
+# The incident screen in the browser: a message that belongs to an incident offers it, the screen says what
+# happened, why, who, the facts for and against and what each answer does, and an answer asks to be
+# confirmed before anything is sent. Made-up data only.
+import sys, os, time, asyncio, json
+exec(open("demo_setup.py").read())
+ok=fail=0
+def check(c,msg):
+    global ok,fail
+    if c: ok+=1
+    else: fail+=1; print("FAIL",msg)
+import tempfile
+ev=tempfile.mkdtemp(prefix="sg-inui-"); now=time.time(); rows=[]
+for i in range(5): rows.append({"type":"msg","ts":now-600-i*20,"sender":f"RND{i}XQZ7","text":"FREE PRIZE claim now at spam.example/win","path":["C4","9D"],"channel":"Public","caught_by":"text:a","caught_kind":"text","caught_source":"text","packet":f"ip{i}"})
+rows.append({"type":"msg","ts":now-900,"sender":"Hilltop Hiker","text":"Morning all, clear skies up here","path":["A7","2F"],"channel":"Public","known":True,"packet":"hhpk"})
+with open(os.path.join(ev,time.strftime("%Y-%m-%d")+".jsonl"),"w") as fh: fh.write("".join(json.dumps(r)+"\n" for r in rows))
+g.file_cfg["evidence_log"]=True; g.file_cfg["evidence_dir"]=ev; g.rebuild_cfg()
+async def main():
+    async with async_playwright() as p:
+        b=await p.chromium.launch()
+        pg=await b.new_page(viewport={"width":1280,"height":900})
+        errs=[]; pg.on("pageerror",lambda e: errs.append(str(e)))
+        posts=[]; pg.on("request",lambda r: posts.append((r.url.rsplit("/",1)[-1],r.post_data)) if r.method=="POST" else None)
+        await pg.goto("http://127.0.0.1:18171/#/messages?f=stopped"); await pg.wait_for_timeout(2000)
+        await pg.click("#qList [data-qi='0']"); await pg.wait_for_timeout(400)
+        det=await pg.text_content("#qDetail")
+        check("See the whole incident: 5 messages from 5 names" in det,"the message offers its incident: "+det[:200])
+        await pg.click("#qDetail [data-qinc]"); await pg.wait_for_timeout(300)
+        t=await pg.text_content("#qDetail")
+        for need in ("Incident: 5 messages from 5 names","What happened","Why it was flagged","Who is involved","For it being spam","Against","If you answer","never holds anything","5 copies from 5 names"):
+            check(need in t,"the incident screen says: "+need)
+        check("RND0XQZ7" in t,"names are listed")
+        await pg.click("#qDetail [data-qinc-ans='spam']"); await pg.wait_for_timeout(500)
+        warn=await pg.text_content("#qBulkWarn") if await pg.query_selector("#qBulkWarn") else ""
+        check("5 different names" in warn and "press" in warn.lower(),"an answer for several names asks to be confirmed first: "+warn[:160])
+        check(not any(u=="verdict" for u,_ in posts),"nothing was sent before the second press")
+        await pg.click("#qDetail [data-qinc-back]") if await pg.query_selector("#qDetail [data-qinc-back]") else None
+        await pg.wait_for_timeout(300)
+        back=await pg.text_content("#qDetail")
+        check("Back to the message" not in back and "FREE PRIZE" in back,"back returns to the message")
+        check(not errs,"no page errors: %s"%errs)
+        await b.close()
+asyncio.run(main())
+print(f"{ok} passed, {fail} failed")
+raise SystemExit(1 if fail else 0)
