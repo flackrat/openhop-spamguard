@@ -12,6 +12,7 @@ for i in range(150): g.known[f"newcomer {i:03d}"]=[now-3600,now-300-i*30,1]
 g.known["Ann Hill"]=[now-12*86400,now-120,40]; g.homes["Ann Hill"]={"4C":30,"5E":8}; g.last_way["Ann Hill"]=[now-120,"E7>9B>2D"]
 g.known["Loud Larry"]=[now-20*86400,now-200,47]; g.homes["Loud Larry"]={"C4":41,"9D":6}; g.last_way["Loud Larry"]=[now-200,"C4>2F"]
 g.put_on_watch("Loud Larry","You said one of their messages was spam",now-2*86400); g.on_watch["Loud Larry"]["clean_from"]=now-2*86400
+g.stage_log={"Loud Larry":[[round(now-2*86400),"known","watch"]]}
 URL="http://127.0.0.1:18178/"
 async def main():
     async with async_playwright() as p:
@@ -25,6 +26,8 @@ async def main():
             check(rows==20,f"one screenful of names, not all of them ({rows})")
             first=await pg.inner_text("#pplList > li >> nth=0")
             check("Loud Larry" in first and "On watch" in first and "normal days" in first,"a name on watch is first, with its progress")
+            full=await pg.text_content("#pplList > li >> nth=0")
+            check("History" in full and "put on watch" in full,"its recent moves are shown: "+full[:300])
             await pg.evaluate("document.querySelector('#pplMoreChips').open=true")   # the rarer filters fold under More
             chips=await pg.inner_text("#pplChips")
             check("Active" in chips and "On watch" in chips and "Learning" in chips and "Not heard lately" in chips,"filters with counts")

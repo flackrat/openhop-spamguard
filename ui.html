@@ -1534,7 +1534,7 @@ function renderBlocks(d){
   const rr=d.rule_report||[];
   $("#ruleRepSec").hidden=!rr.length;
   $("#ruleRep").innerHTML=rr.map(x=>`<li><div><div class="what">${esc(x.describe||x.key)} ${x.live?"":'<span class="tag plain">ended</span>'}${x.catching?"":'<span class="tag plain">quiet for a day</span>'}</div>
-    <div class="why">Caught ${fmtN(x.messages)} message${x.messages===1?"":"s"} from ${fmtN(x.names)} name${x.names===1?"":"s"}. You said ${fmtN(x.spam)} ${x.spam===1?"was":"were"} spam and ${fmtN(x.genuine)} ${x.genuine===1?"was":"were"} not spam${x.hold_hours?`. Holds for ${esc(String(x.hold_hours))} hours`:""}${x.renewed?`, renewed ${fmtN(x.renewed)} time${x.renewed===1?"":"s"}`:""}.</div></div></li>`).join("");
+    <div class="why">Caught ${fmtN(x.messages)} message${x.messages===1?"":"s"} from ${fmtN(x.names)} name${x.names===1?"":"s"}${x.repeats?`, ${fmtN(x.repeats)} of them repeats of a name already caught`:""}${x.age_days!=null?`. In place for ${esc(String(x.age_days))} day${x.age_days===1?"":"s"}`:""}. ${x.spam_rate!=null?`Of the ${fmtN(x.spam+x.genuine)} you answered, ${x.spam_rate}% were spam. `:""}You said ${fmtN(x.spam)} ${x.spam===1?"was":"were"} spam and ${fmtN(x.genuine)} ${x.genuine===1?"was":"were"} not spam${x.hold_hours?`. Holds for ${esc(String(x.hold_hours))} hours`:""}${x.renewed?`, renewed ${fmtN(x.renewed)} time${x.renewed===1?"":"s"}`:""}.</div></div></li>`).join("");
   const adv=document.body.classList.contains("advanced");
   const sug=d.route_suggestions||[], tsug=d.type_suggestions||[];
   $("#routeSugSec").hidden=!(sug.length||tsug.length);
@@ -1756,7 +1756,7 @@ function pplRender(){
       <div class="ppl-body"><p class="why">${esc(p.why)}.</p>
       ${p.copies&&(p.copies.usual.length||p.copies.others.length)?dirList(p):""}
       ${p.bot_why?`<p class="why"><span class="tag plain">Scheduled bot</span> Posted the same message to Public and another channel ${fmtN(p.bot_why.casts)} time${p.bot_why.casts===1?"":"s"} over ${fmtN(p.bot_why.days)} days this week${p.bot_why.at?`, usually about ${esc(p.bot_why.at)} UTC`:""}. ${p.bot_why.held?"Its Public posts are held a day at a time.":p.bot_why.mode==="hold"?"Its Public posts would be held, but it is trusted here.":"Watch only: nothing is held."} A person posting regular notices can look the same. If this is a person, trust the name.</p>`:""}
-      <dl class="q-dl">${p.stage?`<dt>Stage</dt><dd><span class="tag ${({trusted:"ok",known:"ok",quiet:"plain",learning:"plain",new:"plain",watch:"sus",held:"stop"})[p.stage.key]||"plain"}">${esc(p.stage.label)}</span> ${esc(p.stage.meaning)}${p.stage.ends&&p.stage.key!=="held"&&p.stage.key!=="watch"?"":p.stage.ends?` <span class="explain">${p.stage.key==="watch"?"Due":"Until about"} ${new Date(p.stage.ends*1000).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}</span>`:""}</dd>`:""}${p.ways.length?`<dt>Heard via</dt><dd>${p.ways.map(([h,n])=>`${code(h)} <span class="explain">${fmtN(n)}</span>`).join(" &nbsp; ")}</dd>`:""}
+      <dl class="q-dl">${p.stage?`<dt>Stage</dt><dd><span class="tag ${({trusted:"ok",known:"ok",quiet:"plain",learning:"plain",new:"plain",watch:"sus",held:"stop"})[p.stage.key]||"plain"}">${esc(p.stage.label)}</span> ${esc(p.stage.meaning)}${p.stage.ends&&p.stage.key!=="held"&&p.stage.key!=="watch"?"":p.stage.ends?` <span class="explain">${p.stage.key==="watch"?"Due":"Until about"} ${new Date(p.stage.ends*1000).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}</span>`:""}</dd>`:""}${p.history&&p.history.length?`<dt>History</dt><dd>${p.history.map(h=>`${esc(h.to)} <span class="explain">${new Date(h.at*1000).toLocaleDateString(undefined,{day:"numeric",month:"short"})}${h.why?`, ${esc(h.why)}`:""}</span>`).join("; ")}</dd>`:""}${p.ways.length?`<dt>Heard via</dt><dd>${p.ways.map(([h,n])=>`${code(h)} <span class="explain">${fmtN(n)}</span>`).join(" &nbsp; ")}</dd>`:""}
         ${p.trusted_on&&p.trusted_on.length?`<dt>Trusted on</dt><dd>${p.trusted_on.map(esc).join(", ")} <span class="explain">from your not-spam mark; elsewhere they're treated like anyone else</span></dd>`:""}
         ${p.marks?`<dt>Your marks</dt><dd>${fmtN(p.marks.spam)} spam, ${fmtN(p.marks.genuine)} not spam <span class="explain">last ${ago(p.marks.last)}</span></dd>`:""}
         ${p.progress?`<dt>Becoming known</dt><dd>${fmtN(Math.min(p.progress.msgs,p.progress.need_msgs))} of ${fmtN(p.progress.need_msgs)} messages${p.progress.need_minutes?`, ${p.progress.minutes>=p.progress.need_minutes?"heard long enough":`${fmtN(p.progress.minutes)} of ${fmtN(p.progress.need_minutes)} minutes`}`:""}</dd>`:""}
@@ -2073,7 +2073,7 @@ function qIncident(){
   const span=r0.incident_last-r0.incident_first<90?qWhen(r0.incident_first):`${qWhen(r0.incident_first)} to ${qWhen(r0.incident_last)}`;
   const nm=r0.incident_names, trust=qTrust()==="channel";
   box.innerHTML=`<p style="margin:0"><button type="button" class="quiet" data-qinc-back="1">Back to the message</button></p>
-    <h3 style="margin:10px 0 0;font-size:1rem">Incident: ${fmtN(r0.incident_messages)} message${r0.incident_messages===1?"":"s"} from ${fmtN(nm)} name${nm===1?"":"s"}</h3>
+    <h3 style="margin:10px 0 0;font-size:1rem">Incident: ${fmtN(r0.incident_messages)} message${r0.incident_messages===1?"":"s"}${r0.incident_kinds>1?` (${fmtN(r0.incident_kinds)} different)`:""} from ${fmtN(nm)} name${nm===1?"":"s"}</h3>
     <p class="explain" style="margin:4px 0 0">${esc(span)}${(r0.incident_channels||[]).length?", "+esc(r0.incident_channels.join(", ")):""}. Joined by similar wording or the same unknown name. Joining is only for showing and answering together; it never holds anything.</p>
     <dl><dt>What happened</dt><dd>${esc(stat||"")}${hops?`. First heard through ${hops}`:""}. For example: <span class="msg-text" style="display:block">${esc(r0.text)}</span></dd>
       <dt>Why it was flagged</dt><dd>${li(tally(r=>[r.why].filter(Boolean)).slice(0,4),"No reason recorded.")}</dd>
@@ -2085,7 +2085,8 @@ function qIncident(){
       <dt>Against</dt><dd>${li(tally(r=>r.evidence.against).slice(0,6),"Nothing found against it.")}</dd>
       <dt>If you answer</dt><dd><ul class="q-prev"><li><b>Spam:</b> these messages and copies of them from any name are treated as spam. You will be asked to confirm first.</li>
         <li><b>Not spam:</b> ${trust?"these names are trusted on the channel they wrote on":"these messages are marked fine and the names are not held for them"}; copies from other names stay as they are.</li></ul></dd></dl>
-    ${d.rows.length<(d.shown||0)&&rs.length<r0.incident_rows?`<p class="explain">Only ${rs.length} of ${r0.incident_rows} lines are in the list now, so an answer here covers those.</p>`:""}
+    ${r0.incident_more>0?`<p class="explain" role="status"><b>Part of this incident is not shown.</b> ${fmtN(r0.incident_more)} more message${r0.incident_more===1?"":"s"} would belong to it, but the list only holds the newest ${fmtN(Q.limit)}. An answer here covers the ones in the list. Use Show more first if you want them all.</p>`:""}
+    ${r0.incident_kinds>1?`<p class="explain" role="status"><b>${fmtN(r0.incident_kinds)} different messages.</b> They are here together because of the name or wording they share. Look through them before answering the whole incident, or tick only the lines you mean.</p>`:""}
     <p class="q-line" style="gap:8px" role="group" aria-label="Answer the whole incident"><button type="button" class="danger" data-qinc-ans="spam">Spam (all ${fmtN(r0.incident_messages)})</button><button type="button" class="go" data-qinc-ans="not_spam">Not spam (all ${fmtN(r0.incident_messages)})</button>${rs.some(x=>x.r.label)?`<button type="button" class="quiet" data-qinc-undo="1">Take back my answers (${rs.filter(x=>x.r.label).length})</button>`:""}</p>`;
 }
 function qDetail(){
@@ -2135,11 +2136,21 @@ $("#qDetail").addEventListener("click",e=>{
   if(un&&Q.data){
     const mine=(Q.data.rows||[]).filter(r=>r.incident===Q.inc&&r.label);
     if(!mine.length) return;
-    if(un.dataset.armed!=="1"){ un.dataset.armed="1"; un.textContent=`Press again to take back ${mine.length} answer${mine.length===1?"":"s"}`; return; }
+    if(un.dataset.armed!=="1"){ un.dataset.armed="1"; un.textContent=`Press again to take back ${mine.length} answer${mine.length===1?"":"s"}`;
+      const nmu=new Set(mine.flatMap(r=>r.names&&r.names.length?r.names:[r.sender])).size;
+      const w=$("#qUndoWarn")||Object.assign(document.createElement("p"),{id:"qUndoWarn",className:"explain"}); w.setAttribute("role","status");
+      const nmsg=mine.reduce((a,r)=>a+(r.copies||1),0);
+      const lift=[...new Set(mine.flatMap(r=>(r.undo&&r.undo.lift)||[]))], trust=[...new Set(mine.map(r=>r.undo&&r.undo.trust).filter(Boolean))], stays=[...new Set(mine.flatMap(r=>(r.undo&&r.undo.stays)||[]))];
+      const lst=(a)=>a.slice(0,3).map(esc).join("; ")+(a.length>3?` and ${a.length-3} more`:"");
+      w.innerHTML=`This removes your answers on ${nmsg} message${nmsg===1?"":"s"} from ${nmu} name${nmu===1?"":"s"}. `
+        +(lift.length?`<b>Lifted:</b> ${lst(lift)}. `:"")+(trust.length?`<b>No longer trusted:</b> ${lst(trust)}. `:"")
+        +(!lift.length&&!trust.length?"Nothing else is lifted. ":"")+(stays.length?`<b>Stays:</b> ${lst(stays)} (it came from somewhere else).`:"Blocks that came from anywhere else stay.");
+      un.parentNode.insertAdjacentElement("afterend",w); return; }
     un.disabled=true;
     Promise.all(mine.map(r=>fetch("/verdict",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},
       body:JSON.stringify({verdict:"none",sender:r.sender,text:r.text,path:r.path,packet:r.packet,channel:r.channel,matched:r.matched,status:r.status})}).then(x=>x.json()).catch(()=>({}))))
-      .then(()=>{ toast(`Took back ${mine.length} answer${mine.length===1?"":"s"}`); Q.inc=null; Q.sel=-1; load(true); qLoad(); });
+      .then(rs=>{ const undone=rs.filter(x=>x&&/undone/.test(x.message||"")).length;
+        toast(`Took back ${mine.length} answer${mine.length===1?"":"s"}${undone?`, and lifted what ${undone} of them did`:""}`); Q.inc=null; Q.sel=-1; load(true); qLoad(); });
     return; }
   const cp=e.target.closest("[data-qcamp]");
   if(cp&&Q.data){ Q.ticks={}; Q.armed=null; (Q.data.rows||[]).forEach((r,i)=>{ if(r.campaign&&r.campaign.strong&&r.campaign.id===cp.dataset.qcamp) Q.ticks[i]=true; });
@@ -2168,11 +2179,12 @@ $("#qBulk").addEventListener("click",async e=>{ const b=e.target.closest("[data-
   // One answer for several names: say what it covers and ask for a second press, so a group isn't answered by mistake
   const names=new Set(sel.flatMap(r=>r.names&&r.names.length?r.names:[r.sender])), msgs=sel.reduce((a,r)=>a+(r.copies||1),0), kinds=new Set(sel.map(r=>r.status));
   const key=v+"|"+sel.map(r=>r.packet).join(",");
-  if(names.size>1&&Q.armed!==key){ Q.armed=key;
+  const diffGroups=new Set(sel.map(r=>r.group)).size, unseen=sel.reduce((a,r)=>Math.max(a,r.incident_more||0),0);
+  if((names.size>1||diffGroups>1||unseen>0)&&Q.armed!==key){ Q.armed=key;
     const n=$("#qBulkWarn")||Object.assign(document.createElement("div"),{id:"qBulkWarn",className:"explain"}); n.setAttribute("role","status");
     // a preview of who and what, so it is clear the group really belongs together
     const nl=[...names], texts=[...new Set(sel.map(r=>r.text))];
-    n.innerHTML=`<p>This answers ${fmtN(msgs)} messages from ${names.size} different names${kinds.size>1?", and SpamGuard treated them differently":""}. Check them, then press ${esc(b.textContent.trim())} again to confirm.</p>`
+    n.innerHTML=`<p>This answers ${fmtN(msgs)} message${msgs===1?"":"s"}, ${diffGroups} different, from ${names.size} name${names.size===1?"":"s"}${kinds.size>1?", and SpamGuard treated them differently":""}. ${unseen?`${fmtN(unseen)} more from the same incident are not in this list and are not covered. `:""}Check them, then press ${esc(b.textContent.trim())} again to confirm.</p>`
       +`<p><b>Names:</b> ${nl.slice(0,8).map(esc).join(", ")}${nl.length>8?` and ${nl.length-8} more`:""}</p>`
       +`<p><b>What it covers:</b> ${b.dataset.qb==="spam"?"these messages and copies of them from any name":"these names only; copies from other names stay as they are"}.</p>`
       +`<p><b>${texts.length===1?"Text":`${texts.length} different texts, for example`}:</b></p><ul class="q-prev">${texts.slice(0,3).map(t=>`<li>${esc(t.length>120?t.slice(0,117)+"...":t)}</li>`).join("")}</ul>`;
@@ -2643,7 +2655,7 @@ function renderFloodPage(d){
     fg.coding_rate&&fg.coding_rate<8?`This radio uses coding rate 4/${fg.coding_rate}, which can spot but not repair a damaged byte; 4/8 can repair a single error. Only change it to match what the other repeaters near you use, because a repeater on a different rate can't hear them.`:"",
     fg.enabled&&fg.regions>0&&(fg.unscoped||0)>8?`This repeater has regions set up. Meshes that use regions often stop floods with no region after 3 to 5 hops, so newcomers reach a nearby repeater but not the whole country. You can lower that limit under Settings.`:"",
     fg.learn_sample&&fg.learn_sample.hours!=null?`Learnt from ${fmtN(fg.learn_sample.hours)} hours of radio use, ${fmtN(fg.learn_sample.flood_packets)} flood packets and ${fmtN(fg.learn_sample.adverts)} adverts${fg.learn_sample.flood_packets<500||fg.learn_sample.adverts<50?", too few for some limits, so those keep the recommended values":""}.${fg.learn_sample.busy_site?" The radio is busy most of the time here, so the busy level comes from a typical hour, not quiet ones.":""}`:"",
-    fg.long_watch&&fg.long_watch.active?`The flood limit has been on for over two days. SpamGuard is only watching what a small, capped rise of the busy level would do (${fmtN(fg.long_watch.would_raise||0)} of ${fmtN(fg.long_watch.checks||0)} checks would have raised it) and changes nothing.`:"",
+    fg.long_watch&&fg.long_watch.active?`The flood limit has been on for over two days. SpamGuard is only measuring what a small, capped rise of the busy level would have changed on past hours (${fmtN(fg.long_watch.would_raise||0)} of ${fmtN(fg.long_watch.checks||0)} checks would have raised it) and changes nothing.`:"",
     fg.learnt_at?`Last checked against this mesh's traffic ${ago(fg.learnt_at)}; it checks again once a day.`:""].filter(Boolean);
   if(facts.length) h+=`<p class="explain">${esc(facts.join(" "))}</p>`;
   h+=`<div class="switchrow">${fg.enabled?btn("Turn FloodGuard off","/settings",{floodguard:false},"quiet"):btn("Turn FloodGuard on","/settings",{floodguard:true},"go")}${fg.enabled?`<button class="quiet" data-p="/fg_relearn" data-b="{}" data-confirm="Put every FloodGuard setting back to FloodGuard's own values and learn this repeater's traffic again from scratch? Values you set yourself are cleared. Learning takes ${fg.learn_days} days${fg.learning&&!fg.relearning?"":"; it keeps protecting with the recommended values meanwhile"}." onclick="act(this)">Reset and learn again</button>`:""}</div>`;
