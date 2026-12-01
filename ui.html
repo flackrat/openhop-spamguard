@@ -802,6 +802,11 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <div class="foldbar" id="blocksFold"></div>
   <div class="inline-form adv"><button class="quiet" type="button" id="ruleCopy">Copy rule summary</button><span class="explain" style="margin-left:10px">SpamGuard's rules in openHop, in order, with their numbers, to paste into a message or notes.</span></div>
 </section>
+<section class="adv" id="ruleRepSec" hidden>
+  <h2>How the blocks are doing</h2>
+  <p class="lead">The last seven days, for the blocks that caught the most. Counts only: nothing here changes a block.</p>
+  <ul class="rows" id="ruleRep"></ul>
+</section>
 <section id="lockSec">
   <div class="health-head"><h2>Emergency: lockdown</h2><span id="lPill"></span></div>
   <p class="explain" id="lLine"></p>
@@ -1253,6 +1258,9 @@ function renderTop(d){
   // No page password: anyone on the network can change settings. Said once a month, until it is set.
   if(d.password_set===false && Date.now()-Number(store.get("sgDismissPw")||0)>30*86400000)
     b+=`<div class="banner info dismissable ov-only" id="pwHint"><div><b>Anyone on your network can change SpamGuard's settings.</b> A page password stops that. <a href="https://github.com/flackrat/openhop-spamguard/blob/main/docs/openhop-plugin.md" target="_blank" rel="noopener">How to set one</a></div><button type="button" class="quiet" onclick="store.set('sgDismissPw',String(Date.now()));this.closest('.banner').remove()" aria-label="Dismiss this notice for 30 days">Dismiss</button></div>`;
+  // Opened over plain HTTP from another machine: the access key crosses the network readable. Said once a month.
+  if(location.protocol==="http:"&&!["localhost","127.0.0.1","[::1]"].includes(location.hostname)&&Date.now()-Number(store.get("sgDismissHttp")||0)>30*86400000)
+    b+=`<div class="banner info dismissable" id="httpHint" role="note"><div><b>This page is not encrypted.</b> Anyone who can see the network traffic between here and the repeater can read the access key and what you do. Use it on a network you trust, or reach it through a VPN or an HTTPS reverse proxy. <a href="https://github.com/flackrat/openhop-spamguard/blob/main/docs/install-and-troubleshooting.md#reaching-the-page-safely" target="_blank" rel="noopener">How</a></div><button type="button" class="quiet" onclick="store.set('sgDismissHttp',String(Date.now()));this.closest('.banner').remove()" aria-label="Dismiss this notice for 30 days">Dismiss</button></div>`;
   const hid=Number(store.get("sgDismissUnread")||0);
   if(d.summary.unreadable>0 && d.summary.unreadable>=d.summary.channel_messages*0.5 && d.summary.channel_messages>10 && Date.now()-hid>30*86400000)
     b+=`<div class="banner info dismissable ov-only"><div><b>Most channel messages are on channels SpamGuard can't read.</b>Add them on the <a href="#/channels">Channels</a> page.</div><button type="button" class="quiet" onclick="store.set('sgDismissUnread',String(Date.now()));this.closest('.banner').remove()" aria-label="Dismiss this notice for 30 days">Dismiss</button></div>`;
@@ -1523,6 +1531,10 @@ function renderHealth(d){
 const BLKOPEN=new Set();   // which blocks have their Change panel open, kept across refreshes
 document.addEventListener("toggle",e=>{ const t=e.target; if(t&&t.classList&&t.classList.contains("blk-change")){ if(t.open) BLKOPEN.add(t.dataset.k); else BLKOPEN.delete(t.dataset.k); } },true);
 function renderBlocks(d){
+  const rr=d.rule_report||[];
+  $("#ruleRepSec").hidden=!rr.length;
+  $("#ruleRep").innerHTML=rr.map(x=>`<li><div><div class="what">${esc(x.describe||x.key)} ${x.live?"":'<span class="tag plain">ended</span>'}${x.catching?"":'<span class="tag plain">quiet for a day</span>'}</div>
+    <div class="why">Caught ${fmtN(x.messages)} message${x.messages===1?"":"s"} from ${fmtN(x.names)} name${x.names===1?"":"s"}. You said ${fmtN(x.spam)} ${x.spam===1?"was":"were"} spam and ${fmtN(x.genuine)} ${x.genuine===1?"was":"were"} not spam${x.hold_hours?`. Holds for ${esc(String(x.hold_hours))} hours`:""}${x.renewed?`, renewed ${fmtN(x.renewed)} time${x.renewed===1?"":"s"}`:""}.</div></div></li>`).join("");
   const adv=document.body.classList.contains("advanced");
   const sug=d.route_suggestions||[], tsug=d.type_suggestions||[];
   $("#routeSugSec").hidden=!(sug.length||tsug.length);
@@ -1743,7 +1755,8 @@ function pplRender(){
       ${w?`<span class="ppl-bar" role="img" aria-label="${w.days} of ${w.need} normal days"><i style="width:${Math.round(100*w.days/w.need)}%"></i></span><span class="why">${w.days} of ${w.need} normal days${w.ok<w.min_msgs?`, ${w.ok} of ${w.min_msgs} ordinary messages`:""}</span>`:""}</summary>
       <div class="ppl-body"><p class="why">${esc(p.why)}.</p>
       ${p.copies&&(p.copies.usual.length||p.copies.others.length)?dirList(p):""}
-      <dl class="q-dl">${p.ways.length?`<dt>Heard via</dt><dd>${p.ways.map(([h,n])=>`${code(h)} <span class="explain">${fmtN(n)}</span>`).join(" &nbsp; ")}</dd>`:""}
+      ${p.bot_why?`<p class="why"><span class="tag plain">Scheduled bot</span> Posted the same message to Public and another channel ${fmtN(p.bot_why.casts)} time${p.bot_why.casts===1?"":"s"} over ${fmtN(p.bot_why.days)} days this week${p.bot_why.at?`, usually about ${esc(p.bot_why.at)} UTC`:""}. ${p.bot_why.held?"Its Public posts are held a day at a time.":p.bot_why.mode==="hold"?"Its Public posts would be held, but it is trusted here.":"Watch only: nothing is held."} A person posting regular notices can look the same. If this is a person, trust the name.</p>`:""}
+      <dl class="q-dl">${p.stage?`<dt>Stage</dt><dd><span class="tag ${({trusted:"ok",known:"ok",quiet:"plain",learning:"plain",new:"plain",watch:"sus",held:"stop"})[p.stage.key]||"plain"}">${esc(p.stage.label)}</span> ${esc(p.stage.meaning)}${p.stage.ends&&p.stage.key!=="held"&&p.stage.key!=="watch"?"":p.stage.ends?` <span class="explain">${p.stage.key==="watch"?"Due":"Until about"} ${new Date(p.stage.ends*1000).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}</span>`:""}</dd>`:""}${p.ways.length?`<dt>Heard via</dt><dd>${p.ways.map(([h,n])=>`${code(h)} <span class="explain">${fmtN(n)}</span>`).join(" &nbsp; ")}</dd>`:""}
         ${p.trusted_on&&p.trusted_on.length?`<dt>Trusted on</dt><dd>${p.trusted_on.map(esc).join(", ")} <span class="explain">from your not-spam mark; elsewhere they're treated like anyone else</span></dd>`:""}
         ${p.marks?`<dt>Your marks</dt><dd>${fmtN(p.marks.spam)} spam, ${fmtN(p.marks.genuine)} not spam <span class="explain">last ${ago(p.marks.last)}</span></dd>`:""}
         ${p.progress?`<dt>Becoming known</dt><dd>${fmtN(Math.min(p.progress.msgs,p.progress.need_msgs))} of ${fmtN(p.progress.need_msgs)} messages${p.progress.need_minutes?`, ${p.progress.minutes>=p.progress.need_minutes?"heard long enough":`${fmtN(p.progress.minutes)} of ${fmtN(p.progress.need_minutes)} minutes`}`:""}</dd>`:""}
@@ -1761,7 +1774,7 @@ function pplRender(){
     ||`<li><p class="empty">${PPL.q?"No name matches.":PPL.show==="watch"?"Nobody is on watch.":PPL.show==="held"?"No name is held for spam.":PPL.show==="active"?"SpamGuard doesn't know anyone yet.":PPL.show==="worth"?"Nobody looks like a spammer right now.":PPL.show==="check"?"No name has come from a new direction this week.":PPL.show==="marked"?"You haven't marked anyone's message as spam.":PPL.show==="mixed"?"No name has marks both ways.":PPL.show==="renames"?"No device has changed its name in the last month.":"Nobody here."}</p></li>`;
   const leftN=d.total-d.offset-PPL.rows.length;
   $("#pplMore").innerHTML=(leftN>0?`<button type="button" class="quiet" id="pplMoreBtn">Show ${Math.min(20,leftN)} more</button> <span class="explain">${fmtN(leftN)} more</span>`:"")+(d.offset>0?` <button type="button" class="quiet" id="pplTop">Back to the start</button>`:"");
-  $("#pplAge").textContent=`A name that never becomes known is dropped ${d.keep_learning_days} days after it was last heard, and a known person after ${d.keep_known_days} days, so throwaway names don't pile up. Trusted names are kept until you remove them.`;
+  $("#pplAge").textContent=`A name goes through stages: new or learning (a name that never becomes known is dropped ${d.keep_learning_days} days after it was last heard), known (dropped ${d.keep_known_days} days after it was last heard), held (its messages are being held), then on watch until it has had enough normal days. Trusted names are kept until you remove them. Open a name to see its stage and when it ends.`;
 }
 function renderKnown(d){ badge("people",(d.known||{}).watching||"","warn"); if(PAGE==="people"&&Date.now()-PPL.t>2500&&document.activeElement!==$("#pplFind")){ PPL.t=Date.now(); pplLoad(false,true); } }
 function renderAdvanced(d){
@@ -2073,7 +2086,7 @@ function qIncident(){
       <dt>If you answer</dt><dd><ul class="q-prev"><li><b>Spam:</b> these messages and copies of them from any name are treated as spam. You will be asked to confirm first.</li>
         <li><b>Not spam:</b> ${trust?"these names are trusted on the channel they wrote on":"these messages are marked fine and the names are not held for them"}; copies from other names stay as they are.</li></ul></dd></dl>
     ${d.rows.length<(d.shown||0)&&rs.length<r0.incident_rows?`<p class="explain">Only ${rs.length} of ${r0.incident_rows} lines are in the list now, so an answer here covers those.</p>`:""}
-    <p class="q-line" style="gap:8px" role="group" aria-label="Answer the whole incident"><button type="button" class="danger" data-qinc-ans="spam">Spam (all ${fmtN(r0.incident_messages)})</button><button type="button" class="go" data-qinc-ans="not_spam">Not spam (all ${fmtN(r0.incident_messages)})</button></p>`;
+    <p class="q-line" style="gap:8px" role="group" aria-label="Answer the whole incident"><button type="button" class="danger" data-qinc-ans="spam">Spam (all ${fmtN(r0.incident_messages)})</button><button type="button" class="go" data-qinc-ans="not_spam">Not spam (all ${fmtN(r0.incident_messages)})</button>${rs.some(x=>x.r.label)?`<button type="button" class="quiet" data-qinc-undo="1">Take back my answers (${rs.filter(x=>x.r.label).length})</button>`:""}</p>`;
 }
 function qDetail(){
   const d=Q.data, r=d&&d.rows[Q.sel], box=$("#qDetail");
@@ -2118,6 +2131,16 @@ $("#qMore").addEventListener("click",e=>{ if(e.target.id==="qMoreBtn"){ Q.limit+
 $("#qDetail").addEventListener("click",e=>{
   const o=e.target.closest("[data-qinc]"); if(o){ Q.inc=+o.dataset.qinc; qDetail(); return; }
   if(e.target.closest("[data-qinc-back]")){ Q.inc=null; qDetail(); return; }
+  const un=e.target.closest("[data-qinc-undo]");
+  if(un&&Q.data){
+    const mine=(Q.data.rows||[]).filter(r=>r.incident===Q.inc&&r.label);
+    if(!mine.length) return;
+    if(un.dataset.armed!=="1"){ un.dataset.armed="1"; un.textContent=`Press again to take back ${mine.length} answer${mine.length===1?"":"s"}`; return; }
+    un.disabled=true;
+    Promise.all(mine.map(r=>fetch("/verdict",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},
+      body:JSON.stringify({verdict:"none",sender:r.sender,text:r.text,path:r.path,packet:r.packet,channel:r.channel,matched:r.matched,status:r.status})}).then(x=>x.json()).catch(()=>({}))))
+      .then(()=>{ toast(`Took back ${mine.length} answer${mine.length===1?"":"s"}`); Q.inc=null; Q.sel=-1; load(true); qLoad(); });
+    return; }
   const cp=e.target.closest("[data-qcamp]");
   if(cp&&Q.data){ Q.ticks={}; Q.armed=null; (Q.data.rows||[]).forEach((r,i)=>{ if(r.campaign&&r.campaign.strong&&r.campaign.id===cp.dataset.qcamp) Q.ticks[i]=true; });
     document.querySelectorAll("#qList [data-qt]").forEach(x=>{ x.checked=!!Q.ticks[+x.dataset.qt]; }); qBulk();

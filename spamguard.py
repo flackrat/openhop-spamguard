@@ -560,7 +560,7 @@ SETTINGS_META: list[dict] = [
     {"key": "renew_holds", "group": "Timing", "type": "bool",
      "risk": "A hold that is still catching lasts longer, up to a week in all. If it was catching something genuine, release it under Blocks.",
      "label": "Keep a hold going while it is still catching",
-     "help": "A hold that has caught something in the last few hours is renewed when it would end, instead of lapsing and letting the next copy through. Holds that have gone quiet still end as before."},
+     "help": "A hold that has caught something in the last few hours is renewed when it would end, instead of lapsing and letting the next copy through. Holds that have gone quiet still end as before. A hold is never kept longer than seven days from when it was made."},
     {"key": "spoof_check", "group": "Experimental", "type": "bool",
      "risk": "It only shows a coloured note, it holds nothing. A note can be wrong, for example when someone really does arrive by a new route.",
      "label": "Show how real a route looks (experimental)",
@@ -2000,12 +2000,41 @@ def longest_piece(text: str) -> str:
     return max((p.strip() for p in text.split("\n")), key=len, default="")
 
 
+# Scripts whose vowel and sound marks are part of the letters (Indic, Thai, Lao, Tibetan, Myanmar, Khmer, kana):
+# the marks are kept when comparing, where accents on Latin, Greek and Cyrillic letters are dropped.
+MARKED_SCRIPTS = re.compile("[\u0900-\u0dff\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff]")
+
+
+def _strip_marks(t: str) -> str:
+    """Drop combining accents, except after letters of the scripts above."""
+    if not MARKED_SCRIPTS.search(t):
+        return "".join(ch for ch in t if not unicodedata.combining(ch))
+    out: list = []
+    base = ""
+    for ch in t:
+        if unicodedata.category(ch).startswith("M"):
+            if base and MARKED_SCRIPTS.match(base):
+                out.append(ch)
+            continue
+        out.append(ch)
+        base = ch
+    return unicodedata.normalize("NFC", "".join(out))
+
+
+def _split_words(t: str) -> str:
+    """Collapse punctuation to single spaces without cutting a word at its vowel signs."""
+    def run(m):
+        marks = "".join(ch for ch in m.group(0) if unicodedata.category(ch).startswith("M"))
+        return marks + (" " if len(marks) < len(m.group(0)) else "")
+    return re.sub(r"[\W_]+", run, t)
+
+
 def normalise(text: str) -> str:
     """Fold case, strip invisible characters and emoji, map look-alikes, collapse punctuation.
     @[name] mentions are left out. Messages that are (nearly) all emoji are described by their emoji instead."""
     text = re.sub(r"@\[|\]", " ", text) if smuggled(text) else MENTION.sub(" ", text)
     t = unicodedata.normalize("NFKC", TAG_CHARS.sub("", text)).translate(ZERO_WIDTH).casefold()
-    t = "".join(ch for ch in unicodedata.normalize("NFKD", t) if not unicodedata.combining(ch))
+    t = _strip_marks(unicodedata.normalize("NFKD", t))
     # "!" and "|" stand in for a letter only inside a word; at the end of one they are punctuation
     t = re.sub(r"(?<![^\W_])[!|]|[!|](?![^\W_])", " ", t)
     # Look-alike letters are mapped to Latin in a mostly-Latin message, or inside a word that mixes scripts.
@@ -2014,7 +2043,7 @@ def normalise(text: str) -> str:
         t = t.translate(CONFUSABLES)
     else:
         t = re.sub(r"[^\W_]+", lambda m: m.group(0).translate(CONFUSABLES) if re.search("[a-z]", m.group(0)) else m.group(0), t)
-    words = re.sub(r"[\W_]+", " ", t).strip()
+    words = (_split_words(t) if MARKED_SCRIPTS.search(t) else re.sub(r"[\W_]+", " ", t)).strip()
     if len(words.replace(" ", "")) < 8:
         emo = emoji_tokens(text)
         if len(emo) >= 3:
@@ -7227,6 +7256,29 @@ class SpamGuard:
     PEOPLE_SHOW = ("active", "new", "worth", "copied", "check", "watch", "held", "marked", "mixed", "renames", "trusted", "known",
                    "learning", "quiet", "all")
 
+    def _stage(self, n: str, st: str, v, quiet: bool, now: float, forget_at, w, sp) -> dict:
+        """Where a name is in its life with SpamGuard, in plain words: what it means, and what ends it. A reading
+        of what is already known about the name; it changes nothing about how the name is treated."""
+        days = int(self.cfg.get("known_days", 30))
+        new = bool(v[0] and v[0] >= now - self.NEW_ARRIVAL_DAYS * 86400)
+        if st == "trusted":
+            return {"key": "trusted", "label": "Trusted", "meaning": "You trust this name, so it is never held or forgotten.", "ends": None}
+        if st == "held":
+            until = (sp or {}).get("until")
+            return {"key": "held", "label": "Held", "ends": until,
+                    "meaning": "Messages from this name are being held for spam. The hold ends by itself once the spam stops, and the name then goes on watch."}
+        if st == "watch":
+            return {"key": "watch", "label": "On watch", "ends": w["clean_from"] + int(w.get("need", self.WATCH_DAYS)) * 86400 if w else None,
+                    "meaning": "It was held before. After enough normal days it goes back to known; more spam starts a hold again."}
+        if st == "learning":
+            return {"key": "new" if new else "learning", "label": "New" if new else "Learning", "ends": forget_at,
+                    "meaning": ("First heard this week. " if new else "") + f"SpamGuard hasn't learnt this name yet. If it never becomes known it is forgotten {self.LEARNING_KEEP_DAYS} days after it was last heard."}
+        if quiet:
+            return {"key": "quiet", "label": "Known, quiet", "ends": forget_at,
+                    "meaning": f"A known name not heard for {self.QUIET_DAYS} days. It is forgotten {days} days after it was last heard."}
+        return {"key": "known", "label": "Known", "ends": forget_at,
+                "meaning": f"Known from genuine messages. It is forgotten {days} days after it was last heard."}
+
     def people(self, body: Optional[dict] = None) -> dict:
         """The People page: everyone SpamGuard has heard, with standing and why, the usual ways in and the last
         route heard. Searched, filtered, sorted and cut to one screenful here, so the page never has to load
@@ -7322,8 +7374,11 @@ class SpamGuard:
             elif st == "known":
                 forget_at = (v[1] or now) + int(self.cfg.get("known_days", 30)) * 86400
             la = self.lookalike_names(n, now, scores=True) if w else None
+            sp = self.spam_record(n, now) if st == "held" else None
             out.append({"name": n, "standing": st2, "quiet": quiet, "why": why, "msgs": v[2], "first": v[0], "last": v[1],
+                        "stage": self._stage(n, st, v, quiet, now, forget_at, w, sp),
                         "bot": bool(((self.__dict__.get("bot_casts") or {}).get(n) or {}).get("tagged")),
+                        "bot_why": self.bot_why(n),
                         "known": self.is_known(n), "trusted": n in self.allow_senders,
                         "trusted_on": sorted(self.trust_on.get(n) or ()) if n not in self.allow_senders else [],
                         "marks": self._marks_of(n), "progress": self._known_progress(n, v, now) if st == "learning" else None,
@@ -7336,7 +7391,7 @@ class SpamGuard:
                         "copies": self.copy_record(n, now) if self.cfg.get("spoof_watch") else None,
                         "warmth": self.warmth(n, st2, now),
                         "device": self.device_names(n, now),
-                        "spam": self.spam_record(n, now) if st == "held" else None,
+                        "spam": sp,
                         "lookalikes": [x[0] for x in la] if la is not None else None,
                         "lookalike_pct": [x[1] for x in la] if la is not None else None,
                         "watch": ({"since": w["since"], "need": int(w.get("need", self.WATCH_DAYS)),
@@ -8560,6 +8615,63 @@ class SpamGuard:
         if self._add_block(bk, "burst", e.sender, "Posts the same message to Public and other channels, like a scheduled bot",
                            "pubbot", channel=public, ttl=86400, from_ts=e.ts):
             self._important = self.sync_pending = self._urgent_sync = True
+
+    def rule_report(self, days: int = 7) -> list:
+        """How each block has done over the last week, for the Blocks page: messages it caught, how many names,
+        how many of those you said were spam and how many not spam, how long it holds, and whether it is still
+        catching anything. Counts only; it never changes a block. Worked out at most every two minutes."""
+        at, cached = getattr(self, "_rr_cache", (0.0, []))
+        if time.time() - at < 120:
+            return cached
+        try:
+            rows, _src = self._q_rows(days)
+        except Exception as e:   # a display extra: keep the last report
+            log.warning("Couldn't work out how the blocks are doing: %s", e)
+            return cached
+        by: dict = {}
+        for r in rows:
+            k = r.get("caught_by")
+            if not k or r.get("own"):
+                continue
+            e = by.setdefault(k, {"key": k, "kind": r.get("caught_kind"), "messages": 0, "names": set(), "spam": 0, "genuine": 0,
+                                  "first": r["ts"], "last": r["ts"]})
+            e["messages"] += 1
+            e["names"].add(r.get("sender"))
+            e["first"], e["last"] = min(e["first"], r["ts"]), max(e["last"], r["ts"])
+            lab = self.labels.get(str(r.get("packet") or "")) or self.labels.get(f"{r.get('sender')}|{r.get('text')}")
+            if lab == "spam":
+                e["spam"] += 1
+            elif lab == "not_spam":
+                e["genuine"] += 1
+        now = time.time()
+        out = []
+        for e in by.values():
+            b = self.blocks.get(e["key"])
+            e["names"] = len(e["names"])
+            e["live"] = bool(b)
+            e["describe"] = self.describe(b) if b else None
+            e["hold_hours"] = round((b["expires"] - b["created"]) / 3600, 1) if b and b["expires"] - now < PERMANENT_SECONDS / 2 else None
+            e["renewed"] = int(b.get("renewed") or 0) if b else 0
+            e["catching"] = e["last"] > now - 86400
+            out.append(e)
+        out.sort(key=lambda x: -x["messages"])
+        out = out[:15]
+        self._rr_cache = (time.time(), out)
+        return out
+
+    def bot_why(self, name: str) -> Optional[dict]:
+        """Why a name is tagged as a scheduled bot, in numbers: broadcasts, days, the usual time, and whether its
+        Public posts are being held. Reading only."""
+        rec = (self.__dict__.get("bot_casts") or {}).get(name)
+        if not rec or not rec.get("tagged") or not rec.get("ts"):
+            return None
+        ts = rec["ts"]
+        mins = sorted(int(t % 86400) // 60 for t in ts)
+        mid = mins[len(mins) // 2]
+        return {"casts": len(ts), "days": len({int(t // 86400) for t in ts}),
+                "at": f"{mid // 60:02d}:{mid % 60:02d}" if mins[-1] - mins[0] <= 45 else None,
+                "held": any(b.get("source") == "pubbot" and b.get("value") == name for b in self.blocks.values()),
+                "mode": self.cfg.get("bot_broadcasts") or "off"}
 
     def bots_view(self, now: Optional[float] = None) -> list:
         """Names tagged as scheduled bots this week, with where they usually come in, for People and the map."""
@@ -13888,7 +14000,7 @@ class SpamGuard:
                                        "messages": v["messages"], "minutes": ROUTE_SURGE_SECONDS // 60,
                                        "ttl": int(c.get("route_surge_ttl", 7200))}
                                       for k, v in sorted(self.route_suggest.items(), key=lambda kv: -kv[1]["names"])],
-                "blocks": blocks, "hops": hops[:40], "campaigns": campaigns[:15], "campaign_links": campaign_links, "links_hidden": sorted(k for k, v in self.links_dismissed.items() if v > now - 7 * 86400), "recent": recent,
+                "blocks": blocks, "rule_report": self.rule_report(), "hops": hops[:40], "campaigns": campaigns[:15], "campaign_links": campaign_links, "links_hidden": sorted(k for k, v in self.links_dismissed.items() if v > now - 7 * 86400), "recent": recent,
                 "evidence": dict(self.evidence.summary(), enabled=True) if self.evidence else
                             {"enabled": False, **EvidenceLog(c["evidence_dir"]).summary()},
                 "own": self.own_summary(),
