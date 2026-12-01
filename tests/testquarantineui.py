@@ -60,6 +60,8 @@ async def main():
         boxes=await pg.query_selector_all("#qList input[type=checkbox]")
         await boxes[0].check(); await pg.wait_for_timeout(300)
         check(await pg.is_visible("#qBulk"), "ticking messages offers actions for all of them")
+        await pg.click("#qBulk [data-qb=spam]"); await pg.wait_for_timeout(600)
+        check(not any(u=="verdict" and '"spam"' in (d or "") for u,d in posts), "a row that covers several names asks first (6.59)")
         await pg.click("#qBulk [data-qb=spam]"); await pg.wait_for_timeout(1500)
         check(sum(1 for u,d in posts if u=="verdict" and '"spam"' in (d or ""))>=1, "an answer for the ticked messages reaches SpamGuard")
         await pg.goto("http://127.0.0.1:18171/#/held"); await pg.wait_for_timeout(1200)

@@ -265,3 +265,7 @@ If the uninstaller says it couldn't update openHop's rules (for example because 
 ---
 
 SpamGuard is provided "as is", without warranty, under the GNU AGPL-3.0 licence. You are responsible for how you operate your repeater and for any message logs you keep. SpamGuard is an independent project, not affiliated with openHop or MeshCore. See the [Disclaimer](../README.md#disclaimer).
+
+## Reaching the page safely
+
+The page is served over plain HTTP, so on any machine other than the repeater itself its access key and what you do travel unencrypted. Keep it to a network you trust, or reach it through a VPN, or put an HTTPS reverse proxy in front of it and keep SpamGuard's own port closed to everything else. Never forward the page's port to the internet. The page says so when it is opened over plain HTTP from another machine, and the notice can be dismissed for 30 days.

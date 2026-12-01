@@ -82,10 +82,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.58.0"
+VERSION = "6.59.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.6.0"
+FLOODGUARD_VERSION = "1.7.0"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -560,7 +560,7 @@ SETTINGS_META: list[dict] = [
     {"key": "renew_holds", "group": "Timing", "type": "bool",
      "risk": "A hold that is still catching lasts longer, up to a week in all. If it was catching something genuine, release it under Blocks.",
      "label": "Keep a hold going while it is still catching",
-     "help": "A hold that has caught something in the last few hours is renewed when it would end, instead of lapsing and letting the next copy through. Holds that have gone quiet still end as before."},
+     "help": "A hold that has caught something in the last few hours is renewed when it would end, instead of lapsing and letting the next copy through. Holds that have gone quiet still end as before. A hold is never kept longer than seven days from when it was made."},
     {"key": "spoof_check", "group": "Experimental", "type": "bool",
      "risk": "It only shows a coloured note, it holds nothing. A note can be wrong, for example when someone really does arrive by a new route.",
      "label": "Show how real a route looks (experimental)",
@@ -2000,12 +2000,41 @@ def longest_piece(text: str) -> str:
     return max((p.strip() for p in text.split("\n")), key=len, default="")
 
 
+# Scripts whose vowel and sound marks are part of the letters (Indic, Thai, Lao, Tibetan, Myanmar, Khmer, kana):
+# the marks are kept when comparing, where accents on Latin, Greek and Cyrillic letters are dropped.
+MARKED_SCRIPTS = re.compile("[\u0900-\u0dff\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff]")
+
+
+def _strip_marks(t: str) -> str:
+    """Drop combining accents, except after letters of the scripts above."""
+    if not MARKED_SCRIPTS.search(t):
+        return "".join(ch for ch in t if not unicodedata.combining(ch))
+    out: list = []
+    base = ""
+    for ch in t:
+        if unicodedata.category(ch).startswith("M"):
+            if base and MARKED_SCRIPTS.match(base):
+                out.append(ch)
+            continue
+        out.append(ch)
+        base = ch
+    return unicodedata.normalize("NFC", "".join(out))
+
+
+def _split_words(t: str) -> str:
+    """Collapse punctuation to single spaces without cutting a word at its vowel signs."""
+    def run(m):
+        marks = "".join(ch for ch in m.group(0) if unicodedata.category(ch).startswith("M"))
+        return marks + (" " if len(marks) < len(m.group(0)) else "")
+    return re.sub(r"[\W_]+", run, t)
+
+
 def normalise(text: str) -> str:
     """Fold case, strip invisible characters and emoji, map look-alikes, collapse punctuation.
     @[name] mentions are left out. Messages that are (nearly) all emoji are described by their emoji instead."""
     text = re.sub(r"@\[|\]", " ", text) if smuggled(text) else MENTION.sub(" ", text)
     t = unicodedata.normalize("NFKC", TAG_CHARS.sub("", text)).translate(ZERO_WIDTH).casefold()
-    t = "".join(ch for ch in unicodedata.normalize("NFKD", t) if not unicodedata.combining(ch))
+    t = _strip_marks(unicodedata.normalize("NFKD", t))
     # "!" and "|" stand in for a letter only inside a word; at the end of one they are punctuation
     t = re.sub(r"(?<![^\W_])[!|]|[!|](?![^\W_])", " ", t)
     # Look-alike letters are mapped to Latin in a mostly-Latin message, or inside a word that mixes scripts.
@@ -2014,7 +2043,7 @@ def normalise(text: str) -> str:
         t = t.translate(CONFUSABLES)
     else:
         t = re.sub(r"[^\W_]+", lambda m: m.group(0).translate(CONFUSABLES) if re.search("[a-z]", m.group(0)) else m.group(0), t)
-    words = re.sub(r"[\W_]+", " ", t).strip()
+    words = (_split_words(t) if MARKED_SCRIPTS.search(t) else re.sub(r"[\W_]+", " ", t)).strip()
     if len(words.replace(" ", "")) < 8:
         emo = emoji_tokens(text)
         if len(emo) >= 3:
@@ -3331,7 +3360,7 @@ class SpamGuard:
         self.hist_mark = float(st.get("hist_mark") or 0)
         fg = st.get("floodguard") or {}
         if isinstance(fg, dict):
-            self.fg.update({k: v for k, v in fg.items() if k in ("limit", "since", "last_step", "mark", "peak", "episodes", "learn_start", "ready", "learnt", "learnt_at", "welcomed", "relearn", "v61", "busy_site")})
+            self.fg.update({k: v for k, v in fg.items() if k in ("limit", "since", "last_step", "mark", "peak", "episodes", "learn_start", "ready", "learnt", "learnt_at", "welcomed", "relearn", "v61", "busy_site", "long_watch", "long_last")})
             if not isinstance(self.fg.get("learnt"), dict):
                 self.fg["learnt"] = {}
             self.fg_hops = {k: {int(h): int(n) for h, n in v.items()} for k, v in (fg.get("hops") or {}).items()
@@ -3593,7 +3622,7 @@ class SpamGuard:
                     "daily": self.daily,
                     "hist_mark": self.hist_mark,
                     "interference": {k: self.jam.get(k) for k in ("mark", "since", "peak", "episodes", "backfilled")},
-                    "floodguard": {**{k: self.fg.get(k) for k in ("limit", "since", "last_step", "mark", "peak", "episodes", "learn_start", "ready", "learnt", "learnt_at", "welcomed", "relearn", "v61", "busy_site")},
+                    "floodguard": {**{k: self.fg.get(k) for k in ("limit", "since", "last_step", "mark", "peak", "episodes", "learn_start", "ready", "learnt", "learnt_at", "welcomed", "relearn", "v61", "busy_site", "long_watch", "long_last")},
                                    "hops": self.fg_hops, "adv": self.fg_adv,
                                    "hops_all": self.fg_hops_all, "adv_all": self.fg_adv_all},
                     "reset_at": getattr(self, "reset_at", 0.0),
@@ -4173,9 +4202,57 @@ class SpamGuard:
                         changed = True
                 else:
                     f["calm_since"] = 0.0
+        self.fg_long_watch(now)
         if changed and (not f.get("limit") or f.get("since") == now):
             self._important = True   # started or lifted: save now. A step tighter waits for the next 5-minute save.
         return changed
+
+    FG_LONG_AFTER = 2 * 86400   # a limit on this long is worth a look
+    FG_LONG_CHECK = 6 * 3600    # looked at every six hours while it lasts
+    FG_LONG_STEP = 5            # the busy level it would raise by, a step at a time
+    FG_LONG_SPAM = 20           # this many messages caught in a day means spam is active: it would not raise
+
+    def fg_long_watch(self, now: float):
+        """Watch only. When the flood limit has been on for more than two days, write down what a small, capped
+        raise of the busy level would have done, and why not if it would not. Nothing is changed: the record
+        (evidence log, FloodGuard page, diagnostics) is what a later version is tuned from."""
+        f, c = self.fg, self.cfg
+        w = f.get("long_watch")
+        if not f.get("limit") or not c.get("floodguard"):
+            if isinstance(w, dict):   # the limit is gone: keep a short summary, drop the live watch
+                f["long_last"] = {"started": w.get("started"), "ended": now, "checks": w.get("checks", 0),
+                                  "would_raise": w.get("would_raise", 0), "stopped": w.get("stopped", 0)}
+                self.ev({"type": "floodguard_watch", "event": "ended", "on_hours": round((now - float(w.get("started") or now)) / 3600, 1),
+                         "checks": w.get("checks", 0), "would_raise": w.get("would_raise", 0)})
+                f.pop("long_watch", None)
+            return
+        since = float(f.get("since") or now)
+        if now - since < self.FG_LONG_AFTER:
+            return
+        if not isinstance(w, dict):
+            w = f["long_watch"] = {"started": since, "checks": 0, "last": 0.0, "would_raise": 0, "stopped": 0}
+            self.note("FloodGuard's limit has been on for over two days. SpamGuard is only watching what a small, capped rise would do, and changes nothing.")
+        if now - float(w.get("last") or 0) < self.FG_LONG_CHECK:
+            return
+        w["last"] = now
+        w["checks"] = int(w.get("checks") or 0) + 1
+        day = now - 86400
+        level = float(c.get("flood_busy_percent") or 15)
+        caught, stopped, msgs = self._hist_sum("c", day), self._hist_sum("fc", day), self._hist_sum("m", day)
+        proposed = min(float(self.BUSY_SITE_CEILING), level + self.FG_LONG_STEP)
+        if proposed <= level:
+            verdict = "at_ceiling"
+        elif caught >= self.FG_LONG_SPAM:
+            verdict = "spam_active"
+        else:
+            verdict = "would_raise"
+            w["would_raise"] = int(w.get("would_raise") or 0) + 1
+        w["stopped"] = stopped
+        w["last_verdict"] = {"verdict": verdict, "level": level, "proposed": proposed if verdict == "would_raise" else None, "at": now}
+        self.ev({"type": "floodguard_watch", "event": "check", "verdict": verdict, "on_hours": round((now - since) / 3600, 1),
+                 "limit": f.get("limit"), "level": level, "proposed": proposed if verdict == "would_raise" else None,
+                 "busy": f.get("busy_now"), "flood_share": f.get("share_now"), "peak": f.get("peak"),
+                 "stopped_24h": stopped, "caught_24h": caught, "messages_24h": msgs})
 
     # ---- FloodGuard learning: how busy this radio normally gets and how far packets normally come
     @staticmethod
@@ -4466,6 +4543,17 @@ class SpamGuard:
                 "air_share": round(100 * dr / ar, 1) if ar > 0 and gp >= 20 else None,
                 "now_share": round(100 * self._dmg_share, 1)}
 
+    def _long_watch_view(self) -> Optional[dict]:
+        f = self.fg
+        w, last = f.get("long_watch"), f.get("long_last")
+        if isinstance(w, dict):
+            lv = w.get("last_verdict") or {}
+            return {"active": True, "started": w.get("started"), "checks": w.get("checks", 0), "would_raise": w.get("would_raise", 0),
+                    "verdict": lv.get("verdict"), "proposed": lv.get("proposed"), "stopped": w.get("stopped", 0)}
+        if isinstance(last, dict):
+            return {"active": False, **{k: last.get(k) for k in ("started", "ended", "checks", "would_raise", "stopped")}}
+        return None
+
     def fg_status(self) -> dict:
         c, f = self.cfg, self.fg
         reach = self.fg_reach()
@@ -4479,7 +4567,7 @@ class SpamGuard:
                 "reach_all": bool(f.get("reach_all")) and reach is not None,
                 "learn_start": ls or None, "learn_until": ls + FG_LEARN_DAYS * 86400 if ls else None,
                 "learn_days": FG_LEARN_DAYS, "learnt": dict(f.get("learnt") or {}), "learnt_at": f.get("learnt_at"),
-                "learn_sample": dict(f.get("learn_sample") or {}), "regions": getattr(self, "oh_regions", None),
+                "long_watch": self._long_watch_view(), "learn_sample": dict(f.get("learn_sample") or {}), "regions": getattr(self, "oh_regions", None),
                 "stopped_24h": self._hist_sum("fc", time.time() - 86400), "stopped_7d": self._hist_sum("fc", time.time() - 7 * 86400),
                 "auto": sorted(k for k in FG_AUTO_KEYS if k not in self.settings and k not in self.file_cfg),
                 "busy": f.get("busy_now"), "flood_share": f.get("share_now"), "level": c.get("flood_busy_percent"),
@@ -6025,7 +6113,12 @@ class SpamGuard:
                               "label_at": self.label_at.get(str(m.get("packet") or "")) or self.label_at.get(f"{m.get('sender')}|{text}")}
             rows.append(r)
         for r in rows:
-            r["senders"] = len(r.pop("_names"))
+            nm = r.pop("_names")
+            r["senders"] = len(nm)
+            r["_all"] = {n for n in nm if n}
+            r["names"] = sorted(r["_all"])[:6]
+            r["evidence"] = self._q_evidence(r)
+        self._q_incidents(rows)
         # similar messages side by side, so a group can be answered together; newest group first
         newest: dict = {}
         for r in rows:
@@ -6037,6 +6130,118 @@ class SpamGuard:
         msgs = sum(r["copies"] for r in rows)
         return {"source": source, "days": days, "counts": counts, "groups": len({r["group"] for r in rows}), "messages": msgs, "total": sum(counts[k] for k in self.Q_STATUSES),
                 "shown": len(picked), "rows": rows, "mode": "paused" if self.cfg.get("paused") else self.cfg["mode"]}
+
+    def _q_evidence(self, r: dict) -> dict:
+        """Short facts for and against a message being spam, from what is already known about it (nothing new is
+        measured here). Shown on the incident screen so an answer can be weighed."""
+        pro, con = [], []
+        if r.get("copies", 1) > 1:
+            pro.append(f"{r['copies']} copies from {r.get('senders', 1)} name{'' if r.get('senders', 1) == 1 else 's'}")
+        if r.get("matched"):
+            pro.append("It matched one of SpamGuard's blocks")
+        if r.get("spammer"):
+            pro.append("This name has had repeated messages held this week")
+        rt = r.get("route") or {}
+        if (rt.get("spam", 0) + rt.get("spoof", 0)) > 0:
+            pro.append("Other unknown names sent spam the same way")
+        if r.get("copy"):
+            pro.append("The name looks like a copy of another")
+        if r.get("replay_watch"):
+            pro.append("Possible replay of an earlier message")
+        if r.get("like"):
+            pro.append("A reworded copy of a message you marked spam")
+        if r.get("label") == "spam":
+            pro.append("You marked it spam")
+        if r.get("known"):
+            con.append("A name SpamGuard knows from genuine messages")
+        if r.get("identity") == "signed":
+            con.append("Signed by the key tied to this name")
+        if rt.get("known", 0) > 0:
+            con.append("Known people used the same route")
+        if r.get("reaction"):
+            con.append("An emoji reaction, not a repeat")
+        if r.get("label") == "not_spam":
+            con.append("You said it was not spam")
+        if r.get("not_passed"):
+            con.append("openHop stopped it for its own reasons, not SpamGuard")
+        return {"for": pro, "against": con}
+
+    def _q_incidents(self, rows: list) -> None:
+        """Join rows into incidents: similar messages, and the unknown names that sent them. A name SpamGuard knows
+        never joins two incidents together, so a genuine person can't pull unrelated messages into one. Only
+        for display and answering together: nothing is held or blocked because of it."""
+        parent = list(range(len(rows)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        def join(a, b):
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[max(ra, rb)] = min(ra, rb)
+        first_group, first_name = {}, {}
+        for i, r in enumerate(rows):
+            join(i, first_group.setdefault(r["group"], i))
+            if r.get("known") or r.get("status") == "genuine":
+                continue
+            for n in r["_all"]:
+                if n not in ("?", "Unknown"):
+                    join(i, first_name.setdefault(n, i))
+        comp: dict = {}
+        for i, r in enumerate(rows):
+            comp.setdefault(find(i), []).append(r)
+        for members in comp.values():
+            names, chans, hops, status = set(), set(), collections.Counter(), collections.Counter()
+            for r in members:
+                names |= r["_all"]
+                if r.get("channel"):
+                    chans.add(r["channel"])
+                if r.get("first_hop"):
+                    hops[r["first_hop"]] += r["copies"]
+                status[r["status"]] += 1
+            tss = [r["ts"] or 0 for r in members]
+            info = {"incident": min(r["group"] for r in members), "incident_rows": len(members),
+                    "incident_messages": sum(r["copies"] for r in members), "incident_names": len(names),
+                    "incident_first": min(tss), "incident_last": max(tss), "incident_channels": sorted(chans)[:4],
+                    "incident_hops": hops.most_common(3), "incident_status": dict(status)}
+            camp = self._incident_campaign(names)
+            for r in members:
+                r.update(info)
+                if camp:
+                    r["campaign"] = dict(camp)
+        # how much of the list each campaign covers
+        cov: dict = {}
+        for r in rows:
+            c = r.get("campaign")
+            if c:
+                e = cov.setdefault(c["id"], {"incidents": set(), "messages": 0})
+                e["incidents"].add(r["incident"])
+                e["messages"] += r["copies"]
+        for r in rows:
+            c = r.get("campaign")
+            if c:
+                c["incidents"], c["messages"] = len(cov[c["id"]]["incidents"]), cov[c["id"]]["messages"]
+        for r in rows:
+            r.pop("_all", None)
+
+    def _incident_campaign(self, names: set) -> Optional[dict]:
+        """The campaign link group an incident's names belong to, if any: the strong group with most names in
+        common, else a weak (repeater-only) one. Groups you set aside never appear here. Reading only."""
+        best, key = None, None
+        for g in self._campaign_groups():
+            shared = len(names & set(g.get("all_names") or ()))
+            if not shared:
+                continue
+            k = (g["strong"], shared)
+            if key is None or k > key:
+                best, key = g, k
+        if not best:
+            return None
+        return {"id": best["id"], "strong": bool(best["strong"]), "reasons": [x["text"] for x in best["reasons"][:3]],
+                "campaigns": len(best["campaigns"]), "names": best["name_count"], "shared": key[1]}
 
     def to_review(self) -> int:
         """How many messages are waiting for your answer (worked out at most once a minute)."""
@@ -7051,6 +7256,29 @@ class SpamGuard:
     PEOPLE_SHOW = ("active", "new", "worth", "copied", "check", "watch", "held", "marked", "mixed", "renames", "trusted", "known",
                    "learning", "quiet", "all")
 
+    def _stage(self, n: str, st: str, v, quiet: bool, now: float, forget_at, w, sp) -> dict:
+        """Where a name is in its life with SpamGuard, in plain words: what it means, and what ends it. A reading
+        of what is already known about the name; it changes nothing about how the name is treated."""
+        days = int(self.cfg.get("known_days", 30))
+        new = bool(v[0] and v[0] >= now - self.NEW_ARRIVAL_DAYS * 86400)
+        if st == "trusted":
+            return {"key": "trusted", "label": "Trusted", "meaning": "You trust this name, so it is never held or forgotten.", "ends": None}
+        if st == "held":
+            until = (sp or {}).get("until")
+            return {"key": "held", "label": "Held", "ends": until,
+                    "meaning": "Messages from this name are being held for spam. The hold ends by itself once the spam stops, and the name then goes on watch."}
+        if st == "watch":
+            return {"key": "watch", "label": "On watch", "ends": w["clean_from"] + int(w.get("need", self.WATCH_DAYS)) * 86400 if w else None,
+                    "meaning": "It was held before. After enough normal days it goes back to known; more spam starts a hold again."}
+        if st == "learning":
+            return {"key": "new" if new else "learning", "label": "New" if new else "Learning", "ends": forget_at,
+                    "meaning": ("First heard this week. " if new else "") + f"SpamGuard hasn't learnt this name yet. If it never becomes known it is forgotten {self.LEARNING_KEEP_DAYS} days after it was last heard."}
+        if quiet:
+            return {"key": "quiet", "label": "Known, quiet", "ends": forget_at,
+                    "meaning": f"A known name not heard for {self.QUIET_DAYS} days. It is forgotten {days} days after it was last heard."}
+        return {"key": "known", "label": "Known", "ends": forget_at,
+                "meaning": f"Known from genuine messages. It is forgotten {days} days after it was last heard."}
+
     def people(self, body: Optional[dict] = None) -> dict:
         """The People page: everyone SpamGuard has heard, with standing and why, the usual ways in and the last
         route heard. Searched, filtered, sorted and cut to one screenful here, so the page never has to load
@@ -7146,8 +7374,11 @@ class SpamGuard:
             elif st == "known":
                 forget_at = (v[1] or now) + int(self.cfg.get("known_days", 30)) * 86400
             la = self.lookalike_names(n, now, scores=True) if w else None
+            sp = self.spam_record(n, now) if st == "held" else None
             out.append({"name": n, "standing": st2, "quiet": quiet, "why": why, "msgs": v[2], "first": v[0], "last": v[1],
+                        "stage": self._stage(n, st, v, quiet, now, forget_at, w, sp),
                         "bot": bool(((self.__dict__.get("bot_casts") or {}).get(n) or {}).get("tagged")),
+                        "bot_why": self.bot_why(n),
                         "known": self.is_known(n), "trusted": n in self.allow_senders,
                         "trusted_on": sorted(self.trust_on.get(n) or ()) if n not in self.allow_senders else [],
                         "marks": self._marks_of(n), "progress": self._known_progress(n, v, now) if st == "learning" else None,
@@ -7160,7 +7391,7 @@ class SpamGuard:
                         "copies": self.copy_record(n, now) if self.cfg.get("spoof_watch") else None,
                         "warmth": self.warmth(n, st2, now),
                         "device": self.device_names(n, now),
-                        "spam": self.spam_record(n, now) if st == "held" else None,
+                        "spam": sp,
                         "lookalikes": [x[0] for x in la] if la is not None else None,
                         "lookalike_pct": [x[1] for x in la] if la is not None else None,
                         "watch": ({"since": w["since"], "need": int(w.get("need", self.WATCH_DAYS)),
@@ -8385,6 +8616,63 @@ class SpamGuard:
                            "pubbot", channel=public, ttl=86400, from_ts=e.ts):
             self._important = self.sync_pending = self._urgent_sync = True
 
+    def rule_report(self, days: int = 7) -> list:
+        """How each block has done over the last week, for the Blocks page: messages it caught, how many names,
+        how many of those you said were spam and how many not spam, how long it holds, and whether it is still
+        catching anything. Counts only; it never changes a block. Worked out at most every two minutes."""
+        at, cached = getattr(self, "_rr_cache", (0.0, []))
+        if time.time() - at < 120:
+            return cached
+        try:
+            rows, _src = self._q_rows(days)
+        except Exception as e:   # a display extra: keep the last report
+            log.warning("Couldn't work out how the blocks are doing: %s", e)
+            return cached
+        by: dict = {}
+        for r in rows:
+            k = r.get("caught_by")
+            if not k or r.get("own"):
+                continue
+            e = by.setdefault(k, {"key": k, "kind": r.get("caught_kind"), "messages": 0, "names": set(), "spam": 0, "genuine": 0,
+                                  "first": r["ts"], "last": r["ts"]})
+            e["messages"] += 1
+            e["names"].add(r.get("sender"))
+            e["first"], e["last"] = min(e["first"], r["ts"]), max(e["last"], r["ts"])
+            lab = self.labels.get(str(r.get("packet") or "")) or self.labels.get(f"{r.get('sender')}|{r.get('text')}")
+            if lab == "spam":
+                e["spam"] += 1
+            elif lab == "not_spam":
+                e["genuine"] += 1
+        now = time.time()
+        out = []
+        for e in by.values():
+            b = self.blocks.get(e["key"])
+            e["names"] = len(e["names"])
+            e["live"] = bool(b)
+            e["describe"] = self.describe(b) if b else None
+            e["hold_hours"] = round((b["expires"] - b["created"]) / 3600, 1) if b and b["expires"] - now < PERMANENT_SECONDS / 2 else None
+            e["renewed"] = int(b.get("renewed") or 0) if b else 0
+            e["catching"] = e["last"] > now - 86400
+            out.append(e)
+        out.sort(key=lambda x: -x["messages"])
+        out = out[:15]
+        self._rr_cache = (time.time(), out)
+        return out
+
+    def bot_why(self, name: str) -> Optional[dict]:
+        """Why a name is tagged as a scheduled bot, in numbers: broadcasts, days, the usual time, and whether its
+        Public posts are being held. Reading only."""
+        rec = (self.__dict__.get("bot_casts") or {}).get(name)
+        if not rec or not rec.get("tagged") or not rec.get("ts"):
+            return None
+        ts = rec["ts"]
+        mins = sorted(int(t % 86400) // 60 for t in ts)
+        mid = mins[len(mins) // 2]
+        return {"casts": len(ts), "days": len({int(t // 86400) for t in ts}),
+                "at": f"{mid // 60:02d}:{mid % 60:02d}" if mins[-1] - mins[0] <= 45 else None,
+                "held": any(b.get("source") == "pubbot" and b.get("value") == name for b in self.blocks.values()),
+                "mode": self.cfg.get("bot_broadcasts") or "off"}
+
     def bots_view(self, now: Optional[float] = None) -> list:
         """Names tagged as scheduled bots this week, with where they usually come in, for People and the map."""
         now = time.time() if now is None else now
@@ -9519,7 +9807,7 @@ class SpamGuard:
         tot = sum(d.values()) or 1
         return [{"name": k, "share": round(100 * v / tot)} for k, v in sorted(d.items(), key=lambda kv: -kv[1])[:top]]
 
-    def campaign_links(self, camps: dict) -> list:
+    def campaign_links(self, camps: dict, full: bool = False) -> list:
         """How spam campaigns link up, for reading only: nothing here ever holds or blocks anything. Two campaigns
         are linked when they share names (strong if two or more), when one name took over another's repeats or two
         names came from one device (strong), or when most of their copies came in through the same repeater (weak).
@@ -9613,8 +9901,22 @@ class SpamGuard:
                                        "names": len(cs[i][1]["senders"])} for i in members][:8],
                         "names": [n for n, _c in names.most_common(8)], "name_count": len(names),
                         "hops": [{"hop": h, "share": round(100 * c / tot)} for h, c in hops.most_common(4)]})
+            if full:   # for matching incidents to a campaign group; never sent to the page
+                out[-1]["all_names"] = sorted(names)[:400]
         out.sort(key=lambda g: (not g["strong"], -g["name_count"]))
         return out[:8]
+
+    def _campaign_groups(self) -> list:
+        """The campaign link groups with every name in them, worked out at most once a minute."""
+        at, groups = getattr(self, "_cg_cache", (0.0, []))
+        if time.time() - at > 60:
+            try:
+                groups = self.campaign_links(self.clusters, full=True)
+            except Exception as e:   # a display extra: never get in the way of the list
+                log.warning("Couldn't work out campaign links for Messages: %s", e)
+                groups = []
+            self._cg_cache = (time.time(), groups)
+        return groups
 
     SOURCE_HOLD_SHARE = 0.35    # one repeater's share of all airtime, for one kind, before it counts as over its budget
     SOURCE_HOLD_PACKETS = 20
@@ -13698,7 +14000,7 @@ class SpamGuard:
                                        "messages": v["messages"], "minutes": ROUTE_SURGE_SECONDS // 60,
                                        "ttl": int(c.get("route_surge_ttl", 7200))}
                                       for k, v in sorted(self.route_suggest.items(), key=lambda kv: -kv[1]["names"])],
-                "blocks": blocks, "hops": hops[:40], "campaigns": campaigns[:15], "campaign_links": campaign_links, "links_hidden": sorted(k for k, v in self.links_dismissed.items() if v > now - 7 * 86400), "recent": recent,
+                "blocks": blocks, "rule_report": self.rule_report(), "hops": hops[:40], "campaigns": campaigns[:15], "campaign_links": campaign_links, "links_hidden": sorted(k for k, v in self.links_dismissed.items() if v > now - 7 * 86400), "recent": recent,
                 "evidence": dict(self.evidence.summary(), enabled=True) if self.evidence else
                             {"enabled": False, **EvidenceLog(c["evidence_dir"]).summary()},
                 "own": self.own_summary(),

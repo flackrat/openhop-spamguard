@@ -15,6 +15,20 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.59.0
+
+Incidents on one screen, and a watch on a limit that stays on:
+
+- **Incident screen.** In Messages, a message that belongs with others offers **See the whole incident**. It shows what happened, why it was flagged, who is involved, the facts for and against, and what each answer will do, and lets you answer all of it at once. Messages join by similar wording or by the same name SpamGuard doesn't know; a known name never joins two incidents, and joining never holds anything. When an incident belongs to a linked campaign (the groups on Spam sources), the screen says why they are linked and can select the whole campaign for one answer; a link by repeater alone is only shown.
+- **Safer answers.** An answer that covers several names now asks for a second press, even when the messages are grouped into one row.
+- **FloodGuard 1.7.0.** When the flood limit has been on for more than two days, FloodGuard now checks every six hours what a small, capped rise of the busy level would do, and writes it to the evidence log and the FloodGuard page. It only watches: nothing is changed. It is there to tune a safe fix for busy radios from real traffic.
+- **People stages.** Each name on the People page shows where it is (new, learning, known, quiet, watch, held or trusted), what that means and when it would end. Reading only: nothing is treated differently.
+- **Take back an incident.** An incident screen can undo all the answers you gave on it, after a second press.
+- **Scheduled bots.** A name tagged as a scheduled bot now says why: how many broadcasts, over how many days, at what usual time, and whether its Public posts are held.
+- **How the blocks are doing.** A seven-day table on the Blocks page: what each block caught, how many you called spam or not spam, how long it holds, and whether it still catches anything. Counts only.
+- **Plain-HTTP notice.** Opening the page over http from another computer shows a dismissable note about reaching it safely; a new section in the install guide explains how.
+- **Other languages.** Text clean-up no longer strips the vowel and sound marks of Indic, Thai and kana scripts, so words in those languages stay whole.
+
 ## v6.58.0
 
 Clearer about what happened to each message, better for meshes outside the UK, and fewer things to answer:
