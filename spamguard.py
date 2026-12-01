@@ -23,6 +23,7 @@ Needs: Python 3.9+, pycryptodome and PyYAML (both already in openHop's venv).
 """
 from __future__ import annotations
 
+import warnings
 import argparse
 import base64
 import collections
@@ -81,10 +82,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.57.0"
+VERSION = "6.58.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.5.0"
+FLOODGUARD_VERSION = "1.6.0"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -539,21 +540,26 @@ SETTINGS_META: list[dict] = [
      "risk": "A genuine app polling through that repeater during a flood waits until the hold ends. Channel messages, direct messages and control traffic are never held.",
      "label": "Hold the kind of packet one repeater floods in while the radio is congested (experimental)",
      "help": "While the radio is congested, a repeater sending far more than its share of one kind of packet (requests, anonymous requests or group data) has that kind held for ten minutes, at most three at a time. Each hold ends by itself and is explained under Blocks. Watch only notes what it would hold."},
-    {"key": "punct_names", "group": "Experimental", "type": "bool",
+    {"key": "bot_broadcasts", "group": "Experimental", "type": "choice",
+     "choices": [["off", "Off"], ["watch", "Watch only: tag them as bots"], ["hold", "Keep their posts off Public"]],
+     "risk": "A person who often posts the same long message to Public and another channel counts as a bot. Their other channels are never touched, and trusting the name lets them through.",
+     "label": "Spot scheduled bots on Public (experimental)",
+     "help": "Some bots post the same notice to Public and other channels at about the same time each day. A name that does that on three occasions over two days is tagged as a bot, shown on People and on the Spam sources map. Keep their posts off Public holds just their Public posts for a day at a time."},
+    {"key": "punct_names", "group": "Sender names", "type": "bool",
      "risk": "Someone who really does name their node with symbols like that counts as a made-up name until SpamGuard knows them.",
-     "label": "Count short names of capitals, digits and symbols as made-up (experimental)",
+     "label": "Count short names of capitals, digits and symbols as made-up",
      "help": "Some spam campaigns use a fresh name of capital letters, digits and symbols for every message. When on, those names count as made-up, so a repeater sending several of them is noticed sooner. Callsign-style names are left alone."},
-    {"key": "newcomer_quiet", "group": "Experimental", "type": "bool",
+    {"key": "newcomer_quiet", "group": "Known people", "type": "bool",
      "risk": "A spam message from a single new name on a busy, familiar route is no longer listed under Missed spam. It was not held either way.",
-     "label": "Don't list ordinary messages from new arrivals under Missed spam (experimental)",
+     "label": "Don't list ordinary messages from new arrivals under Missed spam",
      "help": "A new name's message that only looks unusual (a common greeting, or a name that looks made up) is left off Missed spam when it came in the way people SpamGuard knows come in, and no other new names arrived that way in the hour. It still shows in Messages and under New arrivals. Nothing is held or let through differently."},
     {"key": "replay_watch", "group": "Experimental", "type": "bool",
      "risk": "It only flags and counts. A flag can be wrong, for example a message that came very late over a long route.",
      "label": "Flag old packets sent again (replay watch, experimental)",
      "help": "Flags a packet heard again long after it first passed, a signed message copied the same way, and an advert older than one already heard from that node. Shown on Overview and in Messages, and kept in the evidence log. Nothing is held because of it."},
-    {"key": "renew_holds", "group": "Experimental", "type": "bool",
+    {"key": "renew_holds", "group": "Timing", "type": "bool",
      "risk": "A hold that is still catching lasts longer, up to a week in all. If it was catching something genuine, release it under Blocks.",
-     "label": "Keep a hold going while it is still catching (experimental)",
+     "label": "Keep a hold going while it is still catching",
      "help": "A hold that has caught something in the last few hours is renewed when it would end, instead of lapsing and letting the next copy through. Holds that have gone quiet still end as before."},
     {"key": "spoof_check", "group": "Experimental", "type": "bool",
      "risk": "It only shows a coloured note, it holds nothing. A note can be wrong, for example when someone really does arrive by a new route.",
@@ -697,10 +703,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "cross_channel_blocks": False,
     "show_experimental": False,
     "spoof_check": False,
-    "punct_names": False,
-    "newcomer_quiet": False,
+    "bot_broadcasts": "off",              # scheduled bots posting to Public and other channels: off, watch or hold
+    "punct_names": True,
+    "newcomer_quiet": True,
     "replay_watch": False,
-    "renew_holds": False,
+    "renew_holds": True,
     "remember_sentences": True,
     "quick_resend_seconds": 45,
     "name_budget": True,
@@ -928,7 +935,10 @@ BOT_TRIP_SOURCES = frozenset({"repeat", "slowrepeat", "sense", "dedupe", "campai
 # at either edge (#aprsnet), never inside a longer ordinary word (#weathered, #weatherproof).
 BOT_CHANNEL_RE = re.compile(r"(?<![a-z])(?:bots?|tests?|testing|ping|pong|news|alerts?|radar|sensors?|beacons?|wx)(?![a-z])"
                             r"|(?:weather|telemetry|aprs)(?![a-z])|(?<![a-z])(?:aprs|wardriv)"
-                            r"|(?<=[a-z])(?:bots?|news)(?![a-z])", re.I)
+                            r"|(?<=[a-z])(?:bots?|news)(?![a-z])"
+                            # the same in other languages people run meshes in: weather and tests
+                            r"|(?<![^\W\d_])(?:wetter|meteo|météo|tiempo|clima|pogoda|weer|väder|vejr|vær|sää|"
+                            r"prueba|essai|teste|prova|testy|погода|тест|бот|天気|天气|날씨)(?![^\W\d_])", re.I)
 HASHTAG_RE = re.compile(r"(?<![\w#])#[a-z0-9][a-z0-9_-]{1,30}(?![\w-])", re.I)
 CHANNEL_KEEP_DAYS = 30
 DIAG_SCHEMA = 1              # diagnostic export layout; bump when fields change meaning
@@ -1028,7 +1038,8 @@ def sender_conds(name, negate: bool = False) -> list:
     n = str(name or "")
     if n in ("", "?") or not n.rstrip():
         if negate:
-            return [{"field": "channel_sender", "op": "not_equals", "value": v} for v in ("Unknown", "", "?")]
+            # openHop refuses a condition whose value is empty, so "not ''" can't be sent; the other two forms can
+            return [{"field": "channel_sender", "op": "not_equals", "value": v} for v in ("Unknown", "?")]
         return [{"field": "channel_sender", "op": "in", "value": ["Unknown", "", "?"]}]
     return [{"field": "channel_sender", "op": "not_equals" if negate else "equals", "value": oh_sender(n)}]
 
@@ -1997,8 +2008,13 @@ def normalise(text: str) -> str:
     t = "".join(ch for ch in unicodedata.normalize("NFKD", t) if not unicodedata.combining(ch))
     # "!" and "|" stand in for a letter only inside a word; at the end of one they are punctuation
     t = re.sub(r"(?<![^\W_])[!|]|[!|](?![^\W_])", " ", t)
-    t = t.translate(CONFUSABLES)
-    words = re.sub(r"[^a-z0-9]+", " ", t).strip()
+    # Look-alike letters are mapped to Latin in a mostly-Latin message, or inside a word that mixes scripts.
+    # A message written in another script keeps its own letters, so it is still compared like any other.
+    if len(re.findall("[a-z]", t)) * 2 >= len(re.findall(r"[^\W\d_]", t)):
+        t = t.translate(CONFUSABLES)
+    else:
+        t = re.sub(r"[^\W_]+", lambda m: m.group(0).translate(CONFUSABLES) if re.search("[a-z]", m.group(0)) else m.group(0), t)
+    words = re.sub(r"[\W_]+", " ", t).strip()
     if len(words.replace(" ", "")) < 8:
         emo = emoji_tokens(text)
         if len(emo) >= 3:
@@ -3121,6 +3137,7 @@ class SpamGuard:
                      "openhop_forwarded": (self.verdict.get(e.packet) or [None, None])[0],
                      "openhop_policy_dropped": (self.verdict.get(e.packet) or [None, None])[1],
                      "openhop_dropped_by": (list(self.verdict.get(e.packet) or []) + [None, None, None])[2],
+                     "openhop_rule": (list(self.verdict.get(e.packet) or []) + [None] * 4)[3],
                      "caught_source": b.get("source") if b else None,
                      "spoofed": (b.get("spoof") or {}).get("of") if b else None,
                      "sent_offset_s": round(e.ts - e.sent_ts, 1) if e.sent_ts else None,
@@ -3236,6 +3253,12 @@ class SpamGuard:
         if isinstance(wn, dict):
             self.way_names = {str(k): {str(n): float(t) for n, t in v.items() if isinstance(t, (int, float))}
                               for k, v in wn.items() if isinstance(v, dict)}
+        bc = st.get("bot_casts")
+        if isinstance(bc, dict):
+            self.bot_casts = {str(n): {"ts": [float(t) for t in (r.get("ts") or []) if isinstance(t, (int, float))][-20:],
+                                       "path": [str(h) for h in (r.get("path") or [])][:3] or None,
+                                       "tagged": r.get("tagged") if isinstance(r.get("tagged"), (int, float)) else None}
+                              for n, r in list(bc.items())[-200:] if isinstance(r, dict)}
         br = st.get("botsafe_review")
         if isinstance(br, list):
             self.botsafe_review = {str(c) for c in br if c in self.botsafe_channels}
@@ -3483,6 +3506,7 @@ class SpamGuard:
             return   # failed a moment ago (card full or read-only?): try again shortly rather than on every check
         path = (self.cfg.get("state_file") or self.file_cfg.get("state_file", DEFAULT_CONFIG["state_file"])) + ".gz"
         important = self._important
+        t_save = time.monotonic()
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             tmp = path + ".tmp"
@@ -3492,6 +3516,7 @@ class SpamGuard:
             raw = json.dumps(self.state_dict(), separators=(",", ":")).encode("utf-8")
             data = gzip.compress(raw, compresslevel=6, mtime=0)   # about a sixth of the size: far less written
             self.state_bytes = (len(raw), len(data))
+            self.save_ms = round((time.monotonic() - t_save) * 1000)
             # readable by SpamGuard only: it holds private channel keys and recent messages
             with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
                 f.write(data)
@@ -3545,6 +3570,8 @@ class SpamGuard:
                     "probe_results": self.__dict__.get("probe_results") or {},
                     "botsafe_review": sorted(self.__dict__.get("botsafe_review") or ()),
                     "way_names": {k: {n: round(t) for n, t in v.items()} for k, v in list(self.way_names.items())[-300:]},
+                    "bot_casts": {n: {"ts": [round(t) for t in r["ts"]], "path": r.get("path"), "tagged": r.get("tagged")}
+                                  for n, r in list((self.__dict__.get("bot_casts") or {}).items())[-200:]},
                     "rw_flags": list(self.rw_flags), "rw_adv": dict(list(self.rw_adv.items())[-5000:]),
                     "settings_history": list(getattr(self, "settings_history", ())),
                     "hist_last": self.__dict__.get("_hist_last"),
@@ -4208,6 +4235,9 @@ class SpamGuard:
                 self.fg["busy_site"] = True
             else:
                 self.fg.pop("busy_site", None)
+        # How much it had to go on, for FloodGuard's page: hours of radio use, flood packets and adverts measured
+        self.fg["learn_sample"] = {"hours": len(busy), "busy_site": bool(self.fg.get("busy_site")),
+                                   "flood_packets": int(sum(hops.values())), "adverts": int(sum(adv.values()))}
         if sum(hops.values()) >= 500:
             new["flood_max_unscoped"] = 2 * self._quantile(hops, 0.99)
         if sum(adv.values()) >= 50:
@@ -4449,6 +4479,8 @@ class SpamGuard:
                 "reach_all": bool(f.get("reach_all")) and reach is not None,
                 "learn_start": ls or None, "learn_until": ls + FG_LEARN_DAYS * 86400 if ls else None,
                 "learn_days": FG_LEARN_DAYS, "learnt": dict(f.get("learnt") or {}), "learnt_at": f.get("learnt_at"),
+                "learn_sample": dict(f.get("learn_sample") or {}), "regions": getattr(self, "oh_regions", None),
+                "stopped_24h": self._hist_sum("fc", time.time() - 86400), "stopped_7d": self._hist_sum("fc", time.time() - 7 * 86400),
                 "auto": sorted(k for k in FG_AUTO_KEYS if k not in self.settings and k not in self.file_cfg),
                 "busy": f.get("busy_now"), "flood_share": f.get("share_now"), "level": c.get("flood_busy_percent"),
                 "limit": f.get("limit") if c.get("floodguard") else None, "since": f.get("since") if f.get("limit") else None,
@@ -5728,6 +5760,7 @@ class SpamGuard:
                     advertised.append({"name": v[4], "lat": v[2], "lon": v[3], "last": v[1], "route": route,
                                        "pts": self.route_points(route.split(">")) if route else []})
         return {"entries": out, "advertised": advertised, "unplaced": unplaced, "likely": likely, "senders": senders,
+                "bots": self.bots_view(),
                 "senders_unplaced": senders_unplaced,
                 "learned": len(self._learned()), "advert_routes": len(self.adv_routes)}
 
@@ -5754,7 +5787,7 @@ class SpamGuard:
                 "imposter": "A known name arriving from somewhere new during spam",
                 "junk": "Random keyboard symbols from a name SpamGuard doesn't know",
                 "spoof": "A copy of a nearby person's name, arriving from far away"}
-    Q_STATUSES = ("stopped", "held", "letthrough", "genuine")
+    Q_STATUSES = ("stopped", "held", "letthrough", "notpassed", "genuine")
     Q_UNLISTED_NEW = "A new arrival"          # left off Missed spam by newcomer_quiet (experimental)
     Q_UNLISTED_BOTSAFE = "On a Bot-safe channel"   # left off Missed spam: copied greetings are normal there
 
@@ -5765,10 +5798,31 @@ class SpamGuard:
         spammy = bool(m.get("random") or m.get("obfuscated") or (m.get("campaign_senders") or 0) >= 2)
         if m.get("caught_by"):
             people = kind in PEOPLE_KINDS and src not in ("manual", "junk")
-            if people and not spammy:
+            sender = str(m.get("sender") or "")
+            # A keyboard-mash name, or one you marked as spam in the last month, isn't a real person caught by mistake
+            marked = getattr(self, "spam_marked", {}).get(sender, ())
+            if people and not spammy and not noise_name(sender) and not PUNCT_NAME.fullmatch(sender) \
+                    and not any(t > float(m.get("ts") or 0) - 30 * 86400 for t in marked):
                 return "held", (self.Q_REASON.get(src) if src in ("junk", "spoof") else None) or self.Q_REASON.get(kind) \
                     or self.Q_REASON.get(src) or "Held by a block meant for spam"
             return "stopped", self.Q_REASON.get(src) or self.Q_REASON.get(kind) or "Matched a spam block"
+        if m.get("openhop_policy_dropped") and m.get("openhop_forwarded") is False:
+            # SpamGuard had no block for it, but openHop didn't pass it on: say which kind of rule stopped it
+            by, rk, text = m.get("openhop_dropped_by"), str(m.get("openhop_rule") or ""), str(m.get("text") or "")
+            if by == "floodguard":
+                return "notpassed", "It had already come a long way while the radio was congested, so FloodGuard's hop limit stopped it here"
+            if rk.startswith("pubbot") or (rk in ("", "None") and bot_shaped(text)
+                                           and self.is_public_channel(m.get("channel") or "Public")):
+                return "stopped", "A bot message on Public. Bots are kept off Public"
+            if rk.startswith("machine"):
+                return "stopped", "A machine message, not chat"
+            if spammy:
+                return "stopped", "Stopped by a rule in openHop"
+            if rk == "other":
+                return "notpassed", "Stopped by one of openHop's own rules, not SpamGuard's"
+            if by == "rule":
+                return "held", "Stopped by one of SpamGuard's rules in openHop, but it may be from a real person"
+            return "notpassed", "openHop didn't pass it on"
         if spammy and not m.get("known") and not m.get("obfuscated"):
             text = str(m.get("text") or "")
             if (m.get("channel") or "Public") in self.botsafe_channels:
@@ -5806,14 +5860,17 @@ class SpamGuard:
                                  "copy": e.copy, "reaction": e.reaction, "way_known": e.way_known, "new_via": e.new_via,
                                  "replay_watch": e.replay_watch,
                                  "openhop_policy_dropped": (self.verdict.get(e.packet) or [None, None])[1],
-                                 "openhop_dropped_by": (list(self.verdict.get(e.packet) or []) + [None, None, None])[2]})
+                                 "openhop_dropped_by": (list(self.verdict.get(e.packet) or []) + [None, None, None])[2],
+                                 "openhop_forwarded": (self.verdict.get(e.packet) or [None])[0],
+                                 "openhop_rule": (list(self.verdict.get(e.packet) or []) + [None] * 4)[3]})
             return rows, "memory"
         self.evidence.flush(force=True)
         cache = self.__dict__.setdefault("_q_cache", {})
         first = time.strftime("%Y-%m-%d", time.localtime(cut))
         keep = ("ts", "packet", "sender", "text", "path", "channel", "random", "obfuscated", "known", "campaign_senders",
                 "caught_by", "caught_kind", "caught_source", "own", "machine", "identity", "copy", "reaction", "garbage",
-                "way_known", "new_via", "replay_watch", "openhop_policy_dropped", "openhop_dropped_by")
+                "way_known", "new_via", "replay_watch", "openhop_policy_dropped", "openhop_dropped_by", "openhop_forwarded",
+                "openhop_rule")
         rows = []
         files = [f for f in self.evidence.files() if os.path.basename(f)[:10] >= first]
         for f in files:
@@ -6592,6 +6649,15 @@ class SpamGuard:
             self._note_oh_adverts(rp)
         except Exception as e:
             log.debug("openHop stats not available: %s", e)
+        try:
+            # Only how many regions are set up, for FloodGuard's hint about floods with no region. Their names and
+            # keys are never read or kept.
+            tk = self._api("GET", "/api/transport_keys", timeout=10)
+            self.oh_regions = int(tk.get("count") if isinstance(tk, dict) and tk.get("count") is not None
+                                  else len(tk.get("data") or []) if isinstance(tk, dict) else 0)
+        except Exception as e:
+            self.oh_regions = None
+            log.debug("openHop regions not available: %s", e)
         if (self.me or {}).get("lat") is None:
             self.repeaters["ts"] = now - 1800 + 60     # no location yet (openHop busy?): try again in a minute
         try:
@@ -6648,6 +6714,9 @@ class SpamGuard:
                 del self.route_log[k]
         if len(self.known) > 5000:  # keep the 5,000 most recently heard
             self.known = dict(sorted(self.known.items(), key=lambda kv: -kv[1][1])[:5000])
+        casts = self.__dict__.get("bot_casts") or {}
+        for k in [k for k, r in casts.items() if not r.get("ts") or r["ts"][-1] < now - 7 * 86400]:
+            del casts[k]   # a bot tag lasts a week after its last broadcast
 
     def release_duplicate(self, b: dict):
         """Forgive the copies of a duplicate block's message seen so far, instead of holding the block
@@ -7078,6 +7147,7 @@ class SpamGuard:
                 forget_at = (v[1] or now) + int(self.cfg.get("known_days", 30)) * 86400
             la = self.lookalike_names(n, now, scores=True) if w else None
             out.append({"name": n, "standing": st2, "quiet": quiet, "why": why, "msgs": v[2], "first": v[0], "last": v[1],
+                        "bot": bool(((self.__dict__.get("bot_casts") or {}).get(n) or {}).get("tagged")),
                         "known": self.is_known(n), "trusted": n in self.allow_senders,
                         "trusted_on": sorted(self.trust_on.get(n) or ()) if n not in self.allow_senders else [],
                         "marks": self._marks_of(n), "progress": self._known_progress(n, v, now) if st == "learning" else None,
@@ -7372,12 +7442,13 @@ class SpamGuard:
         week = [f for f in self.rw_flags if now - f["ts"] < 7 * 86400]
         days = [0] * 7
         for f in week:
-            days[6 - min(6, max(0, int((now - f["ts"]) // 86400)))] += 1
+            if f["kind"] != "advert":   # old adverts are mostly a repeater's clock going back: counted, not charted
+                days[6 - min(6, max(0, int((now - f["ts"]) // 86400)))] += 1
         return {"on": True, "packet": sum(1 for f in week if f["kind"] == "packet"),
                 "signed": sum(1 for f in week if f["kind"] == "signed"),
                 "advert": sum(1 for f in week if f["kind"] == "advert"), "days": days,
                 "latest": [{k: f.get(k) for k in ("ts", "kind", "gap", "sender", "channel", "hop", "hops", "first_way", "same_way")}
-                           for f in reversed(week)][:5],
+                           for f in reversed(week) if f["kind"] != "advert"][:5],
                 "remembered": len(self.rw_seen)}
 
     WAY_DAYS = 7
@@ -7516,7 +7587,10 @@ class SpamGuard:
                     v.append(None)
                 fm = self.FG_RULE_RE.match(str(p.get("drop_reason") or ""))
                 if fm and not v[2]:
-                    v[2] = "floodguard" if int(fm.group(1)) in self.fg_rule_ids() else "rule"
+                    rid = int(fm.group(1))
+                    v[2] = "floodguard" if rid in self.fg_rule_ids() else "rule"
+                    # Which rule, so Messages can say why: one of SpamGuard's (by its key) or one of openHop's own
+                    v[3:] = [next((k for k, i in self.rule_ids.items() if i == rid), "other")]
                 while len(self.verdict) > 5000:
                     self.verdict.popitem(last=False)
             if key in self.seen_packets:
@@ -7611,6 +7685,7 @@ class SpamGuard:
                 self._note_resend(e, key)
             if not again and not e.replay and not e.local:
                 self._note_pubbot(e, key)
+                self._note_broadcast(e)
             if not again and not e.local and e.machine:
                 self._note_machine(e)
             if not e.replay and not e.local and not again:
@@ -8258,6 +8333,70 @@ class SpamGuard:
         self.stats["pubbot_ms"] += int(ms)
         self.pubbots.append((e.ts, ms))
         self._hist_bump(e.ts, "pb")
+
+    BOT_CAST_GAP = 600         # the same text on Public and another channel within this many seconds is one broadcast
+    BOT_CAST_MIN = 3           # broadcasts in a week, over at least two days, before a name counts as a bot
+    BOT_CAST_CHARS = 25        # shorter messages ("test", greetings) never count
+
+    def _note_broadcast(self, e) -> None:
+        """Experimental: a name that posts one long message to Public and to another channel within minutes, on
+        several occasions over more than one day, is a scheduled bot (daily notices, facts, weather). Tagged
+        as a bot for People and the map; with hold, its Public posts are held for a day at a time."""
+        mode = self.cfg.get("bot_broadcasts") or "off"
+        if mode not in ("watch", "hold") or not e.sender or e.sender in ("?", "Unknown") or self.is_own(e) \
+                or e.reaction or len(e.norm) < self.BOT_CAST_CHARS:
+            return
+        sent = self.__dict__.setdefault("_cast_sent", collections.OrderedDict())
+        k = (e.sender, e.norm)
+        prev = [x for x in sent.pop(k, []) if e.ts - x[0] <= self.BOT_CAST_GAP]
+        chans = {c for _, c in prev}
+        cast = bool(prev) and e.channel not in chans and (self.is_public_channel(e.channel)
+                                                          or any(self.is_public_channel(c) for c in chans))
+        sent[k] = (prev + [(e.ts, e.channel)])[-6:]
+        while len(sent) > 3000:
+            sent.popitem(last=False)
+        if not cast:
+            return
+        casts = self.__dict__.setdefault("bot_casts", {})
+        rec = casts.setdefault(e.sender, {"ts": [], "path": None, "tagged": None})
+        if not rec["ts"] or e.ts - rec["ts"][-1] > self.BOT_CAST_GAP:   # one broadcast to three channels counts once
+            rec["ts"] = [t for t in rec["ts"] if t > e.ts - 7 * 86400] + [e.ts]
+        rec["path"] = list(e.path[:3]) or rec["path"]
+        while len(casts) > 200:
+            casts.pop(min(casts, key=lambda n: casts[n]["ts"][-1] if casts[n]["ts"] else 0))
+        days = {int(t // 86400) for t in rec["ts"]}
+        if len(rec["ts"]) < self.BOT_CAST_MIN or len(days) < 2:
+            return
+        if not rec["tagged"]:
+            rec["tagged"] = e.ts
+            mins = sorted(int(t % 86400) // 60 for t in rec["ts"])
+            at = f" at about {mins[len(mins) // 2] // 60:02d}:{mins[len(mins) // 2] % 60:02d} UTC" if mins[-1] - mins[0] <= 45 else ""
+            self.note(f"'{str(e.sender)[:24]}' posts the same message to Public and other channels{at}, like a scheduled bot"
+                      + (". Its Public posts are now held for a day at a time; trust the name to let them through."
+                         if mode == "hold" else ". Tagged as a bot (watch only)."))
+            self._important = True
+        if mode != "hold" or e.sender in self.allow_senders or self.trusted_here(e.sender, "Public"):
+            return
+        public = next((n for n in self.cfg["channels"] if self.is_public_channel(n)), "Public")
+        bk = "pubbot:" + hashlib.sha1(f"{e.sender}|{public}|cast".encode(), usedforsecurity=False).hexdigest()[:10]
+        if bk in self.blocks or self.suppressed.get(bk, 0) > time.time():
+            return
+        if self._add_block(bk, "burst", e.sender, "Posts the same message to Public and other channels, like a scheduled bot",
+                           "pubbot", channel=public, ttl=86400, from_ts=e.ts):
+            self._important = self.sync_pending = self._urgent_sync = True
+
+    def bots_view(self, now: Optional[float] = None) -> list:
+        """Names tagged as scheduled bots this week, with where they usually come in, for People and the map."""
+        now = time.time() if now is None else now
+        out = []
+        for name, rec in list((getattr(self, "bot_casts", None) or {}).items()):
+            if not rec.get("tagged") or not rec["ts"] or rec["ts"][-1] < now - 7 * 86400:
+                continue
+            r = self.resolve_path(rec.get("path") or []) if rec.get("path") else None
+            out.append({"name": name, "casts": len(rec["ts"]), "last": rec["ts"][-1], "code": (rec.get("path") or [""])[0],
+                        "lat": (r or {}).get("lat"), "lon": (r or {}).get("lon"), "level": (r or {}).get("kind"),
+                        "held": any(b.get("source") == "pubbot" and b.get("value") == name for b in self.blocks.values())})
+        return sorted(out, key=lambda x: -x["last"])[:20]
 
     TEMPLATE_BOT_SENDS = 3     # different messages from one name on one fixed text with a changing part, in a day
 
@@ -10482,7 +10621,15 @@ class SpamGuard:
             if b.get("source") != "dedupe":
                 self._important = True
                 self._day_bump(now, "bx")
-                self.note(f"Stopped blocking {self.describe(b)} (expired after {b.get('hits', 0)} catches)")
+                if b.get("kind") == "ptype":
+                    # Requests and group data aren't messages, so they are counted from the packets heard instead
+                    v = b.get("value") or {}
+                    hop = str(v.get("hop") or "").upper()
+                    n = sum(1 for ts, pt, h, _ in self.type_events if pt == v.get("ptype") and b["created"] <= ts <= now
+                            and (h.startswith(hop) or hop.startswith(h)))
+                    self.note(f"Stopped blocking {self.describe(b)} (ended after holding {n} packet{'' if n == 1 else 's'})")
+                else:
+                    self.note(f"Stopped blocking {self.describe(b)} (expired after {b.get('hits', 0)} catches)")
             changed = True
         for k in [k for k, v in self.suppressed.items() if v <= now]:
             del self.suppressed[k]
@@ -11291,6 +11438,7 @@ class SpamGuard:
         working them out, never while waiting for openHop, so the page and the detection don't queue behind it."""
         if getattr(self, "retired", False):
             return False
+        t0 = time.monotonic()
         res = self._api("GET", "/api/policy")
         with self.lock:
             seq = self.__dict__.get("_sync_seq", 0)
@@ -11302,6 +11450,7 @@ class SpamGuard:
         with self.lock:
             self.rules_expected = self.rules_seen = n_ours
             self.last_sync = self.rules_confirmed = time.time()   # openHop accepted the write
+            self.sync_ms = round((time.monotonic() - t0) * 1000)   # for Health: how long a rule write takes
             if self.__dict__.get("_sync_seq", 0) == seq:
                 self.sync_pending = False
         log.info("Policy synced: %d SpamGuard rule(s), %d of your own rule(s), mode=%s%s",
@@ -12658,7 +12807,8 @@ class SpamGuard:
                 "openhop_speed_fix": fix, "openhop_rulecheck_fix": rfix, "openhop_fixed_in": OPENHOP_FIXED_IN,
                 "kind": install_kind(), "last_sync": self.last_sync, "last_save": self._last_save or None,
                 "status_ms": getattr(self, "status_ms", None), "evidence_mb": self._evidence_mb(),
-                "save_failures": getattr(self, "_save_failures", 0), "state_bytes": getattr(self, "state_bytes", None), "restored_from_backup": bool(getattr(self, "_restored_from_backup", False)),
+                "save_failures": getattr(self, "_save_failures", 0), "state_bytes": getattr(self, "state_bytes", None),
+                "save_ms": getattr(self, "save_ms", None), "sync_ms": getattr(self, "sync_ms", None), "restored_from_backup": bool(getattr(self, "_restored_from_backup", False)),
                 "jobs_failing": sorted(k for k, f in (getattr(self, "task_fails", None) or {}).items() if f["n"] >= 5),
                 "released_week": sum(1 for k, v in self.labels.items() if v == "not_spam" and float(self.label_at.get(k) or 0) > now - 7 * 86400),
                 "can_apply_fix": install_kind() == "normal"
@@ -12668,7 +12818,8 @@ class SpamGuard:
     DIAG_HEALTH = ("check_ms", "cpus", "disk_free_mb", "engine_off", "errors_hour", "evidence_mb", "jobs_failing", "kind",
                    "live_feed", "load", "mem_avail_pct", "openhop_lag_s", "openhop_ms", "openhop_ok", "openhop_service",
                    "pi_uptime", "released_week", "restarts", "restored_from_backup", "rss_mb", "rules_expected",
-                   "rules_seen", "save_failures", "self_heals", "state", "state_bytes", "status_ms", "uptime", "watchdog")
+                   "rules_seen", "save_failures", "save_ms", "self_heals", "state", "state_bytes", "status_ms", "sync_ms",
+                   "uptime", "watchdog")
 
     def diagnostics(self) -> dict:
         """What someone helping you needs, with nothing that identifies the mesh or its people: no names, messages,
@@ -12708,8 +12859,15 @@ class SpamGuard:
                            "channels_heard": len(self.chan_heard)},
                 "health": {k: svc.get(k) for k in self.DIAG_HEALTH if k in svc},
                 "problems": len(svc.get("problems") or []), "warnings": len(svc.get("warnings") or []),
+                # what they say, cut short: SpamGuard's own wording, so nothing personal
+                "problem_text": [str(x)[:160] for x in svc.get("problems") or []][:5],
+                "warning_text": [str(x)[:160] for x in svc.get("warnings") or []][:5],
                 "freshness": [{k: f[k] for k in ("part", "age_s", "state")} for f in svc.get("fresh") or []],
                 "protection": {"state": prot["state"], "parts": [{"part": p["part"], "state": p["state"]} for p in prot["parts"]]},
+                # FloodGuard's own state: what it learnt and from how much, and whether a limit is on (counts only)
+                "floodguard_state": (lambda g: {k: g.get(k) for k in ("learning", "relearning", "acting", "learnt", "learnt_at",
+                                                                      "learn_sample", "auto", "limit", "since", "peak", "episodes",
+                                                                      "reach", "stopped_24h", "stopped_7d", "unscoped", "advert")})(self.fg_status()),
                 "settings_changes": hist,
             }
 
@@ -14568,7 +14726,11 @@ def name_pattern_problem(p) -> str:
     if not p or len(p) > 120:
         return "must be 1 to 120 characters"
     try:
-        rx = re.compile(p, re.I)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)   # e.g. "[[" whose meaning will change in later Pythons
+            rx = re.compile(p, re.I)
+    except FutureWarning:
+        return "uses a set inside a set or a doubled symbol in [ ], which later Pythons read differently"
     except re.error as err:
         return f"is not valid: {err}"
     if _risky_regex(p):
@@ -14962,14 +15124,47 @@ def remove_rules(cfg: dict) -> int:
         return 1
 
 
+def verify_build(path: str, repo: str, get=None) -> str:
+    """The script updater's check of a downloaded release file: GitHub must hold a build record (attestation) for
+    this exact file from this project's release workflow, signed through Sigstore (attestation_ok). Returns ""
+    when it checks out, otherwise why not."""
+    data = open(path, "rb").read()
+    digest = hashlib.sha256(data).hexdigest()
+    url = f"https://api.github.com/repos/{repo}/attestations/sha256:{digest}"
+
+    def fetch(u):
+        req = urllib.request.Request(u, headers={"User-Agent": "SpamGuard-updater", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read(4_000_000).decode("utf-8", "replace"))
+    try:
+        got = (get or fetch)(url)
+    except urllib.error.HTTPError as e:
+        return "GitHub has no build record for this file" if e.code == 404 else f"couldn't ask GitHub (HTTP {e.code})"
+    except Exception as e:
+        return f"couldn't ask GitHub ({e})"
+
+    def more():
+        try:
+            return fetch_sigstore_root()[0]
+        except Exception:
+            return None
+    return "" if attestation_ok(got, digest, repo, SpamGuard.RELEASE_WORKFLOW, more=more) else "the build record didn't check out"
+
+
 def main():
     ap = argparse.ArgumentParser(description="openHop SpamGuard")
     ap.add_argument("--config", default="/etc/openhop_spamguard/config.yaml")
     ap.add_argument("--once", action="store_true", help="check once, print a summary, exit")
     ap.add_argument("--verbose", "-v", action="store_true")
+    ap.add_argument("--verify-build", metavar="FILE", help="check a downloaded release file's build record, then exit")
+    ap.add_argument("--repo", default="flackrat/openhop-spamguard", help=argparse.SUPPRESS)
     ap.add_argument("--remove-rules", action="store_true",
                     help="take SpamGuard's rules and known-people list out of openHop, then exit (used when removing it)")
     args = ap.parse_args()
+    if args.verify_build:
+        why = verify_build(args.verify_build, args.repo)
+        print("build record OK" if not why else why)
+        raise SystemExit(0 if not why else 1)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     if AES is None:

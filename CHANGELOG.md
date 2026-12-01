@@ -15,15 +15,26 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
-## v6.57.0
+## v6.58.0
 
-Showing what SpamGuard did, after an outside review of 6.56:
+Clearer about what happened to each message, better for meshes outside the UK, and fewer things to answer:
 
-- **Messages** counts what was left off Missed spam (new arrivals on a familiar way in, and Bot-safe channels) and can list them.
-- **Blocks** shows a renewed hold's history: how many times, when it was made and when it last caught spam.
-- **Replay watch** flags say how far the packet came and whether it came the same way as the first time.
-- **Lookalike names** say how alike each suggested name is.
-- **Experimental settings** each say what they did in the last 7 days, to help you decide whether to keep them.
+- **Messages** now says what openHop actually did. A message that openHop didn't pass on shows as **Not passed on**, with the reason (usually FloodGuard's hop limit), instead of Delivered. "Held" is now **Stopped, may be real**, and only real-looking names go there; everything waiting for you is under **To review**.
+- **Messages in any script** (Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese, Korean, Thai and others) are now compared properly. Before, their letters were dropped, so different messages could look the same. Bot channel names are also recognised in a few more languages.
+- **On by default** after a week of real-world use: counting names made only of capitals, digits and symbols as made up, keeping ordinary messages from new arrivals off Missed spam, and keeping a hold going while it is still catching.
+- **Scheduled bots on Public** (experimental, off by default): names that post the same notice to Public and other channels at set times are tagged as bots, shown on People and on the map, and can have just their Public posts held.
+- **Spam sources** explains in one line why places are estimates, the table says when a repeater's code is shared, and repeater codes in Messages and Blocks link straight to that repeater on the map.
+- **FloodGuard** shows how many hours and packets its limits were learnt from, and diagnostics include how much it stopped. A congestion hold now says how many packets it held, where it used to say "0 catches". It points out the lower limit for floods with no region when the repeater uses regions.
+- **Updates** run from the update script now check the download's build record as well as its checksum, with no extra tools needed.
+- **Health** shows how long saving and writing rules take, and diagnostics include what any warning says.
+- **FloodGuard 1.6.0.**
+- **Also:** each experimental setting says what it did in the last 7 days. Blocks shows a renewed hold's history. Replay flags say how far a packet came. Lookalike names show how alike they are. Old adverts are counted but no longer fill the replay chart. Fixed a rule that openHop refused when a message had no sender name.
+
+### FloodGuard 1.6.0
+
+- **Says what its limits were learnt from**, and diagnostics include how much it stopped.
+- **Congestion holds count what they held.**
+- **A hint for meshes using regions** about the limit for floods with no region.
 
 ## v6.56.0
 

@@ -25,7 +25,7 @@ with open(os.path.join(d,time.strftime("%Y-%m-%d",time.localtime(now-3*86400))+"
 m=mock(); g=guard(m, evidence_log=True, evidence_dir=d, listen_api_key="MADEUP-PAGE-KEY-0004")
 r=g.quarantine({})
 c=r["counts"]
-check({k:c[k] for k in g.Q_STATUSES}=={"stopped":4+2,"held":1,"letthrough":1+2,"genuine":1} and c["review"]==1 and c["reviewed"]==0, f"each message gets one status: {c}")
+check({k:c[k] for k in g.Q_STATUSES}=={"stopped":4+2,"held":1,"letthrough":1+2,"notpassed":0,"genuine":1} and c["review"]==1 and c["reviewed"]==0, f"each message gets one status: {c}")
 g.cfg["review_missed"]=True; g._q_cache={}
 check(g.quarantine({})["counts"]["review"]==4,"asked to, messages that went out are up for review too")
 g.cfg["review_missed"]=False

@@ -160,6 +160,15 @@ elif curl -fsSL --max-time 30 -o "$WORK/SHA256SUMS" "$GH_WEB/$REPO/releases/down
     status failed "The download for $TAG does not match the checksum published with the release, so nothing was installed." "$CURRENT" "${TAG#v}"; exit 1
   fi
   CHECKED=1
+  # From 6.58.0 on, the download must also have a build record from this repository's release workflow, checked
+  # by SpamGuard itself (no extra tools needed). Older releases have no record for this file, so going back to one
+  # still works on the checksum (and the signature below, where cosign is installed).
+  if [ "$(printf '%s\n%s\n' "${TAG#v}" 6.58.0 | sort -V | head -1)" = "6.58.0" ]; then
+    if ! "$PY" "$APP/spamguard.py" --verify-build "$WORK/release.tar.gz" --repo "$REPO" >>"$LOG" 2>&1; then
+      status failed "$TAG's build record didn't check out (see $LOG), so nothing was installed." "$CURRENT" "${TAG#v}"; exit 1
+    fi
+    CHECKED=2
+  fi
   # If cosign is installed, also check the checksum file's Sigstore signature (it must come from this repository's release workflow).
   if command -v cosign >/dev/null 2>&1 && curl -fsSL --max-time 30 -o "$WORK/SHA256SUMS.sigstore.json" "$GH_WEB/$REPO/releases/download/$TAG/SHA256SUMS.sigstore.json"; then
     if ! cosign verify-blob --bundle "$WORK/SHA256SUMS.sigstore.json" \
@@ -187,7 +196,7 @@ rm -rf "$BACKUP"; mkdir -p "$BACKUP"
 cp -a "$APP/." "$BACKUP/" 2>/dev/null || true
 cp -a /etc/systemd/system/openhop-spamguard.service "$ROOTSTATE/previous-version.service" 2>/dev/null || true
 
-status running "Installing $TAG$([ "$CHECKED" -ge 1 ] && echo " (checksum OK$([ "$CHECKED" = 2 ] && echo ', signature OK'))" )..." "$CURRENT" "$NEWVER" 30
+status running "Installing $TAG$([ "$CHECKED" -ge 1 ] && echo " (checksum OK$([ "$CHECKED" = 2 ] && echo ', build record OK'))" )..." "$CURRENT" "$NEWVER" 30
 (cd "$WORK/src" && exec bash install.sh </dev/null >"$LOG" 2>&1) &
 IPID=$!
 while kill -0 "$IPID" 2>/dev/null; do

@@ -27,7 +27,7 @@ async def main():
         check(await pg.is_visible("#qSec"), "clicking a number opens the message list")
         pressed=await pg.evaluate("document.querySelector('#qChips [aria-pressed=true]').dataset.q")
         rows_t=await pg.text_content("#qList")
-        await pg.click("[data-q=held]"); await pg.wait_for_timeout(1200)
+        await pg.evaluate("location.hash='#/messages?f=held'"); await pg.wait_for_timeout(1200)
         rows_h=await pg.text_content("#qList")
         check(pressed=="review" and "Trail Runner 7" in rows_t and "Trail Runner 7" in rows_h and "FREE PRIZE" not in rows_h, f"already filtered to what was clicked: {pressed}")
         chips=await pg.text_content("#qChips")
@@ -46,7 +46,8 @@ async def main():
         await pg.click("#qDetail button[data-p='/verdict']"); await pg.wait_for_timeout(1500)
         check("Trail Runner 7" not in g.allow_senders and "Trail Runner 7" not in g.trust_on, "taking the answer back undoes the trust")
         await pg.click("#qList [data-qi='0']") if await pg.query_selector("#qList [data-qi='0']") else None
-        await pg.click("[data-q=held]"); await pg.wait_for_timeout(1000); await pg.click("#qList [data-qi='0']"); await pg.wait_for_timeout(400)
+        await pg.evaluate("location.hash='#/messages?f=all'"); await pg.wait_for_timeout(600)
+        await pg.evaluate("location.hash='#/messages?f=held'"); await pg.wait_for_timeout(1200); await pg.click("#qList [data-qi='0']"); await pg.wait_for_timeout(400)
         await pg.click("#qDetail button.go"); await pg.wait_for_timeout(1500)
         check(g.trusted_here("Trail Runner 7","#trailchat") and "Trail Runner 7" not in g.allow_senders, "and the sender is trusted on that channel from then on (not everywhere)")
         await pg.click("[data-q=all]"); await pg.wait_for_timeout(1200)

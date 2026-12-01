@@ -11,10 +11,14 @@ def check(c,msg):
     if c: ok+=1
     else: fail+=1; print("FAIL",msg)
 
-for k in ("punct_names","newcomer_quiet","replay_watch","renew_holds"):
+# From 6.58.0 three of them are on by default and out of Experimental (testrelease658.py); replay watch stays.
+for k in ("replay_watch",):
     check(sg.DEFAULT_CONFIG.get(k) is False,"%s is off by default"%k)
     meta=[d for d in sg.SETTINGS_META if d["key"]==k]
     check(meta and meta[0]["group"]=="Experimental","%s is listed under Experimental"%k)
+for k in ("punct_names","newcomer_quiet","renew_holds"):
+    meta=[d for d in sg.SETTINGS_META if d["key"]==k]
+    check(sg.DEFAULT_CONFIG.get(k) is True and meta and meta[0]["group"]!="Experimental","%s is on by default from 6.58.0"%k)
 
 # --- punctuation names
 for n in ("Q*9XC1DT","(QZ7BJW3","2>Q-QSGL"):

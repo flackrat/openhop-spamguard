@@ -25,7 +25,7 @@ q=g.quarantine({"status":"unlisted"})
 check(sorted(r["packet"] for r in q["rows"])==["p1","p2"],"and lists them: %s"%[r["packet"] for r in q["rows"]])
 
 # --- Blocks: a renewed hold's history
-m=mock(); g=guard(m,renew_holds=True); g.poll_once()
+m=mock(); g=guard(m,renew_holds=True,punct_names=False); g.poll_once()
 now=time.time()
 g.blocks["r1"]={"kind":"repeat","value":"Quarry slogan","source":"slowrepeat","created":now-86400,"expires":now-1,"hits":40,"last_spam":now-3600,"reason":"Sent all day","id":g._new_id()}
 g._expire_blocks(now)
