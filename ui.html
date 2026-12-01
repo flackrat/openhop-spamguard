@@ -948,32 +948,33 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <div id="jamEps"></div>
 </section>
 <p class="explain norm-only" id="fgSetHint">FloodGuard sets its own limits from this repeater's traffic. To see or change them, switch on Advanced at the bottom of the menu.</p>
-<section id="fgSetSec" class="adv-block">
-  <h2>FloodGuard settings</h2>
-  <p class="lead">Settings marked automatic are learnt from this repeater's own traffic and checked once a day. Change one and it stays as you set it.</p>
-  <details id="fgSetBox"><summary>Show FloodGuard's settings</summary>
-  <div id="fgSettings"></div>
-  <div class="inline-form"><button class="quiet" type="button" data-p="/fg_relearn" data-b="{}" data-confirm="Put every FloodGuard setting back to FloodGuard's own values and learn this repeater's traffic again from scratch? Values you set yourself are cleared, and learning takes three days." onclick="act(this)">Reset to FloodGuard's values and learn again</button><span class="explain" style="margin-left:10px">Clears the values you set and learns this repeater's traffic from scratch.</span></div>
-  <div class="savebar"><button class="go saveSet">Save settings</button><button class="cancelSet">Discard changes</button><span class="explain">You have unsaved changes.</span></div>
-  </details>
-<div id="ohAdvSec" class="care-part" hidden>
-  <h3>openHop's own advert limit</h3>
-  <div id="ohAdvBody"></div>
-</div>
-</section>
+<section class="adv-block"><p class="explain">FloodGuard's settings are under <a href="#/fgsettings">Settings, FloodGuard</a>.</p></section>
 <section class="howto">
   <p class="explain"><span id="fgPageVer"></span> <a href="https://github.com/flackrat/openhop-spamguard/blob/main/CHANGELOG.md" target="_blank" rel="noopener" class="quietlink">What's changed</a></p>
   <p class="explain">How FloodGuard decides is explained on the <a href="#/help" onclick="setTimeout(()=>{const h=document.getElementById('helpFG');if(h)h.scrollIntoView()},50)">Help</a> page.</p>
 </section>
 </div>
+<div class="page" data-page="fgsettings">
+<section id="fgSetSec">
+  <h2>FloodGuard settings</h2>
+  <p class="lead">Settings marked automatic are learnt from this repeater's own traffic and checked once a day. Change one and it stays as you set it.</p>
+  <div id="fgSettings"></div>
+  <div class="inline-form"><button class="quiet" type="button" data-p="/fg_relearn" data-b="{}" data-confirm="Put every FloodGuard setting back to FloodGuard's own values and learn this repeater's traffic again from scratch? Values you set yourself are cleared, and learning takes three days." onclick="act(this)">Reset to FloodGuard's values and learn again</button><span class="explain" style="margin-left:10px">Clears the values you set and learns this repeater's traffic from scratch.</span></div>
+  <div class="savebar"><button class="go saveSet">Save settings</button><button class="cancelSet">Discard changes</button><span class="explain">You have unsaved changes.</span></div>
+<div id="ohAdvSec" class="care-part" hidden>
+  <h3>openHop's own advert limit</h3>
+  <div id="ohAdvBody"></div>
+</div>
+</section>
+</div>
 <div class="page" data-page="settings"><section id="settingsSec">
-  <h2>Detection settings</h2>
+  <h2>SpamGuard settings</h2>
   <p class="explain"><b>Protection level:</b> <span id="lvlExactName"></span> <a href="#/overview">Change it on the Overview</a>.</p>
   <p class="lead">The protection level sets the starred values. Changing one overrides it. Try changes in Monitor first.</p>
   <div class="inline-form"><input id="setFind" type="search" aria-label="Search settings" placeholder="Search settings" autocomplete="off"><span class="explain" id="setCount"></span></div>
   <div id="settings"></div>
   <div class="savebar"><button class="go saveSet" id="saveSet">Save settings</button><button class="cancelSet" id="cancelSet">Discard changes</button><span class="explain">You have unsaved changes.</span></div>
-  <p style="margin:14px 0 0"><button class="quiet danger" id="resetSet">Reset settings to defaults</button> <span class="explain">Detection settings only; blocks, exceptions and the evidence log stay.</span></p>
+  <p style="margin:14px 0 0"><button class="quiet danger" id="resetSet">Reset settings to defaults</button> <span class="explain">SpamGuard and FloodGuard settings; blocks, exceptions and the evidence log stay.</span></p>
 </section>
 <section id="adminSec">
   <h2>Backup and reset</h2>
@@ -2232,14 +2233,14 @@ let _lblRaf=0; new MutationObserver(()=>{ if(_lblRaf) return; _lblRaf=requestAni
 /* ---------- menu and pages ---------- */
 const isDark=()=>{ const t=document.documentElement.dataset.theme; return t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches); };
 const reduceMotion=()=>document.documentElement.dataset.motion==="reduce"||matchMedia("(prefers-reduced-motion: reduce)").matches;
-const TITLES={overview:"Overview",blocks:"Blocks",held:"Possibly genuine",channels:"Channels",floodguard:"FloodGuard",messages:"Messages",sources:"Spam sources",
+const TITLES={fgsettings:"FloodGuard settings",overview:"Overview",blocks:"Blocks",held:"Possibly genuine",channels:"Channels",floodguard:"FloodGuard",messages:"Messages",sources:"Spam sources",
   campaigns:"Campaigns",activity:"Activity",settings:"Settings",people:"People",evidence:"Evidence log",health:"Health",updates:"Updates",help:"Help",display:"Display and accessibility"};
-const ADV_PAGES=["campaigns","activity","settings","evidence"];
+const ADV_PAGES=["campaigns","activity","settings","fgsettings","evidence"];
 document.addEventListener("toggle",e=>{ if(e.target&&e.target.id==="hourBox"&&e.target.open&&S) renderOverview(S); },true);
 let PAGE="overview";
 // Pages that live together under one menu entry, shown as tabs at the top of each.
-const GROUPS={blocks:["blocks","campaigns"],settings:["channels","display","settings"],health:["health","updates"],activity:["activity","evidence"]};
-const TABNAME={blocks:"Blocks",campaigns:"Campaigns",channels:"Channels",display:"Display",settings:"Detection",health:"Health",updates:"Updates",activity:"Activity",evidence:"Evidence log"};
+const GROUPS={blocks:["blocks","campaigns"],settings:["settings","fgsettings","channels","display"],health:["health","updates"],activity:["activity","evidence"]};
+const TABNAME={blocks:"Blocks",campaigns:"Campaigns",channels:"Channels",display:"Display",settings:"SpamGuard",fgsettings:"FloodGuard",health:"Health",updates:"Updates",activity:"Activity",evidence:"Evidence log"};
 const PARENT={}; Object.entries(GROUPS).forEach(([g,ps])=>ps.forEach(x=>PARENT[x]=g));
 function renderSubTabs(p){ const el=$("#subTabs"), g=PARENT[p]; if(!el) return;
   const adv=document.body.classList.contains("advanced"), ps=g?GROUPS[g].filter(x=>adv||!ADV_PAGES.includes(x)):[];

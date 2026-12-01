@@ -26,6 +26,7 @@ Clearer about what happened to each message, better for meshes outside the UK, a
 - **Spam sources** explains in one line why places are estimates, the table says when a repeater's code is shared, and repeater codes in Messages and Blocks link straight to that repeater on the map.
 - **FloodGuard** shows how many hours and packets its limits were learnt from, and diagnostics include how much it stopped. A congestion hold now says how many packets it held, where it used to say "0 catches". It points out the lower limit for floods with no region when the repeater uses regions.
 - **Updates** run from the update script now check the download's build record as well as its checksum, with no extra tools needed.
+- **Settings** has one place for everything: SpamGuard, FloodGuard, Channels and Display tabs. FloodGuard's settings moved there from its page.
 - **Health** shows how long saving and writing rules take, and diagnostics include what any warning says.
 - **FloodGuard 1.6.0.**
 - **Also:** each experimental setting says what it did in the last 7 days. Blocks shows a renewed hold's history. Replay flags say how far a packet came. Lookalike names show how alike they are. Old adverts are counted but no longer fill the replay chart. Fixed a rule that openHop refused when a message had no sender name.
