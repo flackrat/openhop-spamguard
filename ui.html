@@ -2065,6 +2065,9 @@ function qIncident(){
     <dl><dt>What happened</dt><dd>${esc(stat||"")}${hops?`. First heard through ${hops}`:""}. For example: <span class="msg-text" style="display:block">${esc(r0.text)}</span></dd>
       <dt>Why it was flagged</dt><dd>${li(tally(r=>[r.why].filter(Boolean)).slice(0,4),"No reason recorded.")}</dd>
       <dt>Who is involved</dt><dd>${names.slice(0,10).map(n=>`${esc(n)}${known.has(n)?" <span class='tag ok'>known</span>":""}`).join(", ")}${nm>names.length||names.length>10?` and ${fmtN(Math.max(nm-10,names.length-10))} more`:""}</dd>
+      ${r0.campaign?`<dt>Wider campaign</dt><dd>${r0.campaign.strong?`Linked to ${fmtN(r0.campaign.campaigns)} campaigns and ${fmtN(r0.campaign.names)} names: ${esc(r0.campaign.reasons.join("; "))}.`:`Possibly related to other campaigns, but only by the repeater they came in through: ${esc(r0.campaign.reasons.join("; "))}.`}
+        ${r0.campaign.strong&&r0.campaign.incidents>1?`<span class="explain" style="display:block;margin-top:4px">${fmtN(r0.campaign.messages)} messages in ${fmtN(r0.campaign.incidents)} incidents in this list belong to it.</span><button type="button" class="quiet" style="margin-top:6px" data-qcamp="${esc(r0.campaign.id)}">Select the whole campaign</button>`:""}
+        ${r0.campaign.strong?"":`<span class="explain" style="display:block;margin-top:4px">A shared repeater is a weak link, so it is shown but never used to select anything.</span>`}</dd>`:""}
       <dt>For it being spam</dt><dd>${li(tally(r=>r.evidence.for).slice(0,6),"Nothing specific beyond why it was flagged.")}</dd>
       <dt>Against</dt><dd>${li(tally(r=>r.evidence.against).slice(0,6),"Nothing found against it.")}</dd>
       <dt>If you answer</dt><dd><ul class="q-prev"><li><b>Spam:</b> these messages and copies of them from any name are treated as spam. You will be asked to confirm first.</li>
@@ -2115,6 +2118,10 @@ $("#qMore").addEventListener("click",e=>{ if(e.target.id==="qMoreBtn"){ Q.limit+
 $("#qDetail").addEventListener("click",e=>{
   const o=e.target.closest("[data-qinc]"); if(o){ Q.inc=+o.dataset.qinc; qDetail(); return; }
   if(e.target.closest("[data-qinc-back]")){ Q.inc=null; qDetail(); return; }
+  const cp=e.target.closest("[data-qcamp]");
+  if(cp&&Q.data){ Q.ticks={}; Q.armed=null; (Q.data.rows||[]).forEach((r,i)=>{ if(r.campaign&&r.campaign.strong&&r.campaign.id===cp.dataset.qcamp) Q.ticks[i]=true; });
+    document.querySelectorAll("#qList [data-qt]").forEach(x=>{ x.checked=!!Q.ticks[+x.dataset.qt]; }); qBulk();
+    toast(`${Object.keys(Q.ticks).length} lines selected. Choose Spam or Not spam above the list.`); return; }
   const a=e.target.closest("[data-qinc-ans]"); if(!a||!Q.data) return;
   Q.ticks={}; Q.armed=null;
   (Q.data.rows||[]).forEach((r,i)=>{ if(r.incident===Q.inc) Q.ticks[i]=true; });

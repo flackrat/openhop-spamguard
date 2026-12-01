@@ -40,5 +40,31 @@ check(fp["evidence"]["for"] and any("copies" in t for t in fp["evidence"]["for"]
 check(hh[0]["evidence"]["against"] and any("knows" in t for t in hh[0]["evidence"]["against"]),"facts against for a known name: %s"%hh[0]["evidence"])
 check("_all" not in fp and "_names" not in fp,"nothing internal leaks out")
 check(g.blocks==type(g.blocks)() if hasattr(g.blocks,"__len__") and not g.blocks else True,"nothing was blocked by grouping")
+
+# --- campaign links: incidents whose names belong to one linked group say so (6.59), reading only
+import collections
+class Ev:
+    def __init__(s,sender,text): s.sender=sender; s.text=text; s.ts=now
+def camp(text,names,hops):
+    return {"senders":set(names),"events":[Ev(n,f"{text} {i}") for i,n in enumerate(names)],"hops":collections.Counter(hops)}
+g.clusters={1:camp("Free quarry gravel at qgravel.example",["RND0XQZ7","RND1XQZ7","RND2XQZ7"],{"C4":3}),
+            2:camp("Cheap ridge radios at qradio.example",["RND1XQZ7","RND2XQZ7","ZK4WQ0RT"],{"C4":2,"A7":1})}   # two names in common: strong
+g._cg_cache=(0.0,[])
+blocks_before=json.dumps(sorted(g.blocks)) if hasattr(g.blocks,"__iter__") else ""
+r2=g.quarantine({"status":"all","limit":100})
+fp2=[x for x in r2["rows"] if x["text"].startswith("FREE PRIZE")][0]
+zk2=[x for x in r2["rows"] if x["sender"]=="ZK4WQ0RT"][0]
+c=fp2.get("campaign")
+check(c and c["strong"] and c["id"]==(zk2.get("campaign") or {}).get("id"),"two incidents in one strong group share a campaign: %s"%c)
+check(c and c["incidents"]==2 and c["messages"]>=6 and c["campaigns"]==2,"and say how much of the list it covers: %s"%c)
+check(c and any("names sent both" in t for t in c["reasons"]),"with why they are linked: %s"%(c or {}).get("reasons"))
+check(fp2["incident"]!=zk2["incident"],"the incidents themselves stay as they were")
+hh2=[x for x in r2["rows"] if x["sender"]=="Hilltop Hiker"]
+check(all("campaign" not in x for x in hh2),"a known person's messages are not in any campaign")
+check((json.dumps(sorted(g.blocks)) if hasattr(g.blocks,"__iter__") else "")==blocks_before,"nothing was blocked by it")
+# set aside for a week: it goes away
+gid=c["id"]; g.links_dismissed[gid]=time.time(); g._cg_cache=(0.0,[])
+r3=g.quarantine({"status":"all","limit":100})
+check(all("campaign" not in x for x in r3["rows"] if x["text"].startswith("FREE PRIZE")),"a group you set aside is not shown")
 print(f"{ok} passed, {fail} failed")
 raise SystemExit(1 if fail else 0)

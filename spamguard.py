@@ -6178,10 +6178,41 @@ class SpamGuard:
                     "incident_messages": sum(r["copies"] for r in members), "incident_names": len(names),
                     "incident_first": min(tss), "incident_last": max(tss), "incident_channels": sorted(chans)[:4],
                     "incident_hops": hops.most_common(3), "incident_status": dict(status)}
+            camp = self._incident_campaign(names)
             for r in members:
                 r.update(info)
+                if camp:
+                    r["campaign"] = dict(camp)
+        # how much of the list each campaign covers
+        cov: dict = {}
+        for r in rows:
+            c = r.get("campaign")
+            if c:
+                e = cov.setdefault(c["id"], {"incidents": set(), "messages": 0})
+                e["incidents"].add(r["incident"])
+                e["messages"] += r["copies"]
+        for r in rows:
+            c = r.get("campaign")
+            if c:
+                c["incidents"], c["messages"] = len(cov[c["id"]]["incidents"]), cov[c["id"]]["messages"]
         for r in rows:
             r.pop("_all", None)
+
+    def _incident_campaign(self, names: set) -> Optional[dict]:
+        """The campaign link group an incident's names belong to, if any: the strong group with most names in
+        common, else a weak (repeater-only) one. Groups you set aside never appear here. Reading only."""
+        best, key = None, None
+        for g in self._campaign_groups():
+            shared = len(names & set(g.get("all_names") or ()))
+            if not shared:
+                continue
+            k = (g["strong"], shared)
+            if key is None or k > key:
+                best, key = g, k
+        if not best:
+            return None
+        return {"id": best["id"], "strong": bool(best["strong"]), "reasons": [x["text"] for x in best["reasons"][:3]],
+                "campaigns": len(best["campaigns"]), "names": best["name_count"], "shared": key[1]}
 
     def to_review(self) -> int:
         """How many messages are waiting for your answer (worked out at most once a minute)."""
@@ -9664,7 +9695,7 @@ class SpamGuard:
         tot = sum(d.values()) or 1
         return [{"name": k, "share": round(100 * v / tot)} for k, v in sorted(d.items(), key=lambda kv: -kv[1])[:top]]
 
-    def campaign_links(self, camps: dict) -> list:
+    def campaign_links(self, camps: dict, full: bool = False) -> list:
         """How spam campaigns link up, for reading only: nothing here ever holds or blocks anything. Two campaigns
         are linked when they share names (strong if two or more), when one name took over another's repeats or two
         names came from one device (strong), or when most of their copies came in through the same repeater (weak).
@@ -9758,8 +9789,22 @@ class SpamGuard:
                                        "names": len(cs[i][1]["senders"])} for i in members][:8],
                         "names": [n for n, _c in names.most_common(8)], "name_count": len(names),
                         "hops": [{"hop": h, "share": round(100 * c / tot)} for h, c in hops.most_common(4)]})
+            if full:   # for matching incidents to a campaign group; never sent to the page
+                out[-1]["all_names"] = sorted(names)[:400]
         out.sort(key=lambda g: (not g["strong"], -g["name_count"]))
         return out[:8]
+
+    def _campaign_groups(self) -> list:
+        """The campaign link groups with every name in them, worked out at most once a minute."""
+        at, groups = getattr(self, "_cg_cache", (0.0, []))
+        if time.time() - at > 60:
+            try:
+                groups = self.campaign_links(self.clusters, full=True)
+            except Exception as e:   # a display extra: never get in the way of the list
+                log.warning("Couldn't work out campaign links for Messages: %s", e)
+                groups = []
+            self._cg_cache = (time.time(), groups)
+        return groups
 
     SOURCE_HOLD_SHARE = 0.35    # one repeater's share of all airtime, for one kind, before it counts as over its budget
     SOURCE_HOLD_PACKETS = 20

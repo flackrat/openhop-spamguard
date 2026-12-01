@@ -19,7 +19,7 @@ The detail is below, newest first. In short:
 
 Incidents on one screen, and a watch on a limit that stays on:
 
-- **Incident screen.** In Messages, a message that belongs with others offers **See the whole incident**. It shows what happened, why it was flagged, who is involved, the facts for and against, and what each answer will do, and lets you answer all of it at once. Messages join by similar wording or by the same name SpamGuard doesn't know; a known name never joins two incidents, and joining never holds anything.
+- **Incident screen.** In Messages, a message that belongs with others offers **See the whole incident**. It shows what happened, why it was flagged, who is involved, the facts for and against, and what each answer will do, and lets you answer all of it at once. Messages join by similar wording or by the same name SpamGuard doesn't know; a known name never joins two incidents, and joining never holds anything. When an incident belongs to a linked campaign (the groups on Spam sources), the screen says why they are linked and can select the whole campaign for one answer; a link by repeater alone is only shown.
 - **Safer answers.** An answer that covers several names now asks for a second press, even when the messages are grouped into one row.
 - **FloodGuard 1.7.0.** When the flood limit has been on for more than two days, FloodGuard now checks every six hours what a small, capped rise of the busy level would do, and writes it to the evidence log and the FloodGuard page. It only watches: nothing is changed. It is there to tune a safe fix for busy radios from real traffic.
 
