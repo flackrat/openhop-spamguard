@@ -82,10 +82,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.60.0"
+VERSION = "6.61.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.7.1"
+FLOODGUARD_VERSION = "1.7.2"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -2789,7 +2789,7 @@ class SpamGuard:
         self.allow_texts: set[str] = set()
         self.engine_on_seen = False   # openHop's rule engine has been on while SpamGuard had rules in it
         self.engine_off = False       # ...and is now off: you switched it off
-        self.verdict_done: dict[str, dict] = {}   # what your last answers did, so they can be taken back (not saved)
+        self.verdict_done: dict[str, dict] = {}   # what your last answers did, so they can be taken back (saved; keyed by a short hash, never the text)
         self.extra_channels: dict[str, str] = {}
         self.watch_channels: set[str] = set()   # channels you read without blocking anything on them
         self.botsafe_channels: set[str] = set()   # channels where only spam bots don't trip is blocked
@@ -3252,6 +3252,21 @@ class SpamGuard:
         self.mark_counts = {str(n): [int(v[0]), int(v[1]), float(v[2])] for n, v in (st.get("mark_counts") or {}).items()
                             if isinstance(v, list) and len(v) == 3 and all(isinstance(x, (int, float)) for x in v)}
         self.spam_texts = {str(k): float(v) for k, v in (st.get("spam_texts") or {}).items() if isinstance(v, (int, float))}
+        self.verdict_done = {}
+        vd = st.get("verdict_done")
+        for k, v in (list(vd.items())[-self.UNDO_KEEP:] if isinstance(vd, dict) else []):
+            if not (isinstance(k, str) and len(k) <= 40 and isinstance(v, dict)):
+                continue
+            t = v.get("t")
+            if not isinstance(t, (int, float)) or t < now - self.UNDO_DAYS * 86400:
+                continue
+            rec = {"t": float(t)}
+            if isinstance(v.get("block"), str) and len(v["block"]) <= 120:
+                rec["block"] = v["block"]
+            if isinstance(v.get("let_in"), str) and len(v["let_in"]) <= 200:
+                rec["let_in"] = v["let_in"]
+            if len(rec) > 1:
+                self.verdict_done[k] = rec
         self.trust_review = {str(k): float(v) for k, v in (st.get("trust_review") or {}).items() if isinstance(v, (int, float))}
         if not st.get("trust_v") and self.allow_senders:
             # Before 6.44 one "Not spam" tap trusted a name everywhere for good, so a spammer could be trusted by a
@@ -3594,6 +3609,8 @@ class SpamGuard:
                     "trust_v": 2,
                     "trust_review": self.trust_review,
                     "mark_counts": dict(list(self.mark_counts.items())[-2000:]),
+                    "verdict_done": {k: v for k, v in list(self.verdict_done.items())[-self.UNDO_KEEP:]
+                                     if float(v.get("t") or 0) > time.time() - self.UNDO_DAYS * 86400},
                     "spam_texts": dict(list(self.spam_texts.items())[-3000:]),
                     "allow_texts": sorted(self.allow_texts),
                     "engine_on_seen": bool(getattr(self, "engine_on_seen", False)),
@@ -3693,6 +3710,7 @@ class SpamGuard:
         self.allow_senders.clear()
         self.trust_on.clear()
         self.mark_counts.clear()
+        self.verdict_done.clear()
         self.spam_texts.clear()
         self.trust_review.clear()
         self.allow_texts.clear()
@@ -4021,6 +4039,9 @@ class SpamGuard:
             why = {self.rule_ids.get(f"flood:{k}"): n for k, n in (("limit", "fcl"), ("unscoped", "fcu"), ("advert", "fca"))}.get(int(m.group(1)))
             if why:   # hours counted before 6.19 only have the total
                 h[why] = h.get(why, 0) + 1
+            if why == "fcl":   # the busy limit alone, kept apart: a what-if about the busy level must not count other stops
+                hl = h.setdefault("fhpl", {})
+                hl[str(min(hops, 15))] = hl.get(str(min(hops, 15)), 0) + 1
             path = parse_path(p.get("original_path"))
             if path:   # the first repeater on the route: where the flood came into the mesh
                 fh = h.setdefault("fh", {})
@@ -4256,12 +4277,15 @@ class SpamGuard:
             verdict = "would_raise"
             w["would_raise"] = int(w.get("would_raise") or 0) + 1
         w["stopped"] = stopped
-        hours_now = hours_rise = freed = 0
+        hours_now = hours_rise = freed = freed_other = freed_unknown = 0
         by_hops: collections.Counter = collections.Counter()
+        by_hops_all: collections.Counter = collections.Counter()
         for k, v in self.hist.items():
             if int(k) >= day:
-                for hp, n in (v.get("fhp") or {}).items():
+                for hp, n in (v.get("fhpl") or {}).items():
                     by_hops[str(hp)] += int(n)
+                for hp, n in (v.get("fhp") or {}).items():
+                    by_hops_all[str(hp)] += int(n)
             if int(k) < day or v.get("bz") is None:
                 continue
             bz = float(v["bz"])
@@ -4269,7 +4293,13 @@ class SpamGuard:
             if bz >= proposed:
                 hours_rise += 1
             elif bz >= level:
-                freed += int(v.get("fc") or 0)   # stopped in an hour a higher level would not have limited
+                # only stops by the busy limit would have been left alone; the other limits are not about busy
+                split = int(v.get("fcl") or 0) + int(v.get("fcu") or 0) + int(v.get("fca") or 0)
+                if split or not v.get("fc"):
+                    freed += int(v.get("fcl") or 0)
+                    freed_other += int(v.get("fcu") or 0) + int(v.get("fca") or 0)
+                else:
+                    freed_unknown += int(v.get("fc") or 0)   # an hour counted before the reasons were split: not known
         w["last_verdict"] = {"verdict": verdict, "level": level, "proposed": proposed if verdict == "would_raise" else None, "at": now}
         self.ev({"type": "floodguard_watch", "event": "check", "verdict": verdict, "on_hours": round((now - since) / 3600, 1),
                  "limit": f.get("limit"), "level": level, "proposed": proposed if verdict == "would_raise" else None,
@@ -4278,7 +4308,9 @@ class SpamGuard:
                  # hour by hour over the last day: hours at or over the level now, hours still over at the proposed
                  # level, and messages FloodGuard stopped in hours the proposed level would have left alone
                  "hours_over_now": hours_now, "hours_over_proposed": hours_rise, "stopped_in_freed_hours": freed,
-                 "stopped_by_hops": dict(sorted(by_hops.items(), key=lambda kv: int(kv[0])))})
+                 "stopped_in_freed_hours_other_limits": freed_other, "stopped_in_freed_hours_unknown": freed_unknown,
+                 "stopped_by_hops": dict(sorted(by_hops.items(), key=lambda kv: int(kv[0]))),
+                 "stopped_by_hops_all_limits": dict(sorted(by_hops_all.items(), key=lambda kv: int(kv[0])))})
 
     # ---- FloodGuard learning: how busy this radio normally gets and how far packets normally come
     @staticmethod
@@ -5924,7 +5956,7 @@ class SpamGuard:
             # SpamGuard had no block for it, but openHop didn't pass it on: say which kind of rule stopped it
             by, rk, text = m.get("openhop_dropped_by"), str(m.get("openhop_rule") or ""), str(m.get("text") or "")
             if by == "floodguard":
-                return "notpassed", "It had already come a long way while the radio was congested, so FloodGuard's hop limit stopped it here"
+                return "notpassed", "FloodGuard did not pass it on: it had come a long way while the radio was busy. This is about airtime, not spam"
             if rk.startswith("pubbot") or (rk in ("", "None") and bot_shaped(text)
                                            and self.is_public_channel(m.get("channel") or "Public")):
                 return "stopped", "A bot message on Public. Bots are kept off Public"
@@ -6113,6 +6145,7 @@ class SpamGuard:
             groups.append((m.get("channel"), sh, len(groups)))
             return len(groups) - 1
         over: list = []   # what did not fit under the row limit, so an incident can say how much of it is not shown
+        over_capped = False   # more than the list below could hold: counts of what is not shown are then "at least"
         for m, st, why, like in picked:
             text = str(m.get("text") or "")
             key = (st, m.get("channel"), normalise(text)[:120]) if grouped else id(m)
@@ -6125,6 +6158,8 @@ class SpamGuard:
             if len(rows) >= limit:
                 if len(over) < 2000:
                     over.append((m, st))
+                else:
+                    over_capped = True
                 continue
             path = m.get("path") or []
             r = index[key] = {"ts": m.get("ts"), "sender": m.get("sender"), "text": text[:300], "channel": m.get("channel"),
@@ -6155,7 +6190,7 @@ class SpamGuard:
                 if ch == m.get("channel") and (gsh == sh or (len(n) >= 8 and self._similar(sh, gsh, 0.6))):
                     return gid
             return None
-        self._q_incidents(rows, over, find_group)
+        self._q_incidents(rows, over, find_group, over_capped)
         # similar messages side by side, so a group can be answered together; newest group first
         newest: dict = {}
         for r in rows:
@@ -6168,12 +6203,39 @@ class SpamGuard:
         return {"source": source, "days": days, "counts": counts, "groups": len({r["group"] for r in rows}), "messages": msgs, "total": sum(counts[k] for k in self.Q_STATUSES),
                 "shown": len(picked), "rows": rows, "mode": "paused" if self.cfg.get("paused") else self.cfg["mode"]}
 
+    UNDO_KEEP, UNDO_DAYS = 200, 14
+
+    @staticmethod
+    def _undo_key(packet, sender, text) -> str:
+        """The key an answer's effects are kept under: a short hash, so no message text is ever saved."""
+        raw = str(packet or "") or f"{sender}|{text}"
+        return "u" + hashlib.sha1(raw.encode("utf-8", "replace"), usedforsecurity=False).hexdigest()[:15]
+
+    def _undo_did(self, key: str) -> dict:
+        """What the answer under this key did. Falls back to a block stamped with the answer, so taking it back
+        still works after the saved record has been trimmed."""
+        did = self.verdict_done.get(key)
+        if did:
+            return did
+        for bk, b in self.blocks.items():
+            if b.get("answer") == key and b.get("source") in ("manual", "botmark"):
+                return {"block": bk}
+        return {}
+
+    def _undo_remember(self, key: str, did: dict, block: Optional[str] = None):
+        if block and block in self.blocks:
+            self.blocks[block]["answer"] = key
+        did = dict(did, t=time.time())
+        self.verdict_done.pop(key, None)
+        self.verdict_done[key] = did
+        while len(self.verdict_done) > self.UNDO_KEEP:
+            self.verdict_done.pop(next(iter(self.verdict_done)))
+
     def _undo_view(self, m: dict, label) -> Optional[dict]:
         """What taking back the answer on a message would lift, and what would stay. A reading only."""
         if not label:
             return None
-        key = str(m.get("packet") or "") or f"{m.get('sender')}|{m.get('text')}"
-        did = self.verdict_done.get(key) or {}
+        did = self._undo_did(self._undo_key(m.get("packet"), m.get("sender"), m.get("text")))
         lift, stays = [], []
         bk = did.get("block")
         b = self.blocks.get(bk) if bk else None
@@ -6219,7 +6281,7 @@ class SpamGuard:
             con.append("openHop stopped it for its own reasons, not SpamGuard")
         return {"for": pro, "against": con}
 
-    def _q_incidents(self, rows: list, over: Optional[list] = None, find_group=None) -> None:
+    def _q_incidents(self, rows: list, over: Optional[list] = None, find_group=None, over_capped: bool = False) -> None:
         """Join rows into incidents: similar messages, and the unknown names that sent them. A name SpamGuard knows
         never joins two incidents together, so a genuine person can't pull unrelated messages into one. Only
         for display and answering together: nothing is held or blocked because of it."""
@@ -6277,7 +6339,8 @@ class SpamGuard:
                     "incident_messages": sum(r["copies"] for r in members), "incident_names": len(names),
                     "incident_first": min(tss), "incident_last": max(tss), "incident_channels": sorted(chans)[:4],
                     "incident_hops": hops.most_common(3), "incident_status": dict(status),
-                    "incident_kinds": len({r["group"] for r in members}), "incident_more": more.get(root, 0)}
+                    "incident_kinds": len({r["group"] for r in members}), "incident_more": more.get(root, 0),
+                    "incident_more_capped": bool(over_capped)}
             camp = self._incident_campaign(names)
             for r in members:
                 r.update(info)
@@ -6346,9 +6409,10 @@ class SpamGuard:
             self.spam_texts[self._text_print(text)] = time.time()
             while len(self.spam_texts) > 3000:
                 self.spam_texts.pop(next(iter(self.spam_texts)))
-        key = str(body.get("packet") or "") or f"{sender}|{text}"
+        key = self._undo_key(body.get("packet"), sender, text)
         self._review_count = (0, 0)
-        did = self.verdict_done.pop(key, None) or {}
+        did = self._undo_did(key)
+        self.verdict_done.pop(key, None)
         if did.get("block") and (self.blocks.get(did["block"]) or {}).get("source") in ("manual", "botmark"):
             self.action("unblock", {"key": did["block"]})
         if did.get("let_in"):
@@ -6363,7 +6427,7 @@ class SpamGuard:
             msg = self.action("spoofed", b2).get("message", "")
             did = {"block": b2["_held"]} if b2.get("_held") else {}
             if did:
-                self.verdict_done[key] = did
+                self._undo_remember(key, did, did["block"])
             return {"ok": True, "message": msg.rstrip(".") + ".", "undo": True}
         msg = self.action("label", dict(item, label=v)).get("message", "").split(". Labels are kept")[0].split(". Turn on the evidence")[0]
         msg = msg.replace("Labelled as spam", "Marked as spam").replace("Labelled as fine", "Marked as not spam")
@@ -6417,9 +6481,7 @@ class SpamGuard:
             if fresh:
                 did["let_in"] = sender
         if did:
-            self.verdict_done[key] = did
-            while len(self.verdict_done) > 200:
-                self.verdict_done.pop(next(iter(self.verdict_done)))
+            self._undo_remember(key, did, did.get("block"))
         return {"ok": True, "message": msg.rstrip(".") + ".", "undo": True}
 
     def _grant_trust(self, sender: str, channel: Optional[str], how: str) -> str:
@@ -6451,7 +6513,7 @@ class SpamGuard:
         self.suppressed.pop(bk, None)
         self._add_block(bk, "burst", sender, "You marked this name as a bot", "botmark", channel=ch,
                         ttl=self.BOT_MARK_DAYS * 86400, from_ts=time.time())
-        self.verdict_done[key] = {"block": bk}
+        self._undo_remember(key, {"block": bk}, bk)
         self._important = self.sync_pending = self._urgent_sync = True
         self.note(f"'{sender[:24]}' marked as a bot: held on {ch} for a week")
         return {"ok": True, "undo": True,

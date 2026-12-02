@@ -27,7 +27,7 @@ async def main():
             first=await pg.inner_text("#pplList > li >> nth=0")
             check("Loud Larry" in first and "On watch" in first and "normal days" in first,"a name on watch is first, with its progress")
             full=await pg.text_content("#pplList > li >> nth=0")
-            check("History" in full and "put on watch" in full,"its recent moves are shown: "+full[:300])
+            check("Recent moves" in full and "put on watch" in full,"its recent moves are shown: "+full[:300])
             await pg.evaluate("document.querySelector('#pplMoreChips').open=true")   # the rarer filters fold under More
             chips=await pg.inner_text("#pplChips")
             check("Active" in chips and "On watch" in chips and "Learning" in chips and "Not heard lately" in chips,"filters with counts")
