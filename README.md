@@ -69,7 +69,7 @@ Most MeshCore spam tools either hide spam on your own phone, while the mesh stil
 - **Wardriving privacy** (optional), **settings profiles**, self-repair and one-press updates.
 - **Light on small Pis and SD cards:** the page answers at once, and saved data is compressed and written sparingly.
 - **Checked updates:** an update is only installed if Sigstore confirms it was built by this project's own release workflow.
-- **Your look:** eight colour styles, from Light to Red Team and Retro 80s, and text from smaller to larger, on the **Display** page.
+- **Your look:** over two dozen colour styles and text sizes, on the **Display** page.
 
 ![SpamGuard's Overview: mode, protection level and the spam numbers, each of which opens the matching messages (example data)](docs/screenshot-overview.png)
 

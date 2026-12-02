@@ -37,8 +37,8 @@ m=mock(); g=guard(m,floodguard=True); g.poll_once(); g.evidence=Ev()
 now=time.time(); h=int(now//3600)*3600
 level=float(g.cfg.get("flood_busy_percent") or 15)
 g.hist.clear()
-g.hist[str(h-3600*3)]={"m":50,"bz":level+1,"fc":7}         # over now, under the proposed level: freed
-g.hist[str(h-3600*2)]={"m":50,"bz":level+20,"fc":9}        # over either way
+g.hist[str(h-3600*3)]={"m":50,"bz":level+1,"fc":7,"fcl":7}         # over now, under the proposed level: freed
+g.hist[str(h-3600*2)]={"m":50,"bz":level+20,"fc":9,"fcl":9}        # over either way
 g.hist[str(h-3600)]={"m":50,"bz":level-5,"fc":0}           # calm
 g.fg.update(limit=12,since=now-3*86400)
 g.fg_long_watch(now)
@@ -51,11 +51,11 @@ t0=time.time()
 g.blocks["text:made up"]={"kind":"text","value":"made up spam","source":"manual","created":t0,"expires":t0+3600,"hits":1,"id":2}
 g.blocks["hop:C4"]={"kind":"hop","value":"C4","source":"route-auto","created":t0,"expires":t0+3600,"hits":1,"id":3}
 g.allow_senders.add("Quarry Ann")
-g.verdict_done["pk1"]={"block":"text:made up","let_in":"Quarry Ann"}
+K1=g._undo_key("pk1","",""); g.verdict_done[K1]={"block":"text:made up","let_in":"Quarry Ann"}
 u=g._undo_view({"packet":"pk1","sender":"Quarry Ann","text":"x","caught_by":"hop:C4"},"spam")
 check(u and len(u["lift"])==1 and u["trust"]=="Quarry Ann" and len(u["stays"])==1,"undo preview lifts the block and trust it made and keeps the other: %s"%u)
 check(g._undo_view({"packet":"pk1","sender":"Quarry Ann","text":"x"},None) is None,"nothing to preview without an answer")
-before=set(g.blocks); g._undo_view({"packet":"pk1"},"spam"); check(set(g.blocks)==before and "pk1" in g.verdict_done,"reading the preview changes nothing")
+before=set(g.blocks); g._undo_view({"packet":"pk1"},"spam"); check(set(g.blocks)==before and K1 in g.verdict_done,"reading the preview changes nothing")
 
 # --- the stopped packets keep how far they had come, and the watch reports it
 class Ev2:
@@ -64,10 +64,10 @@ class Ev2:
     def flush(self,*a,**k): pass
 m=mock(); g=guard(m,floodguard=True); g.poll_once(); g.evidence=Ev2()
 now2=time.time(); h2=int(now2//3600)*3600
-g.hist.clear(); g.hist[str(h2-3600)]={"m":10,"fc":5,"bz":40,"fhp":{"3":2,"4":3}}; g.hist[str(h2-7200)]={"m":10,"fc":1,"bz":40,"fhp":{"3":1}}
+g.hist.clear(); g.hist[str(h2-3600)]={"m":10,"fc":5,"fcl":5,"bz":40,"fhp":{"3":2,"4":3},"fhpl":{"3":2,"4":3}}; g.hist[str(h2-7200)]={"m":10,"fc":1,"fcl":1,"bz":40,"fhp":{"3":1},"fhpl":{"3":1}}
 g.fg.update(limit=12,since=now2-3*86400); g.fg_long_watch(now2)
 rr=[x for x in g.evidence.rows if x.get("event")=="check"][0]
 check(rr.get("stopped_by_hops")=={"3":3,"4":3},"the watch record carries how far stopped packets had come: %s"%rr.get("stopped_by_hops"))
 import spamguard as sg
-check(sg.VERSION=="6.60.0" and sg.FLOODGUARD_VERSION=="1.7.1","versions")
+check(sg.VERSION=="6.61.0" and sg.FLOODGUARD_VERSION=="1.7.2","versions")
 print(f"{ok} passed, {fail} failed")

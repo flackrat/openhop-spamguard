@@ -15,6 +15,17 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.61.0
+
+Sixteen more colour schemes, and fixes to 6.60:
+
+- **Sixteen new colour schemes** on Display, grouped into terminal and computer looks and bright, playful ones. Text and controls meet the same contrast checks as the others, and charts keep their own clear colours in every scheme. Animated backgrounds switch off with reduced motion.
+- **Taking an answer back survives a restart.** The record of what an answer did is kept for two weeks (it holds no message text), and a take back that partly fails now says so and can be tried again.
+- **Incident counts say "at least"** when the count stopped at its limit.
+- **Clearer reasons.** A message FloodGuard did not pass on no longer says "Not passed on" twice, and copies show as "N copies".
+- **Blocks and People.** A note that the spam share comes from your answers only, and People "History" is now "Recent moves", with a note that it is checked about every ten minutes.
+- **FloodGuard 1.7.2.** The long-limit watch splits stopped messages by which limit stopped them, and says when an older hour cannot be split. Still only a record.
+
 ## v6.60.0
 
 Safer incident answers, and a better FloodGuard measurement:

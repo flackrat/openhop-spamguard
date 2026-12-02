@@ -52,7 +52,7 @@ async def main():
         check(g.trusted_here("Trail Runner 7","#trailchat") and "Trail Runner 7" not in g.allow_senders, "and the sender is trusted on that channel from then on (not everywhere)")
         await pg.click("[data-q=all]"); await pg.wait_for_timeout(1200)
         t=await pg.text_content("#qList")
-        check("×5" in t, "copies of one message are grouped")
+        check("5 copies" in t, "copies of one message are grouped")
         await pg.fill("#qFind","clear skies"); await pg.wait_for_timeout(1500)
         t=await pg.text_content("#qList")
         check("Hilltop Hiker" in t and "FREE PRIZE" not in t, "search narrows the list")
