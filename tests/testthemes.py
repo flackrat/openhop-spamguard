@@ -35,6 +35,9 @@ for name,v in sets.items():
     floor=7.0 if name in ("aaa","yellow") else 4.5
     bad=[(a,b,round(cr(v[a],v[b]),2)) for a,b in TEXT if a in v and b in v and cr(v[a],v[b])<floor]
     check(not bad, f"{name}: text reaches {floor}:1 {bad}")
+    # sidebar small print (group headings, version line) is the sidebar text softened 12% towards the sidebar colour
+    mix=lambda a,b,p:"#%02x%02x%02x"%tuple(round(int(a.lstrip('#')[i:i+2],16)*p+int(b.lstrip('#')[i:i+2],16)*(1-p)) for i in (0,2,4))
+    check(cr(mix(v["nav-ink"],v["nav"],0.88),v["nav"])>=floor, f"{name}: sidebar small print reaches {floor}:1 ({round(cr(mix(v['nav-ink'],v['nav'],0.88),v['nav']),2)})")
     bad=[(a,b,round(cr(v[a],v[b]),2)) for a,b in NON if cr(v[a],v[b])<3]
     check(not bad, f"{name}: borders, focus and bars reach 3:1 {bad}")
     bad=[(k,round(cr(v[k],v["panel"]),2)) for k in CH if cr(v[k],v["panel"])<3]

@@ -69,5 +69,5 @@ g.fg.update(limit=12,since=now2-3*86400); g.fg_long_watch(now2)
 rr=[x for x in g.evidence.rows if x.get("event")=="check"][0]
 check(rr.get("stopped_by_hops")=={"3":3,"4":3},"the watch record carries how far stopped packets had come: %s"%rr.get("stopped_by_hops"))
 import spamguard as sg
-check(sg.VERSION=="6.61.0" and sg.FLOODGUARD_VERSION=="1.7.2","versions")
+check(sg.VERSION=="6.62.0" and sg.FLOODGUARD_VERSION=="1.7.3","versions")
 print(f"{ok} passed, {fail} failed")

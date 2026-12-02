@@ -15,6 +15,16 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.62.0
+
+Fixes to the colour schemes and to taking answers back, and two ways copies were slipping past are closed:
+
+- **Colour schemes fixed.** In several schemes the sidebar's small print, a few buttons and the Chrome pearl and Bubble glass gradients were hard or impossible to read, or did not show. All fixed, and a new test now checks every scheme on every main page.
+- **More look-alike characters are recognised**, so a message with a few of them swapped in is treated as the same message.
+- **Short repeated messages from one name** are caught sooner, such as a greeting that only changes one word each time.
+- **Taking an answer back is safer.** If one part cannot be taken back, the rest is done and the part left over stays on record, so trying again finishes it. The record of answers is now keyed with a private secret kept in its own file, and SECURITY.md says plainly that it is pseudonymous. Answers given before the update can still be taken back.
+- **FloodGuard 1.7.3.** The long-limit watch counts the part of an hour it could not split by reason as unknown.
+
 ## v6.61.0
 
 Sixteen more colour schemes, and fixes to 6.60:
