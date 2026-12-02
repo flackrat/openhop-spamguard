@@ -82,7 +82,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.61.0"
+VERSION = "6.62.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.2"
@@ -1161,7 +1161,13 @@ CONFUSABLES = str.maketrans({
     "ԁ": "d", "һ": "h", "ӏ": "l", "к": "k", "м": "m", "т": "t", "в": "b", "н": "h",
     "α": "a", "ο": "o", "ρ": "p", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "τ": "t", "υ": "u", "χ": "x",
     "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i", "|": "l",
+    # symbols used in place of a letter, and small capitals (which NFKC leaves alone)
+    "∆": "a", "§": "s", "ø": "o", "ƒ": "f", "€": "e", "μ": "u",
+    "ᴀ": "a", "ʙ": "b", "ᴄ": "c", "ᴅ": "d", "ᴇ": "e", "ꜰ": "f", "ɢ": "g", "ʜ": "h", "ɪ": "i", "ᴊ": "j", "ᴋ": "k",
+    "ʟ": "l", "ᴍ": "m", "ɴ": "n", "ᴏ": "o", "ᴘ": "p", "ʀ": "r", "ꜱ": "s", "ᴛ": "t", "ᴜ": "u", "ᴠ": "v", "ᴡ": "w",
+    "ʏ": "y", "ᴢ": "z",
 })
+SUPERSCRIPTS = re.compile("[\u2070\u00b9\u00b2\u00b3\u2074-\u2079]")   # raised digits: NFKC would turn them into plain ones
 # Emoji and the invisible pieces used to build them.
 EMOJI_BASE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u2300-\u23FF\u3030\u303D\u3297\u3299]")
 EMOJI_PARTS = re.compile("[\U0001F3FB-\U0001F3FF\uFE0E\uFE0F\u200D\u20E3\U000E0020-\U000E007F]")
@@ -2033,7 +2039,7 @@ def normalise(text: str) -> str:
     """Fold case, strip invisible characters and emoji, map look-alikes, collapse punctuation.
     @[name] mentions are left out. Messages that are (nearly) all emoji are described by their emoji instead."""
     text = re.sub(r"@\[|\]", " ", text) if smuggled(text) else MENTION.sub(" ", text)
-    t = unicodedata.normalize("NFKC", TAG_CHARS.sub("", text)).translate(ZERO_WIDTH).casefold()
+    t = unicodedata.normalize("NFKC", SUPERSCRIPTS.sub("", TAG_CHARS.sub("", text))).translate(ZERO_WIDTH).casefold()
     t = _strip_marks(unicodedata.normalize("NFKD", t))
     # "!" and "|" stand in for a letter only inside a word; at the end of one they are punctuation
     t = re.sub(r"(?<![^\W_])[!|]|[!|](?![^\W_])", " ", t)
@@ -9082,7 +9088,7 @@ class SpamGuard:
     BIG_FLOOD_NAMES = 30   # made-up names in two minutes that start a lockdown even while they are paused
     BIG_LOCKDOWNS_PER_HOUR = 4   # 15-minute lockdowns for a real flood while automatic ones are paused
     NEAR_SHARE = 0.75   # of the longer message's words
-    NEAR_WORDS = 8   # only longer messages: short ones differ in few words anyway
+    NEAR_WORDS = 6   # only longer messages: short ones differ in few words anyway
 
     def _slow_near(self, e, words: list) -> Optional[str]:
         """The key of a long message this name already sent that this one is nearly a copy of, if any: most of
