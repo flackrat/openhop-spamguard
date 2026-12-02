@@ -85,7 +85,7 @@ except ImportError:  # pragma: no cover
 VERSION = "6.62.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.7.2"
+FLOODGUARD_VERSION = "1.7.3"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -4301,11 +4301,10 @@ class SpamGuard:
             elif bz >= level:
                 # only stops by the busy limit would have been left alone; the other limits are not about busy
                 split = int(v.get("fcl") or 0) + int(v.get("fcu") or 0) + int(v.get("fca") or 0)
-                if split or not v.get("fc"):
-                    freed += int(v.get("fcl") or 0)
-                    freed_other += int(v.get("fcu") or 0) + int(v.get("fca") or 0)
-                else:
-                    freed_unknown += int(v.get("fc") or 0)   # an hour counted before the reasons were split: not known
+                freed += int(v.get("fcl") or 0)
+                freed_other += int(v.get("fcu") or 0) + int(v.get("fca") or 0)
+                # an hour counted before the reasons were split, or only partly split (an update mid-hour): the rest is not known
+                freed_unknown += max(0, int(v.get("fc") or 0) - split)
         w["last_verdict"] = {"verdict": verdict, "level": level, "proposed": proposed if verdict == "would_raise" else None, "at": now}
         self.ev({"type": "floodguard_watch", "event": "check", "verdict": verdict, "on_hours": round((now - since) / 3600, 1),
                  "limit": f.get("limit"), "level": level, "proposed": proposed if verdict == "would_raise" else None,
@@ -6211,20 +6210,62 @@ class SpamGuard:
 
     UNDO_KEEP, UNDO_DAYS = 200, 14
 
-    @staticmethod
-    def _undo_key(packet, sender, text) -> str:
-        """The key an answer's effects are kept under: a short hash, so no message text is ever saved."""
-        raw = str(packet or "") or f"{sender}|{text}"
-        return "u" + hashlib.sha1(raw.encode("utf-8", "replace"), usedforsecurity=False).hexdigest()[:15]
+    @property
+    def undo_salt(self) -> Optional[bytes]:
+        """A random secret for this copy of SpamGuard, kept in a small private file next to the state file (never
+        inside it, and never in diagnostics), so a copy of just the saved data cannot be used to test a guessed
+        message against the undo keys. None when the file cannot be written: the older unsalted key is used then."""
+        cached = getattr(self, "_undo_salt", None)
+        if cached is not None:
+            return bytes.fromhex(cached) if cached else None
+        path = os.path.splitext((getattr(self, "cfg", None) or {}).get("state_file") or self.file_cfg.get("state_file")
+                                or DEFAULT_CONFIG["state_file"])[0] + ".undo-salt"
+        salt = ""
+        try:
+            with open(path) as f:
+                salt = f.read().strip()
+        except OSError:
+            pass
+        if not re.fullmatch(r"[0-9a-f]{32}", salt):
+            salt = secrets.token_hex(16)
+            try:
+                os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w") as f:
+                    f.write(salt)
+            except OSError:
+                salt = ""
+        self._undo_salt = salt
+        return bytes.fromhex(salt) if salt else None
 
-    def _undo_did(self, key: str) -> dict:
-        """What the answer under this key did. Falls back to a block stamped with the answer, so taking it back
-        still works after the saved record has been trimmed."""
-        did = self.verdict_done.get(key)
-        if did:
-            return did
+    @staticmethod
+    def _undo_raw(packet, sender, text) -> bytes:
+        return (str(packet or "") or f"{sender}|{text}").encode("utf-8", "replace")
+
+    @staticmethod
+    def _undo_key_legacy(packet, sender, text) -> str:
+        """The unsalted key used before 6.62.0. Still looked up, so answers given before the update can be taken
+        back; nothing new is saved under it (unless the salt file cannot be written)."""
+        return "u" + hashlib.sha1(SpamGuard._undo_raw(packet, sender, text), usedforsecurity=False).hexdigest()[:15]
+
+    def _undo_key(self, packet, sender, text) -> str:
+        """The key an answer's effects are kept under: a short keyed hash, so no message text is ever saved and
+        a copy of the saved data alone cannot confirm a guessed message. Pseudonymous, not anonymous."""
+        salt = self.undo_salt
+        if not salt:
+            return self._undo_key_legacy(packet, sender, text)
+        return "u" + hmac.new(salt, self._undo_raw(packet, sender, text), hashlib.sha256).hexdigest()[:15]
+
+    def _undo_did(self, key: str, legacy: Optional[str] = None) -> dict:
+        """What the answer under this key did. Falls back to the older unsalted key (answers given before 6.62.0
+        age out after fourteen days), then to a block stamped with the answer, so taking it back still works
+        after the saved record has been trimmed."""
+        for k in (key, legacy):
+            did = self.verdict_done.get(k) if k else None
+            if did:
+                return did
         for bk, b in self.blocks.items():
-            if b.get("answer") == key and b.get("source") in ("manual", "botmark"):
+            if b.get("answer") in (key, legacy) and b.get("answer") and b.get("source") in ("manual", "botmark"):
                 return {"block": bk}
         return {}
 
@@ -6241,7 +6282,8 @@ class SpamGuard:
         """What taking back the answer on a message would lift, and what would stay. A reading only."""
         if not label:
             return None
-        did = self._undo_did(self._undo_key(m.get("packet"), m.get("sender"), m.get("text")))
+        did = self._undo_did(self._undo_key(m.get("packet"), m.get("sender"), m.get("text")),
+                             self._undo_key_legacy(m.get("packet"), m.get("sender"), m.get("text")))
         lift, stays = [], []
         bk = did.get("block")
         b = self.blocks.get(bk) if bk else None
@@ -6416,13 +6458,33 @@ class SpamGuard:
             while len(self.spam_texts) > 3000:
                 self.spam_texts.pop(next(iter(self.spam_texts)))
         key = self._undo_key(body.get("packet"), sender, text)
+        legacy = self._undo_key_legacy(body.get("packet"), sender, text)
         self._review_count = (0, 0)
-        did = self._undo_did(key)
-        self.verdict_done.pop(key, None)
-        if did.get("block") and (self.blocks.get(did["block"]) or {}).get("source") in ("manual", "botmark"):
-            self.action("unblock", {"key": did["block"]})
+        did = dict(self._undo_did(key, legacy))
+        # Taking an answer back is two steps (lift the block, stop trusting the name), and it is not all-or-nothing:
+        # each step is tried on its own, and whatever could not be done stays on record for the next try.
+        left, failed = dict(did), []
+        if did.get("block"):
+            if (self.blocks.get(did["block"]) or {}).get("source") in ("manual", "botmark"):
+                try:
+                    self.action("unblock", {"key": did["block"]})
+                    left.pop("block", None)
+                except Exception:
+                    failed.append("the block")
+            else:
+                left.pop("block", None)   # already gone, or no longer this answer's: nothing to lift
         if did.get("let_in"):
-            self.action("unallow_sender", {"sender": did["let_in"]})
+            try:
+                self.action("unallow_sender", {"sender": did["let_in"]})
+                left.pop("let_in", None)
+            except Exception:
+                failed.append("the trust")
+        for k in (key, legacy):
+            self.verdict_done.pop(k, None)
+        if failed:
+            self.verdict_done[key] = dict(left, t=float(did.get("t") or time.time()))
+            return {"ok": False, "partial": True,
+                    "message": "Part of that could not be taken back (" + " and ".join(failed) + "). Nothing else was changed: try again to finish it."}
         if v == "none":
             self.action("label", dict(item, label="none"))
             return {"ok": True, "message": "Answer taken back" + (", and what it did was undone." if did else ".")}

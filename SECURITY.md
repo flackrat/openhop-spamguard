@@ -58,6 +58,12 @@ It helps to know what SpamGuard is allowed to touch, both for checking it and fo
    its own off switch. Automatic updates are off unless
    you turn them on, and install only a release that has been out for a couple of hours, checked against its
    published checksums like any other update.
+6. **What it keeps about your answers.** So an answer can be taken back, even after a restart, SpamGuard keeps a short
+   keyed hash of each message you answered and what the answer did (at most 200 answers, for 14 days). No message text
+   is kept in it. From 6.62.0 the hash uses a random secret held in a separate private file next to the saved data, so a
+   copy of the saved data alone can't be used to test a guessed message. This is pseudonymous, not anonymous: whoever
+   can read the whole data folder can still test a guess, and the evidence log, if you turn it on, holds message text
+   on the same disk. Answers given before 6.62.0 are found under their old key until they expire.
 
 Reports about any of these are very welcome, including ones that only affect the older install.
 
