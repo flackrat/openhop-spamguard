@@ -1,8 +1,7 @@
 # Every colour scheme, every main page: no visible text is harder to read than 4.5:1 (3:1 for large text) against what is
 # really behind it. The background is read from a screenshot taken with all text hidden, so gradients and images count.
-import sys, re, os, asyncio, io
+import sys, re, os, asyncio, base64
 exec(open("demo_setup.py").read())
-from PIL import Image
 ok=fail=0
 def check(c,msg):
     global ok,fail
@@ -15,6 +14,9 @@ check(len(NAMES)>=29,f"all colour choices found: {len(NAMES)}")
 PAGES=["#/","#/messages","#/people","#/blocks","#/settings"]
 ONLY=os.environ.get("SG_ONLY")
 if ONLY: NAMES=[n for n in NAMES if n in ONLY.split(",")]
+READ="""async ([b64,pts])=>{const im=new Image(); im.src='data:image/png;base64,'+b64; await im.decode();
+ const c=document.createElement('canvas'); c.width=im.width; c.height=im.height; const x=c.getContext('2d',{willReadFrequently:true}); x.drawImage(im,0,0);
+ const out=[]; for(const [px,py] of pts){const d=x.getImageData(Math.min(im.width-1,px),Math.min(im.height-1,py),1,1).data; out.push([d[0],d[1],d[2]])} return out}"""
 def lum(c):
     f=lambda v:(v/255/12.92) if v/255<=0.03928 else (((v/255+0.055)/1.055)**2.4)
     return 0.2126*f(c[0])+0.7152*f(c[1])+0.0722*f(c[2])
@@ -48,6 +50,7 @@ async def main():
             await pg.add_init_script("document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='*,*::before,*::after{animation:none!important;transition:none!important}';document.head.appendChild(s)})")
             await pg.goto("http://127.0.0.1:18171/"); await pg.wait_for_timeout(600)
             bad=[]
+            px=await ctx.new_page()
             for pgname in PAGES:
                 await pg.evaluate("location.hash=%r"%pgname); await pg.wait_for_timeout(350)
                 for _ in range(3):
@@ -57,23 +60,29 @@ async def main():
                 items=await pg.evaluate(JS)
                 st=await pg.add_style_tag(content=HIDE)
                 await pg.wait_for_timeout(150)
-                img=Image.open(io.BytesIO(await pg.screenshot(full_page=False))).convert("RGB")
+                shot=base64.b64encode(await pg.screenshot(full_page=False)).decode()
                 after=await pg.evaluate(JS)
                 key=lambda i:(i["t"],i["tag"])
                 still={}
                 for i in after: still.setdefault(key(i),[]).append((round(i["x"]),round(i["y"])))
                 items=[i for i in items if (round(i["x"]),round(i["y"])) in still.get(key(i),[])]
                 await pg.evaluate("e=>e.remove()",st)
+                todo=[]
                 for it in items:
-                    if it["a"]<0.05: continue
-                    if it["cover"]: continue
-                    x0,y0=max(0,int(it["x"])),max(0,int(it["y"])); x1,y1=min(img.width,int(it["x"]+it["w"])),min(img.height,int(it["y"]+it["h"]))
+                    if it["a"]<0.05 or it["cover"]: continue
+                    x0,y0=max(0,int(it["x"])),max(0,int(it["y"])); x1,y1=int(it["x"]+it["w"]),int(it["y"]+it["h"])
                     if x1<=x0 or y1<=y0: continue
-                    if not it["grad"]: px=[tuple(it["bg"])]
-                    else: px=[img.getpixel((x,y)) for x in range(x0,x1,max(1,(x1-x0)//12)) for y in range(y0,y1,max(1,(y1-y0)//4))]
+                    pts=[] if not it["grad"] else [(x,y) for x in range(x0,x1,max(1,(x1-x0)//12)) for y in range(y0,y1,max(1,(y1-y0)//4))]
+                    todo.append((it,pts))
+                allpts=[p for _,pts in todo for p in pts]
+                got=await px.evaluate(READ,[shot,allpts]) if allpts else []
+                k=0
+                for it,pts in todo:
+                    px_=[tuple(c) for c in got[k:k+len(pts)]]; k+=len(pts)
+                    if not it["grad"]: px_=[tuple(it["bg"])]
                     fg=[c for c in it["c"][:3]]; a=it["a"]
                     rs=[]
-                    for bg in px:
+                    for bg in px_:
                         eff=[fg[i]*a+bg[i]*(1-a) for i in range(3)]
                         rs.append((ratio(eff,bg),bg))
                     rs.sort(key=lambda z:z[0]); worst,wbg=rs[int(0.15*len(rs))]   # ignore the worst 15%: thin grid lines and edges
