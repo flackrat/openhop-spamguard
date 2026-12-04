@@ -34,7 +34,7 @@ async def main():
     async def popup(name):
       await pg.evaluate(f"MAPLAYER.eachLayer(l=>{{if(l.getPopup&&l.getPopup()&&l.getPopup().getContent().includes('<b>{name}</b>'))l.openPopup()}})")
       await pg.wait_for_timeout(400)
-      return await pg.evaluate("(document.querySelector('.leaflet-popup-content')||{}).innerText")
+      return await pg.evaluate("(document.querySelector('#mapPanelBody')||{}).innerText")
     p_shared = await popup("Shared")
     await pg.screenshot(path=os.path.join(REPO,"tests",".out_shared_pin.png"))
     p_unique = await popup("Unique")

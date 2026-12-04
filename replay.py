@@ -143,7 +143,7 @@ def unmatched_marks(msgs, labels) -> int:
     return sum(1 for k, v in labels.items() if v in ("spam", "not_spam") and k not in have)
 
 
-def load_all(paths):
+def load_all(paths, strict=False):
     """Several evidence files as one: messages, answers, marks, adverts and settings records all combined
     and put in time order (the adverts of every file count, not only those of the last one read)."""
     msgs, labels, marks, adverts, records = [], {}, [], [], []
@@ -161,6 +161,9 @@ def load_all(paths):
         records += rec
     for lst in (msgs, marks, adverts, records):
         lst.sort(key=lambda r: r["ts"])
+    if strict:   # file order must not decide what you meant: an answer that differs between files is left out
+        for k in set(collisions):
+            labels.pop(k, None)
     load_all.collisions = collisions   # how many answers disagree between files; the run prints it
     return msgs, labels, marks, adverts, records
 
@@ -384,14 +387,17 @@ def main():
     ap.add_argument("--recorded", choices=["last", "follow"],
                     help="use the settings the Pi recorded: 'last' starts from the final record, 'follow' applies each record "
                          "(including Auto level moves) at the time it was written; --set still wins")
+    ap.add_argument("--strict-labels", action="store_true",
+                    help="leave out answers that differ between files, instead of using the later file's")
     ap.add_argument("--only-channels", metavar="NAMES", help="only these channels, comma-separated (e.g. Public,#chat)")
     a = ap.parse_args()
     BOTSAFE.update(a.botsafe)
     logging.disable(logging.WARNING)  # keep the report readable
 
-    msgs, labels, marks, adverts, records = load_all(a.log)
+    msgs, labels, marks, adverts, records = load_all(a.log, a.strict_labels)
     if load_all.collisions:
-        print(f"Note: {len(load_all.collisions)} answer(s) differ between the files; the later file's answer is used.")
+        print(f"Note: {len(load_all.collisions)} answer(s) differ between the files; "
+              + ("they are left out of the counts (--strict-labels)." if a.strict_labels else "the later file's answer is used."))
     if a.since:
         msgs = [m for m in msgs if m["ts"] >= a.since]
     skipped = 0

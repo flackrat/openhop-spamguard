@@ -90,16 +90,24 @@ check(at["state"] == "ambiguous" and late == {"Old Hill": False, "New Hill": Tru
       f"both stay candidates; only the one first heard after the spam is marked late: {at}")
 
 # --- Experimental: a newcomer behind a blocked repeater can still become known once other ways in have been seen
-def newcomer(on, other_ways):
+def newcomer(on, other_ways, blocked_way=0):
     g = guard(mock()); g.apply_settings({"newcomer_relief": on}); now_ = time.time()
     g._add_block("hop:C4", "hop", "C4", "made up", "manual", ttl=86400)
-    if other_ways: g.sender_history["Quarry Walker"] = {"first": now_ - 3600, "count": 2, "hops": {"4C"}}
+    homes = {}
+    if other_ways: homes["4C"] = other_ways
+    if blocked_way: homes["C4"] = blocked_way
+    if homes: g.homes["Quarry Walker"] = homes
+    if homes: g.sender_history["Quarry Walker"] = {"first": now_ - 3600, "count": sum(homes.values()), "hops": set(homes)}
     e = sg.Event(now_, ["C4", "9D"], "Quarry Walker", "Is the track open at the quarry today", "Public"); e.first_hop = "C4"; e.random = False; e.matched = False
     g.learn_sender(e, False)
     return (g.known.get("Quarry Walker") or [0, 0, 0])[2]
 check(sg.DEFAULT_CONFIG["newcomer_relief"] is False, "newcomer relief is off by default")
-check(newcomer(False, True) == 0, "off: a message that starts at a blocked repeater never counts")
-check(newcomer(True, True) == 1, "on: it counts once the name has also arrived another way")
+check(newcomer(False, 2) == 0, "off: a message that starts at a blocked repeater never counts")
+check(newcomer(True, 2) == 1, "on: it counts once two of its messages have arrived another way in")
+check(newcomer(True, 1) == 0, "on: one message by another way is not enough")
+check(newcomer(True, 1, blocked_way=2) == 0, "on: two by the blocked repeater plus one other is not enough")
+check(newcomer(True, 3, blocked_way=1) == 1, "on: three by another way count even with one by the blocked repeater")
+check(newcomer(True, 0) == 0, "on: a name never heard another way is not helped")
 check(newcomer(True, False) == 0, "on, but with no other way in seen: it still does not count")
 
 # --- the review pack no longer says tests passed when it does not know

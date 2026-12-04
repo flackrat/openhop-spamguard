@@ -89,7 +89,7 @@ async def main():
     lab=await pg.evaluate("[...document.querySelectorAll('#mapBox path[role=button]')].map(e=>e.getAttribute('aria-label'))")
     check("map circles have spoken labels", all(lab) and any("blocked" in x for x in lab), lab)
     await pg.focus('#mapBox path[role=button]'); await pg.keyboard.press("Enter"); await pg.wait_for_timeout(300)
-    check("Enter on a map circle opens its popup", await pg.evaluate("!!document.querySelector('.leaflet-popup-content')"))
+    check("Enter on a map circle opens its popup", await pg.evaluate("document.querySelector('#mapPanelBody').textContent.length>5"))
     dots=await pg.evaluate("[...document.querySelectorAll('#mapBox path')].filter(e=>e.getAttribute('fill')==='#fff').length")
     check("blocked circles get a white centre", dots>=1, dots)
     await pg.goto("http://127.0.0.1:18171/#/overview"); await pg.wait_for_timeout(1500)

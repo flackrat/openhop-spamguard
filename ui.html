@@ -506,8 +506,29 @@ body.advanced .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
 .tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--paper);font-size:0.78125rem;padding:6px 9px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-100%);opacity:0;transition:opacity .1s}
 .tip.show{opacity:1}
 /* map */
-.map{height:420px;border-radius:8px;border:1px solid var(--line);margin:6px 0 8px;background:var(--paper)}
-@media (max-width:640px){.map{height:300px}}
+.map{height:clamp(380px,calc(100vh - 250px),900px);border-radius:8px;border:1px solid var(--line);margin:6px 0 8px;background:var(--paper)}
+.wrap:has(.page[data-page=sources].on){max-width:min(1800px,100%)}
+.map-wrap{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:12px;align-items:start}
+.map-main{min-width:0}
+.map-side{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:10px 12px;margin:6px 0 8px;max-height:clamp(380px,calc(100vh - 250px),900px);overflow:auto}
+.map-keybox{margin:0 0 6px}.map-keybox summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--soft);font-size:.8125rem}
+.leaflet-popup-pane{display:none}
+.mp-rail{list-style:none;margin:0;padding:0}
+.mp-rail li{margin:0;padding:0;border-bottom:1px solid var(--line)}
+.mp-rail button{all:unset;box-sizing:border-box;display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 8px;align-items:center;width:100%;min-height:44px;padding:6px 4px;cursor:pointer;color:var(--ink)}
+.mp-rail button:hover,.mp-rail button:focus-visible{background:color-mix(in srgb,var(--ink) 7%,transparent);outline:2px solid transparent}
+.mp-rail button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.mp-rail .n{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.mp-rail .sub{grid-column:2/4;font-size:.78rem;color:var(--soft)}
+.mp-t{margin:8px 0 6px;font-size:1.05rem}
+.mp-sum{margin:6px 0;font-size:.875rem}
+.mp-ev{margin:8px 0;font-size:.875rem}.mp-ev summary{cursor:pointer;min-height:36px}
+.mp-list{list-style:none;margin:6px 0;padding:0}
+.mp-c{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 8px}
+.mp-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.mp-c .tag{white-space:normal;max-width:100%}
+.map-about{margin:0 0 8px}.map-about summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--soft);font-size:.8125rem}
+.map-lbl{background:var(--panel);color:var(--ink);border:1px solid var(--line);font-size:.75rem;padding:1px 6px;box-shadow:none}
+@media (max-width:900px){.map-wrap{grid-template-columns:minmax(0,1fr)}.map{height:clamp(300px,58vh,560px)}.map-side{max-height:none}}
 .map{position:relative;z-index:0;isolation:isolate}
 .leaflet-container{font:inherit}
 /* folding lists */
@@ -925,6 +946,13 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <ul class="rows" id="ruleRep"></ul>
   <p class="explain" id="ruleRepHint">The spam share is worked out from your answers only, so it is not a full accuracy figure, and it never changes or switches off a block on its own.</p>
 </section>
+<section id="qualSec" hidden>
+  <h2>How well it is working</h2>
+  <p class="lead">The last seven days, measured only on messages you answered. Each figure is a floor: the real number of misses or wrong holds is at least this many, because you have not answered everything.</p>
+  <dl class="q-dl" id="qualList"></dl>
+  <ul class="rows" id="qualFam"></ul>
+  <p class="explain" id="qualHint"></p>
+</section>
 <section id="lockSec">
   <div class="health-head"><h2>Emergency: lockdown</h2><span id="lPill"></span></div>
   <p class="explain" id="lLine"></p>
@@ -989,8 +1017,8 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 <div class="page" data-page="sources">
 <section>
   <h2>Spam sources</h2>
-  <p class="lead">Where spam entered the mesh, last 7 days. A dot is the first repeater that passed spam on. The shaded circle is where the sender can be: within that repeater's hearing.</p>
-  <p class="explain">Places are estimates. Routes name repeaters by a short code that several repeaters can share, and a repeater can advertise any location, so “How sure” says how far to trust each one.</p>
+  <p class="lead">Where spam entered the mesh, last 7 days. A dot is the first repeater that passed spam on. Choose a dot or a row in the list for the evidence and to see where the sender can be: within that repeater's hearing.</p>
+  <details class="map-about"><summary>How sure is each place?</summary><p class="explain">Places are estimates. Routes name repeaters by a short code that several repeaters can share, and a repeater can advertise any location, so “How sure” says how far to trust each one.</p></details>
   <div class="map-ctl">
     <span class="map-by"><span class="explain" aria-hidden="true">Size by</span><span class="seg" role="group" aria-label="Size circles by" id="mapBy"><button type="button" data-v="messages">Messages</button><button type="button" data-v="senders">Senders</button></span></span>
     <label class="switch"><input type="checkbox" id="mapSenders" checked> Show repeat spammers</label>
@@ -998,8 +1026,16 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
     <label class="switch"><input type="checkbox" id="mapBots" checked> Show bots</label>
     <label class="switch"><input type="checkbox" id="mapGuess"> Show best guesses too</label>
   </div>
-  <div id="mapBox" class="map"></div>
-  <div id="mapKey" class="map-key" aria-label="Map key"></div>
+  <div class="map-wrap" id="mapWrap">
+    <div class="map-main">
+      <div id="mapBox" class="map"></div>
+      <details class="map-keybox"><summary>Key</summary><div id="mapKey" class="map-key" aria-label="Map key"></div></details>
+    </div>
+    <aside class="map-side" id="mapSide" aria-label="Spam source details">
+      <div id="mapRail"></div>
+      <div id="mapPanel" hidden><button type="button" class="quiet" id="mapPanelBack">Back to the list</button><div id="mapPanelBody" tabindex="-1" aria-live="polite"></div></div>
+    </aside>
+  </div>
   <p class="explain" id="mapNote"></p>
   <div id="rcSec" hidden><h3>Route checks</h3><p class="explain" id="rcNote"></p><ul class="hist" id="rcList"></ul></div>
   <h3 class="map-h">Where spam entered</h3>
@@ -1113,6 +1149,10 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 
   <p class="lead">Keep two SpamGuards in step: export the blocks, mutes and exceptions you added here, then import the file on the other one. Importing only adds. Channel keys and anything SpamGuard learnt itself are left out.</p>
   <div class="inline-form"><button id="decExport">Export my blocks and exceptions</button><label class="quiet" for="decFile">Import from another SpamGuard</label><input type="file" id="decFile" accept=".json,application/json"></div>
+  </details>
+  <details id="bkBox"><summary><b>Back up your answers and their secret</b></summary>
+  <p class="lead">Your answers and the secret they are tied to. The file holds message text, so keep it private. Loading it only adds, and restores the secret only if this one was lost.</p>
+  <div class="inline-form"><button id="bkExport">Download a backup of my answers</button><label class="quiet" for="bkFile">Load a backup</label><input type="file" id="bkFile" accept=".json,application/json"></div>
   </details>
   <details id="startBox"><summary><b>Start again from scratch</b></summary>
 
@@ -1679,6 +1719,17 @@ function renderBlocks(d){
   $("#ruleRepSec").hidden=!rr.length;
   $("#ruleRep").innerHTML=rr.map(x=>`<li><div><div class="what">${esc(x.describe||x.key)} ${x.live?"":'<span class="tag plain">ended</span>'}${x.catching?"":'<span class="tag plain">quiet for a day</span>'}</div>
     <div class="why">Caught ${fmtN(x.messages)} message${x.messages===1?"":"s"} from ${fmtN(x.names)} name${x.names===1?"":"s"}${x.repeats?`, ${fmtN(x.repeats)} of them repeats of a name already caught`:""}${x.age_days!=null?`. In place for ${esc(String(x.age_days))} day${x.age_days===1?"":"s"}`:""}. ${x.spam_rate!=null?`Of the ${fmtN(x.spam+x.genuine)} you answered, ${x.spam_rate}% were spam. `:""}You said ${fmtN(x.spam)} ${x.spam===1?"was":"were"} spam and ${fmtN(x.genuine)} ${x.genuine===1?"was":"were"} not spam${x.hold_hours?`. Holds for ${esc(String(x.hold_hours))} hours`:""}${x.renewed?`, renewed ${fmtN(x.renewed)} time${x.renewed===1?"":"s"}`:""}.</div></div></li>`).join("");
+  const ql=d.quality||{}, qa=(ql.answered||{}), qn=(qa.spam||0)+(qa.not_spam||0);
+  $("#qualSec").hidden=!(ql.read>0);
+  if(ql.read>0){
+    const fam={hop:"Route blocks",route:"Route blocks",stem:"Route blocks",suffix:"Unknown repeaters",text:"Message text",words:"Word sets",links:"Links",lockdown:"Lockdown",ptype:"Flood holds",other:"Other"};
+    $("#qualList").innerHTML=`<dt>Messages read</dt><dd>${fmtN(ql.read)}, of which ${fmtN(ql.caught)} held or blocked</dd>
+      <dt>You answered</dt><dd>${fmtN(qa.spam||0)} spam and ${fmtN(qa.not_spam||0)} not spam</dd>
+      <dt>Spam that got through</dt><dd>at least ${fmtN(ql.missed)}${ql.through_before_first_catch?`, ${fmtN(ql.through_before_first_catch)} of them before the first catch of that name`:""}</dd>
+      <dt>Genuine messages held</dt><dd>at least ${fmtN(ql.wrongly_held)}</dd>`;
+    $("#qualFam").innerHTML=(ql.families||[]).map(f=>`<li><div><div class="what">${esc(fam[f.kind]||String(f.kind).replace(/^./,c=>c.toUpperCase()))}</div><div class="why">Caught ${fmtN(f.caught)}. You said ${fmtN(f.spam)} ${f.spam===1?"was":"were"} spam and ${fmtN(f.genuine)} ${f.genuine===1?"was":"were"} not spam.</div></div></li>`).join("");
+    $("#qualHint").textContent=(qn?"":"You have not answered any messages in this time, so nothing can be said about misses or wrong holds yet. ")+(ql.from==="memory"?"The evidence log is off, so this only covers what SpamGuard still holds in memory. ":"")+"These figures never change or switch off a rule on their own.";
+  }
   const adv=document.body.classList.contains("advanced");
   const sug=d.route_suggestions||[], tsug=d.type_suggestions||[];
   $("#routeSugSec").hidden=!(sug.length||tsug.length);
@@ -2002,6 +2053,17 @@ $("#decExport").onclick=async()=>{
 };
 $("#decFile").onchange=e=>{ const f=e.target.files[0]; if(!f) return; if(f.size>900000){ toast("That file is too big for a SpamGuard export",true); e.target.value=""; return; }
   f.text().then(t=>{ let p; try{ p=JSON.parse(t); }catch(err){ toast("That file isn't a SpamGuard export",true); return; } post("/decisions_import",{decisions:p}); }).finally(()=>{ e.target.value=""; }); };
+$("#bkExport").onclick=async()=>{
+  const r=await fetch("/backup_export",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},body:"{}"});
+  if(r.status===401){ const k=prompt("Enter the SpamGuard password (listen_api_key in the config file)"); if(k){ store.set("sgkey",k); $("#bkExport").click(); } return; }
+  let d={}; try{ d=await r.json(); }catch(e){}
+  if(d.error||d.format!=="spamguard-backup"){ toast(d.error||"Couldn't make the backup",true); return; }
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:"application/json"}));
+  a.download="spamguard-backup-"+new Date().toISOString().slice(0,10)+".json"; document.body.appendChild(a); a.click(); a.remove();
+  toast(`Backed up ${Object.keys(d.answers).length} answer${Object.keys(d.answers).length===1?"":"s"}. Keep the file private.`);
+};
+$("#bkFile").onchange=e=>{ const f=e.target.files[0]; if(!f) return; if(f.size>2000000){ toast("That file is too big for a SpamGuard backup",true); e.target.value=""; return; }
+  f.text().then(t=>{ let p; try{ p=JSON.parse(t); }catch(err){ toast("That file isn't a SpamGuard backup",true); return; } post("/backup_import",{backup:p}); }).finally(()=>{ e.target.value=""; }); };
 const FG_GROUP="FloodGuard", FG_AUTO=["flood_busy_percent","flood_max_unscoped","flood_max_advert"];
 function settingRow(d,m){
   const v=d.settings[m.key], id="set_"+m.key; let ctl;
@@ -2206,10 +2268,17 @@ function copyTag(c){ return !c?"":c.level==="red"?" <span class='tag stop'>Proba
 // One screen for messages that belong together: what happened, why it was flagged, who is involved, the facts for and
 // against, and what each answer will do. Answers go through the same bulk bar as ticked messages, with its check.
 // what the operator's earlier answers on the names in an incident add up to, so the answer is made knowing what it repeats or reverses
+function incHere(rs){   // answers on exactly these messages, and what they did, kept apart from answers on the same names elsewhere
+  const h=(rs[0]&&rs[0].r||{}).incident_here||{}; if(!(h.spam||h.genuine)) return "";
+  const parts=[h.spam?`${fmtN(h.spam)} spam`:"",h.genuine?`${fmtN(h.genuine)} not spam`:""].filter(Boolean).join(" and ");
+  const mine=rs.map(x=>x.r).filter(r=>r.label), lift=[...new Set(mine.flatMap(r=>(r.undo&&r.undo.lift)||[]))], trust=[...new Set(mine.map(r=>r.undo&&r.undo.trust).filter(Boolean))];
+  const lst=a=>a.slice(0,3).map(esc).join("; ")+(a.length>3?` and ${a.length-3} more`:"");
+  return `<p class="explain" role="status"><b>Answered on these messages:</b> ${parts}.${lift.length?` <b>That blocked:</b> ${lst(lift)}.`:""}${trust.length?` <b>That trusted:</b> ${lst(trust)}.`:""}</p>`;
+}
 function incMarks(rs){
-  const m=(rs[0]&&rs[0].r||{}).incident_marks; if(!m||!(m.spam||m.genuine)) return "";
+  const m=(rs[0]&&rs[0].r||{}).incident_marks; if(!m||!(m.spam||m.genuine)) return incHere(rs);
   const parts=[m.spam?`${fmtN(m.spam)} spam`:"",m.genuine?`${fmtN(m.genuine)} not spam`:""].filter(Boolean).join(" and ");
-  return `<p class="explain" role="status"><b>Your earlier answers on ${m.names===1?"this name":fmtN(m.names)+" of the names here"}:</b> ${parts}${m.mixed?`, and on ${m.mixed===1?"one name":fmtN(m.mixed)+" names"} they disagree`:""}. Answering this incident adds to these counts; it does not block a person for good.</p>`;
+  return incHere(rs)+`<p class="explain" role="status"><b>Your earlier answers on ${m.names===1?"this name":fmtN(m.names)+" of the names here"}:</b> ${parts}${m.mixed?`, and on ${m.mixed===1?"one name":fmtN(m.mixed)+" names"} they disagree`:""}. Answering this incident adds to these counts; it does not block a person for good.</p>`;
 }
 
 function qIncident(){
@@ -3001,7 +3070,23 @@ function keyMarker(mk,label){   // let keyboard and screen reader users reach ma
     el.addEventListener("keydown",ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); mk.openPopup(); } }); };
   if(mk.getElement&&mk.getElement()) apply(); else mk.once("add",apply);   // the map may create it later
 }
-let MAP=null, MAPLAYER=null, LEAFLET=null, MAPSIG="", MAPFIT="";
+let MAP=null, MAPLAYER=null, LEAFLET=null, MAPSIG="", MAPFIT="", ENTMK=new Map();
+function mapPanelWire(){   // the evidence for what is chosen goes in the side panel (under the map on a narrow screen), not in a popup over the map
+  if(!MAP||MAP._sgWired) return; MAP._sgWired=true;
+  MAP.on("popupopen",ev=>{ $("#mapPanelBody").innerHTML=ev.popup.getContent(); $("#mapPanel").hidden=false; $("#mapRail").hidden=true; $("#mapPanelBody").focus({preventScroll:true});
+    if(innerWidth<=900) $("#mapSide").scrollIntoView({block:"nearest",behavior:reduceMotion()?"auto":"smooth"}); });
+  MAP.on("popupclose",()=>{ $("#mapPanel").hidden=true; $("#mapRail").hidden=false; });
+  $("#mapPanelBack").addEventListener("click",()=>{ MAP.closePopup(); const b=$("#mapRail button"); if(b) b.focus(); });
+  $("#mapRail").addEventListener("click",ev=>{ const b=ev.target.closest("button[data-i]"); if(!b) return; openEntry(RAIL[+b.dataset.i]); });
+  window.addEventListener("resize",()=>{ if(MAP) MAP.invalidateSize(); });
+}
+let RAIL=[];
+function openEntry(e){
+  const m=ENTMK.get(e); if(!m||!MAP) return;
+  if(m.rings&&m.rings.length){ MAP.fitBounds(m.rings.map(r=>r.getLatLng()),{padding:[50,50],maxZoom:11}); m.rings[0].openPopup(); }
+  else if(m.mk){ if(!MAP.getBounds().contains(m.mk.getLatLng())) MAP.panTo(m.mk.getLatLng()); m.mk.openPopup(); }
+  else if(m.open) m.open();
+}
 function loadLeaflet(){
   if(LEAFLET) return LEAFLET;
   LEAFLET=new Promise((ok,bad)=>{
@@ -3062,15 +3147,20 @@ function renderSources(d){
   $("#entTable").innerHTML=ents.length?`<tr><th>Where</th><th>How sure</th><th class="num">Sender within</th><th class="num">Spam, 7 days</th><th class="num">Senders</th><th>Now</th></tr>`+
     ents.slice().sort((a,b)=>b.d7-a.d7).slice(0,12).map(e=>`<tr><td class="lead-cell">${e.attribution&&e.attribution.state==="ambiguous"?`<b>Code ${esc(e.code)}</b> <span class="explain">one of ${((e.shared||{}).others||0)+1} repeaters, none named</span>`:repLink(e.code,e.kind==="area"?`Unlisted repeater near ${(e.near||[])[0]||"(no name)"}`:(e.name||"(no name)"))} <span class="route">${esc([...new Set([e.code].concat(e.codes||[]))].join(", "))}</span>${(e.members||[]).length>1?` <span class="explain">and ${e.members.length-1} more nearby</span>`:""}</td><td data-label="How sure">${attrL(e)}${(e.shared||{}).others?`<span class="explain">, code shared with ${e.shared.others} other${e.shared.others===1?"":"s"}</span>`:""}</td><td class="num" data-label="Sender within">${e.radius_km||30} km</td><td class="num" data-label="Spam, 7 days">${e.d7}</td><td class="num" data-label="Senders">${e.s7==null?"":e.s7}</td><td data-label="Now">${e.blocked?"<span class='tag stop'>blocked</span>":""}</td></tr>`).join("")
     :`<tr><td class="empty">Nothing placed with confidence yet.</td></tr>`;
+  RAIL=ents.slice().sort((a,b)=>b.d7-a.d7).slice(0,10);
+  const smallN=ents.length-RAIL.length;
+  $("#mapRail").innerHTML=ents.length?`<h3 class="map-h" style="margin-top:0">Where spam entered</h3><ol class="mp-rail">${RAIL.map((e,i)=>{ const amb=e.attribution&&e.attribution.state==="ambiguous";
+    return `<li><button type="button" data-i="${i}"><b>${i+1}</b><span>${amb?`<b>Code ${esc(e.code)}</b>`:esc(e.kind==="area"?`Unlisted repeater near ${(e.near||[])[0]||"(no name)"}`:(e.name||"(no name)"))}</span><span class="n">${e.d7}</span><span class="sub">${amb?`one of ${((e.shared||{}).others||0)+1} repeaters, none named`:esc(attrL(e))}${e.blocked?", blocked now":""}</span></button></li>`; }).join("")}</ol>${smallN>0?`<p class="explain">${smallN} more place${smallN===1?"":"s"} with less spam, on the map and in the table below.</p>`:""}`:`<p class="explain">Nothing placed with confidence yet.</p>`;
   $("#copyList").innerHTML=(m.copies||[]).length?`<h3 class="map-h">Copied names</h3><ul class="rows">${(m.copies||[]).map(c=>`<li><div><div class="what">${esc(c.name)} <span class="tag stop">${c.n} cop${c.n===1?"y":"ies"}</span>${c.held?" <span class='tag plain'>held</span>":""}</div><div class="why">Copies came from near ${c.at.map(a=>esc(a.name||"repeater "+a.code)+((a.level||(a.sure?"certain":"guess"))==="guess"?" (rough guess)":"")).join(", ")}${c.unplaced?` (${c.unplaced} not placed)`:""}${c.real?`; the real person is usually heard from near ${esc(c.real.name||"elsewhere")}${(c.real.level||(c.real.sure?"certain":"guess"))==="guess"?" (rough guess)":""}`:""}.</div></div></li>`).join("")}</ul>`:"";
   if(!ents.length&&!meOk){ $("#mapBox").style.display="none"; return; }
   $("#mapBox").style.display="";
   loadLeaflet().then(L=>{
+    L.Popup.mergeOptions({autoPan:false});
     if(!MAP){ MAP=L.map("mapBox",{scrollWheelZoom:false,keyboard:true,zoomAnimation:!reduceMotion(),fadeAnimation:!reduceMotion(),markerZoomAnimation:!reduceMotion()}); L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,referrerPolicy:"strict-origin-when-cross-origin",attribution:"© OpenStreetMap contributors"}).addTo(MAP); }
     const sig=JSON.stringify([guesses,by,ents.map(e=>[e.key,e.d1,e.d7,e.s7,e.blocked,e.radius_km,(e.shared||{}).others||0,(e.shared||{}).unlocated||0]),snd.map(x=>[x.key,x.d7,x.radius_km]),cps.map(c=>[c.name,c.n]),(m.advertised||[]).map(a=>[a.name,a.lat]),$("#mapBots").checked?(m.bots||[]).map(b=>[b.name,b.lat,b.casts,b.held]):0,ents.map(e=>(e.code_check||{}).verdict),meOk?[me.lat,me.lon]:0]);
-    setTimeout(()=>MAP.invalidateSize(),50);
+    mapPanelWire(); setTimeout(()=>MAP.invalidateSize(),50);
     if(sig===MAPSIG){ if(mapFocus.last!==location.hash){ mapFocus.last=location.hash; mapFocus(); } return; } MAPSIG=sig;
-    if(MAPLAYER) MAPLAYER.remove(); MAPMK={};
+    if(MAPLAYER) MAPLAYER.remove(); MAPMK={}; ENTMK=new Map(); MAP.closePopup();
     MAPLAYER=L.layerGroup().addTo(MAP);
     const dark=isDark(), red=dark?"#ef7a70":"#b0322b", org=dark?"#cf7a32":"#c2610c", teal=dark?"#2ba3a6":"#009096", pur=dark?"#a993f0":"#5b3fb8";
     const bounds=[];
@@ -3084,6 +3174,7 @@ function renderSources(d){
       keyMarker(mk,`One sender, ${x.names.join(", ")}: heard first by ${x.repeaters.length} repeater${many?"s":""}, ${x.d7} messages in 7 days`);
       bounds.push([x.lat,x.lon]);
     });
+    const topN=ents.map(x=>x.d7).sort((a,b)=>b-a).slice(0,4);   // the biggest few places get a name on the map
     ents.forEach(e=>{
       const r=Math.min(26,6+Math.sqrt(sizeOf(e))*(by==="senders"&&e.s7!=null?4:2.2)), lv=lvl(e), exact=lv==="certain", col=e.blocked?red:org;
       const near=(e.near||[]).map(n=>esc(n||"(no name)")).join(", "), rk=e.radius_km||30;
@@ -3107,29 +3198,49 @@ function renderSources(d){
       const conf=at?attrW[at.state]:{certain:"Certain",likely:"Likely",guess:"Rough guess"}[lv];
       const atNote=at&&at.state!=="confirmed"?`<br><i>${esc(at.why)}${(at.candidates||[]).length&&at.state!=="unresolved"?` Possible: ${at.candidates.map(esc).join(", ")}. None of them is blamed or blocked because of this map.`:""}</i>`:"";
       const others=(e.members||[]).slice(1), also=others.length?`<br><i>Shown together with ${others.map(x=>esc(x.name||(x.near||[])[0]||"code "+x.code)).join(", ")}, within a few km.</i>`:"";
-      const pop=`<b>${title}</b>${also}<br><span class="tag ${at?(at.state==="confirmed"?"ok":at.state==="probable"?"plain":"would"):lv==="certain"?"ok":lv==="likely"?"plain":"would"}">${conf}</span> ${amb?"":where}${atNote}${ovl}${amb?"":share}${claim}${rts.length?`<br><i>Its main route${rts.length>1?"s are":" is"} drawn while this is open: solid where each repeater is known, dashed where a code is shared.</i>`:""}<br>Spam: ${e.d1} in 24 h, ${e.d7} in 7 days${e.s7!=null?`, from ${e.s7} sender${e.s7===1?"":"s"}`:""}${rot}<br>${e.blocked?"Blocked now":"Not blocked"}<br><button type="button" class="quiet" data-msgs="${esc(JSON.stringify({codes:[...new Set([e.code].concat(e.codes||[]))],title:"Spam that entered near "+(e.kind==="area"?"an unlisted repeater using code "+e.code:(e.name||"repeater "+e.code))}))}">Show these messages</button>`;
+      const pop=`<h3 class="mp-t"><b>${title}</b></h3>${also}<span class="tag ${at?(at.state==="confirmed"?"ok":at.state==="probable"?"plain":"would"):lv==="certain"?"ok":lv==="likely"?"plain":"would"}">${conf}</span>
+<p class="mp-sum">Spam: ${e.d1} in 24 h, ${e.d7} in 7 days${e.s7!=null?`, from ${e.s7} sender${e.s7===1?"":"s"}`:""}. ${e.blocked?"Blocked now":"Not blocked"}.</p>
+<details class="mp-ev" open><summary>Why this place</summary><p>${where}${atNote}${ovl}${share}${claim}${e.loc?`<br><i>${e.loc.state==="moved"?`This repeater now advertises a location ${e.loc.km} km from where it was before (${esc(new Date(e.loc.ts*1000).toLocaleDateString(undefined,{day:'numeric',month:'short'}))}). It may have moved, or its location may not be right.`:`Its advertised location has been steady for ${e.loc.days} day${e.loc.days===1?"":"s"}.`}</i>`:""}${rts.length?`<br><i>Its main route${rts.length>1?"s are":" is"} drawn while this is open: solid where each repeater is known, dashed where a code is shared.</i>`:""}${rot}</p></details>
+<div class="acts" style="justify-content:flex-start"><button type="button" class="quiet" data-msgs="${esc(JSON.stringify({codes:[...new Set([e.code].concat(e.codes||[]))],title:"Spam that entered near "+(e.kind==="area"?"an unlisted repeater using code "+e.code:(e.name||"repeater "+e.code))}))}">Show these messages</button></div>`;
       if(amb){
         // ambiguous: no pin, no area and no name for this entry. Each possible repeater gets a small hollow reference ring, labelled as a candidate
-        const cs=(at.cands||[]).filter(c=>c.lat!=null&&c.lon!=null), tot=at.cands_total||cs.length;
+        const all=at.cands||[], cs=all.filter(c=>c.lat!=null&&c.lon!=null), tot=at.cands_total||all.length, noPos=all.length-cs.length;
+        const locTxt=c=>c.loc?(c.loc.state==="moved"?`Location moved ${c.loc.km} km on ${new Date(c.loc.ts*1000).toLocaleDateString(undefined,{day:'numeric',month:'short'})}`:`Location steady for ${c.loc.days} day${c.loc.days===1?"":"s"}`):"";
+        const card=c=>`<li class="mp-c"><b>${esc(c.name||"(no name)")}</b>${c.lat==null?` <span class="tag plain">no position</span>`:""}<div class="mp-tags">${c.next?`<span class="tag plain">Seen next to the repeaters the spam was handed to</span>`:""}${c.loc?`<span class="tag ${c.loc.state==="moved"?"would":"plain"}">${esc(locTxt(c))}</span>`:""}${c.late?`<span class="tag plain">First heard after this spam</span>`:""}</div>${c.signs&&c.signs.length?`<div class="explain">Support: ${c.signs.map(esc).join("; ")}.</div>`:""}</li>`;
+        const cap=tot>all.length||noPos?`Showing ${all.length} of ${tot} repeaters${noPos?`; ${noPos} of those ${noPos===1?"has":"have"} no position, so ${noPos===1?"it is":"they are"} not on the map`:""}. `:"";
+        const best=at.narrowed&&all.length?`<p class="mp-sum"><b>Most support: ${esc(all[0].name||"(no name)")}.</b> This ranks the evidence. It does not identify a source, and nothing is blamed or blocked.</p>`:"";
+        const apop=`<h3 class="mp-t">Code ${esc(e.code)}: one of ${tot} repeaters</h3><span class="tag plain">Possible, not blamed</span> <span class="tag would">Ambiguous</span>
+<p class="mp-sum">Spam arrived by a route code (${esc(e.code)}) that ${tot} repeaters heard here share; the map cannot say which one. None of them is blamed or blocked because of this map.</p>
+<p class="mp-sum">Spam through this code: ${e.d1} in 24 h, ${e.d7} in 7 days${e.s7!=null?`, from ${e.s7} sender${e.s7===1?"":"s"}`:""}. ${e.blocked?"Blocked now":"Not blocked"}.</p>${best}
+<h4 class="map-h">Possible repeaters</h4><ul class="mp-list">${all.map(card).join("")}</ul>
+<p class="explain">${cap}A repeater first heard after the spam may not have been on the air then, but it stays listed: a missing advert is not proof. Positions come from what each repeater says about itself.</p>
+<div class="acts" style="justify-content:flex-start"><button type="button" class="quiet" data-msgs="${esc(JSON.stringify({codes:[...new Set([e.code].concat(e.codes||[]))],title:"Spam that came through code "+e.code}))}">Show these messages</button></div>`;
+        const rings=[];
         cs.forEach(c=>{
-          const rm=L.circleMarker([c.lat,c.lon],{radius:6,color:"#8a8a8a",weight:2,dashArray:"3 3",fillColor:"#8a8a8a",fillOpacity:.12})
-            .bindPopup(`<b>${esc(c.name||"(no name)")}</b><br><span class="tag plain">Possible, not blamed</span><br>Spam arrived by a route code (${esc(e.code)}) that ${tot} repeaters heard here share; the map cannot say which one.${c.next?"<br>This one has been seen next to the repeaters the spam was handed to.":""}${c.late?"<br>First heard here after this spam, so it may not have been on the air then. It is still listed: a missing advert is not proof.":""}<br>Spam through this code: ${e.d1} in 24 h, ${e.d7} in 7 days<br><button type="button" class="quiet" data-msgs="${esc(JSON.stringify({codes:[...new Set([e.code].concat(e.codes||[]))],title:"Spam that came through code "+e.code}))}">Show these messages</button>`).addTo(MAPLAYER);
+          const rm=L.circleMarker([c.lat,c.lon],{radius:6,color:"#8a8a8a",weight:2,dashArray:"3 3",fillColor:"#8a8a8a",fillOpacity:.12}).bindPopup(apop).addTo(MAPLAYER);
+          rings.push(rm);
           [e.code].concat(e.codes||[]).forEach(cd=>{ if(cd&&!MAPMK[String(cd).toUpperCase()]) MAPMK[String(cd).toUpperCase()]=rm; });
           keyMarker(rm,`Possible source, not blamed: ${c.name||"repeater"}. Code ${e.code} is shared by ${tot} repeaters, ${e.d7} spam in 7 days`);
           bounds.push([c.lat,c.lon]);
         });
+        if(rings.length) ENTMK.set(e,{rings});
+        else ENTMK.set(e,{open:()=>L.popup().setLatLng(MAP.getCenter()).setContent(apop).openOn(MAP)});
         return;
       }
-      // the area the sender can be in: what the map actually knows
-      L.circle([e.lat,e.lon],{radius:rk*1000,color:col,weight:lv==="guess"?1.5:1,dashArray:lv==="guess"?"5 6":null,fillColor:col,fillOpacity:lv==="guess"?.04:.1,interactive:false}).addTo(MAPLAYER);
-      const mk=L.circleMarker([e.lat,e.lon],{radius:r,color:exact?"#fff":col,weight:2,dashArray:lv==="guess"?"4 4":null,fillColor:col,fillOpacity:exact?.85:lv==="likely"?.55:.35}).bindPopup(pop,{maxHeight:Math.max(180,Math.min(360,innerHeight*.45)),maxWidth:Math.max(200,Math.min(300,$("#mapBox").clientWidth-60)),autoPanPadding:[10,10],autoPanPaddingTopLeft:[52,10]}).addTo(MAPLAYER);
+      // the area the sender can be in: drawn only for the place that is chosen, so the map stays readable
+      const areaC=L.circle([e.lat,e.lon],{radius:rk*1000,color:col,weight:lv==="guess"?1.5:1,dashArray:lv==="guess"?"5 6":null,fillColor:col,fillOpacity:lv==="guess"?.04:.1,interactive:false});
+      const small=e.d7<5&&!e.blocked;
+      const mk=L.circleMarker([e.lat,e.lon],{radius:small?4:r,color:exact?"#fff":col,weight:2,dashArray:lv==="guess"?"4 4":null,fillColor:col,fillOpacity:exact?.85:lv==="likely"?.55:.35}).bindPopup(pop,{maxHeight:Math.max(180,Math.min(360,innerHeight*.45)),maxWidth:Math.max(200,Math.min(300,$("#mapBox").clientWidth-60)),autoPanPadding:[10,10],autoPanPaddingTopLeft:[52,10]}).addTo(MAPLAYER);
       [e.code].concat(e.codes||[]).forEach(cd=>{ if(cd) MAPMK[String(cd).toUpperCase()]=mk; });
-      if(rts.length){ let lines=null;
-        mk.on("popupopen",()=>{ lines=L.layerGroup().addTo(MAPLAYER);
-          rts.forEach(rt=>{ for(let i=0;i+1<rt.pts.length;i++){ const a=rt.pts[i], b=rt.pts[i+1];
-            L.polyline([[a[0],a[1]],[b[0],b[1]]],{color:col,weight:2.5,opacity:.9,dashArray:a[2]&&b[2]?null:"5 6",interactive:false}).addTo(lines); } }); });
-        mk.on("popupclose",()=>{ if(lines){ lines.remove(); lines=null; } }); }
-      if(shN) L.circleMarker([e.lat,e.lon],{radius:r+5,color:org,weight:2,dashArray:"2 5",fill:false,interactive:false}).addTo(MAPLAYER);
+      ENTMK.set(e,{mk});
+      if(e.d7>=(topN[2]||0)&&!small&&e.kind!=="area"&&e.name) mk.bindTooltip(esc(e.name),{permanent:true,direction:"right",offset:[r*.7,0],className:"map-lbl"});
+      { let lines=null;
+        mk.on("popupopen",()=>{ areaC.addTo(MAPLAYER);
+          if(rts.length){ lines=L.layerGroup().addTo(MAPLAYER);
+            rts.forEach(rt=>{ for(let i=0;i+1<rt.pts.length;i++){ const a=rt.pts[i], b=rt.pts[i+1];
+              L.polyline([[a[0],a[1]],[b[0],b[1]]],{color:col,weight:2.5,opacity:.9,dashArray:a[2]&&b[2]?null:"5 6",interactive:false}).addTo(lines); } }); } });
+        mk.on("popupclose",()=>{ areaC.remove(); if(lines){ lines.remove(); lines=null; } }); }
+      if(shN&&!small) L.circleMarker([e.lat,e.lon],{radius:r+5,color:org,weight:2,dashArray:"2 5",fill:false,interactive:false}).addTo(MAPLAYER);
       if(e.blocked) L.circleMarker([e.lat,e.lon],{radius:Math.max(3,r/3.2),stroke:false,fillColor:"#fff",fillOpacity:1,interactive:false}).addTo(MAPLAYER);
       keyMarker(mk,`${e.kind==="area"?"Area near "+(e.near||[""])[0]:(e.name||"Repeater "+e.code)}: ${conf.toLowerCase()}, sender within about ${rk} km, ${e.d7} spam in 7 days, ${e.blocked?"blocked":"not blocked"}${shN?`, code also used by ${shN} other repeater${shN===1?"":"s"} heard here`:""}`);
       bounds.push([e.lat,e.lon]);
