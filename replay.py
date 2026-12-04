@@ -100,6 +100,66 @@ def load(path):
     return msgs, labels, settings
 
 
+def load_extras(path):
+    """What load() leaves out: the repeater adverts (they rebuild the map) and every settings record, oldest first
+    (the Pi writes one at each start and each automatic or manual change)."""
+    adverts, records = [], []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            t = r.get("type")
+            if t == "advert" and r.get("node") and isinstance(r.get("lat"), (int, float)) and isinstance(r.get("ts"), (int, float)):
+                adverts.append(r)
+            elif t == "settings" and isinstance(r.get("ts"), (int, float)):
+                records.append(r)
+    adverts.sort(key=lambda r: r["ts"])
+    records.sort(key=lambda r: r["ts"])
+    return adverts, records
+
+
+# Settings a replay never takes from the log: where files go, and what the replay itself decides.
+RECORDED_SKIP = {"evidence_log", "state_file", "mode", "paused", "level", "sensitivity", "vary_limits"}
+
+
+def recorded_settings(rec) -> dict:
+    """The settings one recorded settings record puts in force, as replay overrides. The protection level is
+    included when the record has one; records that carry only the started-up summary add nothing."""
+    out = {}
+    for k, v in (rec.get("settings") or {}).items():
+        if k in sg.META_BY_KEY and k not in RECORDED_SKIP and v is not None:
+            out[k] = v
+    if isinstance(rec.get("level"), int) and not isinstance(rec.get("level"), bool):
+        out["level"] = max(0, min(100, rec["level"]))
+    return out
+
+
+def unmatched_marks(msgs, labels) -> int:
+    """Your spam and not-spam answers that refer to no message in this log (for example it was marked after the
+    message left the log, or from another log)."""
+    have = {m.get("packet") for m in msgs if m.get("packet")} | {f"{m['sender']}|{m['text']}" for m in msgs}
+    return sum(1 for k, v in labels.items() if v in ("spam", "not_spam") and k not in have)
+
+
+def load_all(paths):
+    """Several evidence files as one: messages, answers, marks, adverts and settings records all combined
+    and put in time order (the adverts of every file count, not only those of the last one read)."""
+    msgs, labels, marks, adverts, records = [], {}, [], [], []
+    for p in paths:
+        m, lab, _ = load(p)
+        msgs += m
+        labels.update(lab)
+        marks += load_marks(p)
+        ad, rec = load_extras(p)
+        adverts += ad
+        records += rec
+    for lst in (msgs, marks, adverts, records):
+        lst.sort(key=lambda r: r["ts"])
+    return msgs, labels, marks, adverts, records
+
+
 def load_marks(path) -> list:
     """Your "spam" / "fine" answers with the moment you gave them, oldest first."""
     out = []
@@ -118,7 +178,8 @@ def load_marks(path) -> list:
 BOTSAFE: set = set()
 
 
-def run(msgs, overrides: dict, channels: dict, quiet_step: float = 0, known_at_start: bool = False, marks=None, adverts=None):
+def run(msgs, overrides: dict, channels: dict, quiet_step: float = 0, known_at_start: bool = False, marks=None, adverts=None,
+        settings_log=None):
     """quiet_step: when no message arrives, step the clock this far at a time instead of one poll (quicker).
     known_at_start: begin knowing the people the Pi already knew when the log starts, as it did."""
     sg.time = Clock()  # SpamGuard now runs on log time
@@ -149,7 +210,9 @@ def run(msgs, overrides: dict, channels: dict, quiet_step: float = 0, known_at_s
     Clock.now = msgs[0]["ts"] if msgs else 0
     end = (msgs[-1]["ts"] + 300) if msgs else 0
     marks = list(marks or [])
-    sense = bool(overrides.get("text_sense"))
+    sense = bool(g.cfg.get("text_sense"))   # as set in the end, not only what was given on the command line
+    settings_log = list(settings_log or [])
+    si = 0
     chan_of = {str(m.get("packet")): m.get("channel") for m in msgs if m.get("packet")}
     mi = 0
     adverts = list(adverts or [])
@@ -177,6 +240,17 @@ def run(msgs, overrides: dict, channels: dict, quiet_step: float = 0, known_at_s
                 if r["label"] != "none":
                     g.labels[kk] = r["label"]
             g._sense_label(key, str(r.get("text") or ""), r["label"])
+        changed = False
+        while si < len(settings_log) and settings_log[si]["ts"] <= Clock.now:
+            for k, v in recorded_settings(settings_log[si]).items():
+                if k not in overrides:   # what you set on the command line always wins
+                    g.settings[k] = v
+                    changed = True
+            si += 1
+        if changed:
+            g.rebuild_cfg()
+            g.cfg["channels"].update(channels)
+            sense = bool(g.cfg.get("text_sense"))
         batch = []
         while ai < len(adverts) and adverts[ai]["ts"] <= Clock.now:
             r = adverts[ai]
@@ -245,11 +319,35 @@ def summarise(msgs, caught):
 REPEAT_SOURCES = {"repeat", "slowrepeat", "replay"}
 
 
-def level_report(msgs, overrides, channels, levels, marks=None) -> dict:
+def detection_delay(msgs, caught, min_copies=3) -> dict:
+    """How long labelled spam ran before its first copy was held. Spam you marked is grouped by what it says (the
+    cleaned-up text); a group of at least min_copies is one campaign. A group never held has no delay and is
+    counted apart: 'not measured' is not zero. Only your marks make a group, so this is a floor on how much spam there was."""
+    groups: dict = {}
+    for idx, m in enumerate(msgs):
+        if m.get("_label") == "spam":
+            groups.setdefault(sg.normalise(m.get("text") or "")[:60], []).append(idx)
+    delays, never = [], 0
+    for idxs in groups.values():
+        if len(idxs) < min_copies:
+            continue
+        first = min(msgs[i]["ts"] for i in idxs)
+        held = [msgs[i]["ts"] for i in idxs if caught.get(f"r{i}", (None, None))[0] is not None]
+        if held:
+            delays.append(max(0, min(held) - first))
+        else:
+            never += 1
+    delays.sort()
+    return {"groups": len(delays) + never, "measured": len(delays), "never_held": never,
+            "median_s": round(delays[len(delays) // 2]) if delays else None}
+
+
+def level_report(msgs, overrides, channels, levels, marks=None, adverts=None, settings_log=None) -> dict:
     """What each protection level would have held, for SpamGuard's own page."""
     out = []
     for lv in levels:
-        caught, _ = run(msgs, dict(overrides, level=lv), channels, quiet_step=60, known_at_start=True, marks=marks)
+        caught, _ = run(msgs, dict(overrides, level=lv), channels, quiet_step=60, known_at_start=True, marks=marks,
+                        adverts=adverts, settings_log=settings_log)
         r = summarise(msgs, caught)
         out.append({"level": lv, "held": r["caught"], "spam": r["spam_caught"], "repeats": r["repeats"],
                     "wrong": r["genuine_caught"], "check": len(r["check"]),
@@ -278,19 +376,15 @@ def main():
     ap.add_argument("--json", action="store_true", help="with --levels: print the results as JSON")
     ap.add_argument("--since", type=float, help="only messages from this Unix time on")
     ap.add_argument("--base", metavar="FILE", help="a JSON file of settings to start from")
+    ap.add_argument("--recorded", choices=["last", "follow"],
+                    help="use the settings the Pi recorded: 'last' starts from the final record, 'follow' applies each record "
+                         "(including Auto level moves) at the time it was written; --set still wins")
     ap.add_argument("--only-channels", metavar="NAMES", help="only these channels, comma-separated (e.g. Public,#chat)")
     a = ap.parse_args()
     BOTSAFE.update(a.botsafe)
     logging.disable(logging.WARNING)  # keep the report readable
 
-    msgs, labels, marks = [], {}, []
-    for p in a.log:
-        m, lab, _ = load(p)
-        msgs += m
-        labels.update(lab)
-        marks += load_marks(p)
-    marks.sort(key=lambda r: r["ts"])
-    msgs.sort(key=lambda r: r["ts"])
+    msgs, labels, marks, adverts, records = load_all(a.log)
     if a.since:
         msgs = [m for m in msgs if m["ts"] >= a.since]
     skipped = 0
@@ -311,6 +405,14 @@ def main():
     for kv in a.set:
         k, _, v = kv.partition("=")
         overrides[k] = json.loads(v) if v[:1] in "0123456789-[{tfn" else v
+    settings_log = None
+    if a.recorded and not records:
+        sys.exit("--recorded needs a log with settings records; this one has none")
+    if a.recorded == "last":
+        for k, v in recorded_settings(records[-1]).items():
+            overrides.setdefault(k, v)
+    elif a.recorded == "follow":
+        settings_log = records
     channels = {t if t.startswith("#") else "#" + t: sg.hashtag_secret(t) for t in a.hashtag}
     for ch in {m.get("channel") for m in msgs}:
         if ch and ch.startswith("#"):
@@ -321,7 +423,7 @@ def main():
             levels = [max(0, min(100, int(x))) for x in a.levels.split(",") if x.strip()]
         except ValueError:
             sys.exit("--levels takes numbers from 0 to 100, separated by commas")
-        rep = level_report(msgs, overrides, channels, levels, marks=marks)
+        rep = level_report(msgs, overrides, channels, levels, marks=marks, adverts=adverts, settings_log=settings_log)
         rep["skipped"] = skipped
         if a.json:
             print(json.dumps(rep, ensure_ascii=False))
@@ -336,14 +438,24 @@ def main():
     ngen = sum(1 for m in msgs if m["_label"] == "not_spam")
     print(f"{len(msgs)} channel messages over {days:.1f} days; you labelled {nspam} as spam and {ngen} as genuine.")
     orig = sum(1 for m in msgs if m.get("caught_by"))
-    print(f"Originally caught on the Pi: {orig}\n")
+    print(f"Originally caught on the Pi: {orig}")
+    gone = unmatched_marks(msgs, labels)
+    if gone:
+        print(f"{gone} of your answers refer to messages that are not in this log, so they are not counted above.")
+    print({"last": "Mode: counterfactual replay: this code, with the settings the Pi last recorded, held fixed.",
+           "follow": f"Mode: historical replay: this code, with each of {len(records)} recorded settings changes applied at its time."
+           }.get(a.recorded, "Mode: counterfactual replay: this code, with default settings and --set only."))
+    print(f"Repeater adverts used to rebuild the map: {len(adverts)}.")
+    print()
 
     runs = [a.sensitivity] if a.sensitivity else ["relaxed", "balanced", "strict"]
+    if a.recorded and not a.sensitivity:
+        runs = ["recorded"]   # the recorded level decides, so the three presets would all give the same result
     print(f"{'Settings':<34}{'Caught':>8}{'Spam caught':>14}{'Genuine blocked':>17}")
     results = []
     for sens in runs:
-        ov = dict(overrides, sensitivity=sens)
-        caught, g = run(msgs, ov, channels, marks=marks)
+        ov = dict(overrides) if sens == "recorded" else dict(overrides, sensitivity=sens)
+        caught, g = run(msgs, ov, channels, marks=marks, adverts=adverts, settings_log=settings_log)
         r = summarise(msgs, caught)
         r["sense"] = (g.stats.get("sense_would_hold", 0), g.sense.n[1])
         results.append((sens, r))
@@ -351,7 +463,13 @@ def main():
         sc = f"{r['spam_caught']}/{r['spam']}" if r["spam"] else "-"
         gc = f"{r['genuine_caught']}/{r['genuine']}" if r["genuine"] else "-"
         print(f"{label[:33]:<34}{r['caught']:>8}{sc:>14}{gc:>17}")
+        r["delay"] = detection_delay(msgs, caught)
     print()
+    for sens, r in results:
+        d = r["delay"]
+        print(f"[{sens}] detection delay: {d['groups']} marked spam groups of 3 or more copies, "
+              + (f"median {d['median_s']} s to the first hold" if d["median_s"] is not None else "not measured")
+              + f", {d['never_held']} never held")
     for sens, r in results:
         print(f"[{sens}] caught by: " + ", ".join(f"{k} {v}" for k, v in sorted(r["by_source"].items())) or "nothing")
     if a.details:

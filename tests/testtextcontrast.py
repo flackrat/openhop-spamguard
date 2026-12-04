@@ -12,6 +12,7 @@ NAMES=re.findall(r'data-opt="theme">(?:<button data-v="[a-z]+">[^<]*</button>)+'
 NAMES=sorted(set(re.findall(r'<button data-v="([a-z]+)">',"".join(NAMES))))
 check(len(NAMES)>=29,f"all colour choices found: {len(NAMES)}")
 PAGES=["#/","#/messages","#/people","#/blocks","#/settings"]
+WIDTH=int(os.environ.get("SG_WIDTH","1280"))   # 6.63.0: the same pass can be run at phone width
 ONLY=os.environ.get("SG_ONLY")
 if ONLY: NAMES=[n for n in NAMES if n in ONLY.split(",")]
 READ="""async ([b64,pts])=>{const im=new Image(); im.src='data:image/png;base64,'+b64; await im.decode();
@@ -45,7 +46,7 @@ async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch()
         for name in NAMES:
-            ctx=await b.new_context(viewport={"width":1280,"height":900}); pg=await ctx.new_page()
+            ctx=await b.new_context(viewport={"width":WIDTH,"height":900}); pg=await ctx.new_page()
             await pg.add_init_script("localStorage.setItem('sgtheme',%r);localStorage.setItem('sgmotion','off')"%name)
             await pg.add_init_script("document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='*,*::before,*::after{animation:none!important;transition:none!important}';document.head.appendChild(s)})")
             await pg.goto("http://127.0.0.1:18171/"); await pg.wait_for_timeout(600)
@@ -55,7 +56,7 @@ async def main():
                 await pg.evaluate("location.hash=%r"%pgname); await pg.wait_for_timeout(350)
                 for _ in range(3):
                     h=await pg.evaluate("document.documentElement.scrollHeight")
-                    await pg.set_viewport_size({"width":1280,"height":min(max(h,900),8000)}); await pg.wait_for_timeout(150)
+                    await pg.set_viewport_size({"width":WIDTH,"height":min(max(h,900),8000)}); await pg.wait_for_timeout(150)
                 await pg.wait_for_timeout(800)
                 items=await pg.evaluate(JS)
                 st=await pg.add_style_tag(content=HIDE)

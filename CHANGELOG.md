@@ -15,6 +15,21 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.63.0
+
+A more trustworthy replay tool, safer recovery of the undo key, and clearer pages for reviewing and for FloodGuard:
+
+- **Replay is more faithful.** It now uses the repeater adverts in the log to rebuild the map, applies the text-sense setting the way the live plugin does, follows recorded settings changes in time order (`--recorded follow`, or `--recorded last`), counts answers that point at messages not in the log, and reports how long each campaign ran before the first hold. Old figures are indicative only.
+- **A lost or changed undo key is noticed.** If the private secret file for taking answers back goes missing, Health says so for 14 days, and a damaged file is kept aside instead of being overwritten. The backup instructions now include it.
+- **Messages to review show how long they have waited**, and a message panel shows your earlier answers on the same name.
+- **The settings history compares the day after a change with the day before** (counts only, with a caution).
+- **The spam map no longer pins spam on one repeater when a short route code is shared.** Each place is now confirmed, probable, ambiguous or unresolved. An ambiguous place names none of the repeaters that could be responsible, lists them once, and says nobody is blamed or blocked because of the map.
+- **A chart of what stopped the spam** in the last 7 days, grouped by kind of rule, with a table, and "not measured" when there is no log.
+- **Auto level writes down what it would do against what it did**, and the page shows the gap.
+- **FloodGuard 1.7.4.** The page shows who lost ordinary-looking messages to the hop limit in the last 7 days, and a one-line view of where the airtime is going with a warning when the data is too thin. Display and log only: no limit changes.
+- **A review pack builder** (`tools/review_pack.py`) turns a release into a few pasteable files for an outside reviewer, with instructions that ask for findings with file and line.
+- New tests: ordinary multilingual and short chat is not held, a regression set of genuine and spam traffic, Auto level's step back and records, and the colour-scheme check at phone width.
+
 ## v6.62.0
 
 Fixes to the colour schemes and to taking answers back, and two ways copies were slipping past are closed:

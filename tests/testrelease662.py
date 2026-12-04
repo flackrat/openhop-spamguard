@@ -10,7 +10,7 @@ def check(c,msg):
     else: fail+=1; print("FAIL",msg)
 
 plain="Quarry Walker says the slate yard is closed and nobody should drive up there today"
-check(sg.VERSION=="6.62.0","version %s"%sg.VERSION)
+check(sg.VERSION=="6.63.0","version %s"%sg.VERSION)
 
 # --- raised digits, small capitals and symbol look-alikes fold to the plain message
 for v,why in (("¹Quarry Walker says the ²slate yard is closed and nobody should drive up there today","raised digits"),
@@ -70,7 +70,7 @@ if ev:
     check(r.get("stopped_in_freed_hours")==10,"busy-limit stops add up: %s"%r.get("stopped_in_freed_hours"))
     check(r.get("stopped_in_freed_hours_other_limits")==5,"other-limit stops add up: %s"%r.get("stopped_in_freed_hours_other_limits"))
     check(r.get("stopped_in_freed_hours_unknown")==9,"the unsplit remainder is called unknown (3 + 6): %s"%r.get("stopped_in_freed_hours_unknown"))
-check(sg.FLOODGUARD_VERSION=="1.7.3","FloodGuard version %s"%sg.FLOODGUARD_VERSION)
+check(sg.FLOODGUARD_VERSION=="1.7.4","FloodGuard version %s"%sg.FLOODGUARD_VERSION)
 
 
 # --- Taking answers back: the whole round trip across restarts, a take-back that only half works, and the per-install salt

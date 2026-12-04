@@ -63,7 +63,10 @@ It helps to know what SpamGuard is allowed to touch, both for checking it and fo
    is kept in it. From 6.62.0 the hash uses a random secret held in a separate private file next to the saved data, so a
    copy of the saved data alone can't be used to test a guessed message. This is pseudonymous, not anonymous: whoever
    can read the whole data folder can still test a guess, and the evidence log, if you turn it on, holds message text
-   on the same disk. Answers given before 6.62.0 are found under their old key until they expire.
+   on the same disk. Answers given before 6.62.0 are found under their old key until they expire. The key is 15 hex
+   characters (60 bits), which is plenty to tell 200 answers apart; it is kept that long on purpose and should not be
+   shortened. The secret belongs with a backup of the saved data. If it is lost or changed, SpamGuard makes a new one,
+   keeps a damaged file aside as `.undo-salt.bad`, and the Health page says that earlier answers can't be taken back.
 
 Reports about any of these are very welcome, including ones that only affect the older install.
 
