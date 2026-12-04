@@ -137,7 +137,7 @@ a = guard(mock(), state_file=os.path.join(d, "a.json")); a.labels["Name One|some
 a.verdict_done["uabc"] = {"t": now - 100, "block": "text:x"}
 _ = a.undo_salt
 bk = a.export_backup()
-check(bk["format"] == "spamguard-backup" and len(bk["undo_salt"]) == 32 and bk["answers"] == {"Name One|some words": "spam"} and "uabc" in bk["undo"], f"export: {bk}")
+check(bk["format"] == "spamguard-backup" and len(bk["undo_salt"]) == 32 and bk["answers"] == {"Name One|some words": "spam"} and "uabc" in bk["undo"], "the backup has the format, secret, answers and records")
 b = guard(mock(), state_file=os.path.join(d, "b.json")); b.labels["Name One|some words"] = "not_spam"
 r = b.import_backup(json.loads(json.dumps(bk)))
 check(b.labels["Name One|some words"] == "not_spam" and r["answers_added"] == 0, "importing never replaces an answer you already have")
@@ -145,7 +145,7 @@ check(r["records_added"] == 1 and "uabc" in b.verdict_done, "the record of what 
 check(r["secret"] == "kept", "a working secret is never replaced")
 c = guard(mock(), state_file=os.path.join(d, "c.json")); c.undo_lost_at = now - 60
 r = c.import_backup(json.loads(json.dumps(bk)))
-check(r["secret"] == "restored" and c.undo_salt.hex() == bk["undo_salt"] and not c.undo_lost_at, f"a lost secret is restored: {r}")
+check(r["secret"] == "restored" and c.undo_salt.hex() == bk["undo_salt"] and not c.undo_lost_at, "a lost secret is restored")
 for bad_data in ({}, {"format": "other"}, {"format": "spamguard-backup", "version": 9}, {"format": "spamguard-backup", "version": 1, "answers": []},
                  {"format": "spamguard-backup", "version": 1, "answers": {str(i): "spam" for i in range(5000)}}):
     try: guard(mock()).import_backup(bad_data); check(False, f"refused: {str(bad_data)[:40]}")
