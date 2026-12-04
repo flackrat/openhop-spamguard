@@ -152,8 +152,9 @@ Replay a log with different settings to see what would have been caught, missed 
 ```
 /opt/openhop_repeater/venv/bin/python /opt/openhop_spamguard/replay.py spamguard-evidence.jsonl --details
 /opt/openhop_repeater/venv/bin/python /opt/openhop_spamguard/replay.py spamguard-evidence.jsonl --set dedupe_seconds=600
+/opt/openhop_repeater/venv/bin/python /opt/openhop_spamguard/replay.py spamguard-evidence.jsonl --recorded follow
 ```
-`--levels 50,90` replays at the protection levels you name instead of the three presets, so you can test the level you actually use.
+`--levels 50,90` replays at the protection levels you name instead of the three presets, so you can test the level you actually use. `--recorded follow` replays with the settings you really had, each change applied at the time you made it; `--recorded last` uses the last ones throughout. Without either, it tests the defaults, which shows what a change would do but not what happened.
 
 The more messages you label, the more useful the replay report is.
 

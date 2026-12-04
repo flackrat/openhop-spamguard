@@ -228,8 +228,10 @@ sudo systemctl restart openhop-repeater openhop-spamguard
 Back up SpamGuard's config and state before big changes (blocks, learnt routes, settings, trusted lists):
 
 ```
-sudo tar czf ~/spamguard-backup-$(date +%F).tar.gz /etc/openhop_spamguard /var/lib/openhop_spamguard/state.json
+sudo tar czf ~/spamguard-backup-$(date +%F).tar.gz /etc/openhop_spamguard /var/lib/openhop_spamguard/state.json /var/lib/openhop_spamguard/state.undo-salt
 ```
+
+The `state.undo-salt` file belongs with `state.json`: it is the private secret that lets SpamGuard take back answers you gave. Keep the two together, and keep the backup private. If the secret is missing when you restore, SpamGuard carries on with a new one and the Health page says that answers given before then can't be taken back from the page (new answers can). If your `state.json` is somewhere else, the secret sits beside it with the same name and `.undo-salt` on the end.
 
 Restore by stopping SpamGuard, unpacking that file over `/` with `sudo tar xzf ~/spamguard-backup-DATE.tar.gz -C /`, then starting it again.
 

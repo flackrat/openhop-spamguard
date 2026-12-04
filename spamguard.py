@@ -82,10 +82,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.62.0"
+VERSION = "6.63.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.7.3"
+FLOODGUARD_VERSION = "1.7.4"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -3046,6 +3046,23 @@ class SpamGuard:
             return next((str(lab) for val, lab, *_ in m.get("choices") or [] if val == v), str(v))
         return str(v)[:60]
 
+    def change_effect(self, ts: float, now: Optional[float] = None) -> Optional[dict]:
+        """What the day after a settings change looked like against the day before, from the hourly counts: messages
+        heard, spam stopped, spam that got through, and ordinary-looking messages held. Counts only, and other things
+        change from day to day, so it is a pointer and never a verdict. None until a full day has passed."""
+        now = now or time.time()
+        if ts + 86400 > now:
+            return None
+        def day(a: float, b: float) -> dict:
+            t = {"m": 0, "c": 0, "x": 0, "g": 0}
+            for k, v in self.hist.items():
+                if a <= int(k) < b:
+                    for f in t:
+                        t[f] += int(v.get(f, 0) or 0)
+            return t
+        before, after = day(ts - 86400, ts), day(ts, ts + 86400)
+        return {"before": before, "after": after, "enough": before["m"] >= 20 and after["m"] >= 20}
+
     def _history_note(self):
         """Record what changed since the last look: page changes, automatic ones and settings put back to default."""
         try:
@@ -3273,6 +3290,10 @@ class SpamGuard:
                 rec["let_in"] = v["let_in"]
             if len(rec) > 1:
                 self.verdict_done[k] = rec
+        sid = st.get("undo_salt_id")
+        self._undo_salt_id_saved = sid[:16] if isinstance(sid, str) and re.fullmatch(r"[0-9a-f]{1,16}", sid) else ""
+        lost = st.get("undo_lost_at")
+        self.undo_lost_at = float(lost) if isinstance(lost, (int, float)) and not isinstance(lost, bool) and lost > 0 else 0
         self.trust_review = {str(k): float(v) for k, v in (st.get("trust_review") or {}).items() if isinstance(v, (int, float))}
         if not st.get("trust_v") and self.allow_senders:
             # Before 6.44 one "Not spam" tap trusted a name everywhere for good, so a spammer could be trusted by a
@@ -3617,6 +3638,8 @@ class SpamGuard:
                     "mark_counts": dict(list(self.mark_counts.items())[-2000:]),
                     "verdict_done": {k: v for k, v in list(self.verdict_done.items())[-self.UNDO_KEEP:]
                                      if float(v.get("t") or 0) > time.time() - self.UNDO_DAYS * 86400},
+                    "undo_salt_id": self.__dict__.get("_undo_salt_id") or getattr(self, "_undo_salt_id_saved", ""),
+                    "undo_lost_at": getattr(self, "undo_lost_at", 0),
                     "spam_texts": dict(list(self.spam_texts.items())[-3000:]),
                     "allow_texts": sorted(self.allow_texts),
                     "engine_on_seen": bool(getattr(self, "engine_on_seen", False)),
@@ -4314,6 +4337,9 @@ class SpamGuard:
                  # level, and messages FloodGuard stopped in hours the proposed level would have left alone
                  "hours_over_now": hours_now, "hours_over_proposed": hours_rise, "stopped_in_freed_hours": freed,
                  "stopped_in_freed_hours_other_limits": freed_other, "stopped_in_freed_hours_unknown": freed_unknown,
+                 # numbers only, like the rest of this record: the page names the way in, the log does not
+                 "top_way_in_share": (self.fg_understanding(now)["entry"] or [{}])[0].get("share"),
+                 "thin_data": bool(self.fg_understanding(now)["warning"]),
                  "stopped_by_hops": dict(sorted(by_hops.items(), key=lambda kv: int(kv[0]))),
                  "stopped_by_hops_all_limits": dict(sorted(by_hops_all.items(), key=lambda kv: int(kv[0])))})
 
@@ -4641,7 +4667,111 @@ class SpamGuard:
                 "advert": int(c.get("flood_max_advert") or 0) if c.get("floodguard") else 0,
                 "rules": sorted(self.fg_rule_ids()) if c.get("floodguard") and (f.get("limit") or c.get("flood_max_unscoped") or c.get("flood_max_advert")) else [],
                 "source_holds": c.get("source_holds") or "off", "breakdown": self._breakdown_cached(),
+                "who_loses": self.fg_who_loses() if c.get("floodguard") else None,
+                "understanding": self.fg_understanding() if c.get("floodguard") else None,
                 "oh_adverts": getattr(self, "oh_adverts", None)}
+
+    MIX_FAMILIES = (("repeats", "Repeated messages", ("repeat", "slowrepeat", "replay", "dedupe")),
+                    ("campaigns", "Campaigns and links", ("campaign", "links", "sense")),
+                    ("names", "Names and look-alikes", ("imposter", "spoof")),
+                    ("routes", "Routes and repeaters", ("hop", "rotation")),
+                    ("bots", "Bots and junk", ("pubbot", "junk")))
+
+    def block_mix(self, now: Optional[float] = None) -> dict:
+        """How many messages each kind of rule stopped in the last 7 days, grouped by rule family. Counts only: it
+        says nothing about how often a rule was right. Worked out from the evidence log and not guessed: with no
+        log, or nothing heard, it says it was not measured."""
+        now = now or time.time()
+        c = getattr(self, "_mix_cache", None)
+        if c and now - c[0] < 60:
+            return c[1]
+        out: dict = {"measured": False, "total": 0, "families": []}
+        if self.evidence is not None:
+            try:
+                raw, _src = self._q_rows(7)
+            except Exception:
+                raw = []
+            heard = [m for m in raw if m.get("text") and not m.get("own")]
+            if heard:
+                fam_of = {src: (key, lab) for key, lab, srcs in self.MIX_FAMILIES for src in srcs}
+                tally: dict = {}
+                for m in heard:
+                    if not m.get("caught_by"):
+                        continue
+                    src = str(m.get("caught_source") or "other")
+                    key, lab = fam_of.get(src, ("other", "Other rules"))
+                    f = tally.setdefault(key, {"key": key, "label": lab, "n": 0, "rules": collections.Counter()})
+                    f["n"] += 1
+                    f["rules"][src] += 1
+                total = sum(f["n"] for f in tally.values())
+                fams = sorted(tally.values(), key=lambda f: -f["n"])
+                for f in fams:
+                    f["share"] = round(100 * f["n"] / total) if total else 0
+                    f["rules"] = [{"rule": k, "n": n} for k, n in f["rules"].most_common(4)]
+                out = {"measured": True, "total": total, "heard": len(heard), "families": fams}
+        self._mix_cache = (now, out)
+        return out
+
+    def fg_understanding(self, now: Optional[float] = None) -> dict:
+        """What FloodGuard can say about congestion right now, for reading and the evidence log only: which way in
+        most of the last hour's airtime came, one plain line, and a warning when the figures are too thin to trust.
+        Nothing here changes any limit."""
+        now = now or time.time()
+        bd = self._breakdown_cached()
+        f = self.fg
+        busy = f.get("busy_now")
+        level = float(self.cfg.get("flood_busy_percent") or 15)
+        entry = [{"hop": e["hop"], "share": e["share"], "main": e["main"]} for e in (bd.get("entry") or [])[:3]]
+        warn = None
+        if not bd.get("packets") or bd.get("packets", 0) < 50:
+            warn = "Too few packets heard in the last hour to say where the airtime goes."
+        elif not self.airtime_ms(40):
+            warn = "The radio settings are not known, so airtime is not worked out."
+        elif sum(e["share"] for e in entry) == 0:
+            warn = "Airtime by way in is not recorded yet."
+        if busy is None:
+            line = "Not enough yet to say how busy the radio is."
+        elif float(busy) < level:
+            line = f"The radio is not congested ({busy}% busy, the limit steps in above {level:g}%)."
+        elif entry:
+            top = entry[0]
+            line = (f"The radio is {busy}% busy. Most airtime in the last hour, {top['share']}%, came in through "
+                    f"{top['hop']}, mostly {top['main']}.")
+        else:
+            line = f"The radio is {busy}% busy, and the way in is not known."
+        return {"line": line, "entry": entry, "warning": warn, "busy": busy, "packets": bd.get("packets", 0)}
+
+    def fg_who_loses(self, now: Optional[float] = None) -> dict:
+        """Who lost messages to FloodGuard in the last 7 days: names whose messages openHop did not pass on because
+        of its hop limit while the radio was busy. Worked out from the evidence log, at most once a minute. Spam
+        is left out: this is for spotting real people being cut off, and for nothing else."""
+        now = now or time.time()
+        c = getattr(self, "_wl_cache", None)
+        if c and now - c[0] < 60:
+            return c[1]
+        try:
+            raw, _src = self._q_rows(7)
+        except Exception:
+            raw = []
+        who: dict = {}
+        total = 0
+        for m in raw:
+            if m.get("own") or not m.get("text") or m.get("caught_by"):
+                continue
+            if not (m.get("openhop_policy_dropped") and m.get("openhop_forwarded") is False and m.get("openhop_dropped_by") == "floodguard"):
+                continue
+            if m.get("random") or m.get("obfuscated") or (m.get("campaign_senders") or 0) >= 2:
+                continue
+            total += 1
+            w = who.setdefault(str(m.get("sender") or "?"), {"name": str(m.get("sender") or "?"), "n": 0, "d1": 0, "last": 0.0, "hop": ""})
+            w["n"] += 1
+            w["d1"] += (m.get("ts") or 0) >= now - 86400
+            if (m.get("ts") or 0) >= w["last"]:
+                w["last"] = float(m.get("ts") or 0)
+                w["hop"] = str((m.get("path") or [""])[0])
+        out = {"total": total, "names": len(who), "rows": sorted(who.values(), key=lambda w: (-w["n"], -w["last"]))[:8]}
+        self._wl_cache = (now, out)
+        return out
 
     def _breakdown_cached(self) -> dict:
         """The breakdown, worked out at most every 30 seconds: the page asks for status every few seconds."""
@@ -5782,7 +5912,7 @@ class SpamGuard:
             return entries.setdefault(k, {"key": k, "name": r["name"], "lat": r["lat"], "lon": r["lon"], "code": r["code"],
                                           "d1": 0, "d7": 0, "exact": 0, "before": collections.Counter(), "codes": collections.Counter(),
                                           "last": 0, "kind": r.get("kind", "guess"), "near": [], "claims": [], "spread_km": None,
-                                          "_s7": set(), "_s1": set()})
+                                          "_s7": set(), "_s1": set(), "_sec": collections.Counter()})
         counted_senders = False
 
         for k, v in hist.items():
@@ -5826,6 +5956,8 @@ class SpamGuard:
                 if r["index"]:
                     e["before"][r["index"]] += n
                 e["codes"][path[0]] += n
+                if len(path) > 1:
+                    e["_sec"][path[1]] += n
                 e["last"] = max(e["last"], t)
                 by_code.setdefault(path[0], collections.Counter())[r["key"]] += n
         for code, nbs in nexts.items():
@@ -5884,6 +6016,7 @@ class SpamGuard:
             e["typical_before"] = e["before"].most_common(1)[0][0] if e["before"] else 0
             del e["before"]
             e["shared"] = self.code_share(e["code"], e["key"])
+            e["attribution"] = self.attribution(e, e.pop("_sec", None))
             if e.get("radius_km") is None:
                 e["radius_km"] = round(self.reach_km(e["key"]))
             # certain: the first repeater, confirmed by the one after it; likely: an area the sender must be in,
@@ -6069,6 +6202,7 @@ class SpamGuard:
         counts["unlisted_new"] = counts["unlisted_botsafe"] = 0
         ask_missed = bool(self.cfg.get("review_missed"))
         picked = []
+        wait_ts: list = []   # when each message still waiting for your answer was heard
         # What you have already answered: a message and its copies leave "To review" once any one of them is marked
         lab_of = lambda m: (self.labels.get(str(m.get("packet") or ""))   # noqa: E731
                             or self.labels.get(f"{m.get('sender')}|{m.get('text') or ''}"))
@@ -6125,6 +6259,8 @@ class SpamGuard:
             counts["reviewed"] += done
             counts["matched"] += like
             counts["review"] += todo
+            if todo and m.get("ts"):
+                wait_ts.append(float(m["ts"]))
             counts[st] += not (done or like)
             if status == "reviewed":
                 if not done:
@@ -6173,6 +6309,7 @@ class SpamGuard:
                               "route": self.route_history(path, who=m.get("sender") or "") if self.cfg.get("spoof_check") else None,
                               "copies": 1, "_names": {m.get("sender")}, "group": group_of(m),
                               "known": bool(m.get("known")), "spammer": self.repeat_spammer(m.get("sender") or ""),
+                              "marks": self._marks_of(str(m.get("sender") or "")) if m.get("sender") and m.get("sender") != "?" else None,
                               "machine": m.get("machine"), "identity": m.get("identity"), "like": "spam" if like else None,
                               "copy": self._copy_row(m.get("copy")),
                               "reaction": m.get("reaction") if isinstance(m.get("reaction"), dict) else None,
@@ -6205,8 +6342,11 @@ class SpamGuard:
         for r in rows:
             r["group_size"] = size[r["group"]]
         msgs = sum(r["copies"] for r in rows)
+        now = time.time()
+        # how long answers have been waiting: the oldest one, and how many have waited more than a day
+        wait = {"oldest": min(wait_ts), "over_day": sum(1 for t in wait_ts if now - t > 86400)} if wait_ts else None
         return {"source": source, "days": days, "counts": counts, "groups": len({r["group"] for r in rows}), "messages": msgs, "total": sum(counts[k] for k in self.Q_STATUSES),
-                "shown": len(picked), "rows": rows, "mode": "paused" if self.cfg.get("paused") else self.cfg["mode"]}
+                "shown": len(picked), "rows": rows, "mode": "paused" if self.cfg.get("paused") else self.cfg["mode"], "review_wait": wait}
 
     UNDO_KEEP, UNDO_DAYS = 200, 14
 
@@ -6214,20 +6354,30 @@ class SpamGuard:
     def undo_salt(self) -> Optional[bytes]:
         """A random secret for this copy of SpamGuard, kept in a small private file next to the state file (never
         inside it, and never in diagnostics), so a copy of just the saved data cannot be used to test a guessed
-        message against the undo keys. None when the file cannot be written: the older unsalted key is used then."""
+        message against the undo keys. None when the file cannot be written: the older unsalted key is used then.
+        A secret that is missing or damaged while saved answers exist is not replaced quietly: the loss is
+        remembered and shown on the Health page, because answers kept under the old secret can't be taken back."""
         cached = getattr(self, "_undo_salt", None)
         if cached is not None:
             return bytes.fromhex(cached) if cached else None
         path = os.path.splitext((getattr(self, "cfg", None) or {}).get("state_file") or self.file_cfg.get("state_file")
                                 or DEFAULT_CONFIG["state_file"])[0] + ".undo-salt"
-        salt = ""
+        salt, damaged = "", False
         try:
             with open(path) as f:
                 salt = f.read().strip()
+            damaged = not re.fullmatch(r"[0-9a-f]{32}", salt)
         except OSError:
             pass
+        made_new = False
+        if damaged:
+            try:
+                os.replace(path, path + ".bad")   # keep what was there; it may still be recoverable by hand
+            except OSError:
+                pass
         if not re.fullmatch(r"[0-9a-f]{32}", salt):
             salt = secrets.token_hex(16)
+            made_new = True
             try:
                 os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
                 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -6235,7 +6385,20 @@ class SpamGuard:
                     f.write(salt)
             except OSError:
                 salt = ""
+        else:
+            try:
+                if os.stat(path).st_mode & 0o077:
+                    os.chmod(path, 0o600)   # private to this account, whatever a restore or a copy did to it
+            except OSError:
+                pass
         self._undo_salt = salt
+        sid = hashlib.sha256(bytes.fromhex(salt)).hexdigest()[:8] if salt else ""
+        self._undo_salt_id = sid
+        saved = getattr(self, "_undo_salt_id_saved", "")
+        if salt and saved and saved != sid and not getattr(self, "undo_lost_at", 0):
+            self.undo_lost_at = time.time()
+            self.note("The secret that goes with your saved answers was " + ("damaged" if damaged else "missing" if made_new else "different")
+                      + " when SpamGuard started, so answers given before now can't be taken back (new ones can).")
         return bytes.fromhex(salt) if salt else None
 
     @staticmethod
@@ -6691,6 +6854,37 @@ class SpamGuard:
                         "spread": len(ps) > 1 and ds[-1][0] > 2 * self.AREA_KM})
         out.sort(key=lambda x: -x["d7"])
         return out[:12], unplaced
+
+    def attribution(self, e: dict, seconds=None) -> dict:
+        """How far a map entry can be pinned on one repeater: confirmed, probable, ambiguous or unresolved. A one-byte
+        code is shared by many repeaters, so a match on the code alone proves nothing. Confirmed needs the repeater
+        after it to agree and no other repeater heard here to share the code. Where several could have handed the
+        spam on, the answer is ambiguous and the entry names none of them. For the map only: it never feeds a block,
+        a rule or any repeater's standing. Missing adverts are not evidence against a candidate."""
+        code, kind = e.get("code") or "", e.get("kind")
+        sh = e.get("shared") or {}
+        others = int(sh.get("others") or 0)
+        sec = list(seconds) if seconds else list(e.get("seconds") or [])
+        cc = e.get("code_check") if kind == "area" else self.code_check(code, sec)
+        cc = cc or {}
+        names = [n for n in (cc.get("names") or []) if n][:6]
+        if kind == "area":
+            return {"state": "unresolved", "why": "The first repeater is not on any list: this is the area the sender must be in, not a repeater.",
+                    "code": code, "candidates": []}
+        if kind != "id" or e.get("exact", 0) < e.get("d7", 0) / 2:
+            return {"state": "unresolved", "why": "Placed from distances alone, so no repeater is named.", "code": code, "candidates": []}
+        if cc.get("verdict") in ("made_up", "unlisted"):
+            return {"state": "unresolved", "why": "No repeater using this code has been seen next to the repeaters the spam was handed to.",
+                    "code": code, "candidates": names}
+        if not others:
+            return {"state": "confirmed", "why": "The repeater after it agrees, and no other repeater heard here uses this code.",
+                    "code": code, "candidates": []}
+        nxt = cc.get("next_to") or []
+        if cc.get("verdict") == "next" and len(nxt) == 1:
+            return {"state": "probable", "why": f"{others} other repeater{'s' if others != 1 else ''} heard here use{'' if others != 1 else 's'} this code, "
+                    "but only this one has been seen next to the repeaters the spam was handed to.", "code": code, "candidates": names}
+        return {"state": "ambiguous", "why": f"{others + 1} repeaters heard here use this code and the route does not tell them apart.",
+                "code": code, "candidates": [n["name"] for n in nxt] or names}
 
     def code_share(self, code: str, key: Optional[str] = None, now: Optional[float] = None, settled: bool = False) -> dict:
         """Other repeaters heard here (in adverts, or in openHop's list) whose ID starts with this route
@@ -12352,9 +12546,33 @@ class SpamGuard:
         c = self.cfg
         al = getattr(self, "_auto_level", {}) or {}
         return {"on": bool(c.get("level_auto")), "max": int(c.get("level_auto_max", 80)),
-                "last": al.get("last") or None, "waiting": al.get("waiting")}
+                "last": al.get("last") or None, "waiting": al.get("waiting"),
+                # what the latest check would do against what the level is now, for "would have done versus did"
+                "seen": al.get("seen") if isinstance(al.get("seen"), dict) else None}
 
     def _maybe_auto_level(self, now: Optional[float] = None):
+        """Runs Auto level, and writes down what it would have done against what it did whenever that changes, so
+        a quiet Auto can be checked later: the level, the suggestion, the target after the ceiling, whether it
+        moved, and the reason it held still. A record only, it changes nothing."""
+        before = getattr(self, "_auto_level_checked", 0)
+        lvl = int(self.cfg.get("level", 50))
+        self._auto_level_step(now)
+        if getattr(self, "_auto_level_checked", 0) == before:
+            return
+        al = self.__dict__.setdefault("_auto_level", {})
+        seen = al.get("seen") if isinstance(al.get("seen"), dict) else None
+        if not seen:
+            return
+        did = int(self.cfg.get("level", 50)) != lvl
+        sig = (seen.get("target"), al.get("waiting"))
+        if not did and sig == al.get("_sig"):
+            return   # a move is always written; holding still only when the target or the reason changes
+        al["_sig"] = sig
+        self.ev({"type": "auto_level", "level": lvl, "suggested": seen.get("suggested"), "target": seen.get("target"),
+                 "early": bool(seen.get("early")), "moved_to": int(self.cfg.get("level", 50)) if did else None,
+                 "held_because": None if did else al.get("waiting")})
+
+    def _auto_level_step(self, now: Optional[float] = None):
         """Follow the level suggestion in small steps, if switched on. Tighten quickly, loosen slowly, never past
         the ceiling, hold still after a message was marked fine, and step back once if a tightening was followed
         by a message marked fine. Looks only at counts and your own marks."""
@@ -12382,6 +12600,7 @@ class SpamGuard:
         fine = [t for t in self.genuine_marks if t >= now - 86400]
         fine += [t for k, t in self.label_at.items() if self.labels.get(k) == "not_spam" and t >= now - 86400]
         newest_fine = max(fine) if fine else 0
+        al["seen"] = {"ts": now, "level": cur, "suggested": int(sug), "target": target, "early": bool(pv.get("early"))}
         new, why = None, ""
         if newest_fine and al.get("armed") and al.get("up", 0) and newest_fine > al["up"]:
             # One step back per tightening: "armed" is switched off here and only a new tightening switches it on again,
@@ -13329,6 +13548,16 @@ class SpamGuard:
             warnings.append(f"{failed} of {failed + sent} transmits failed in the last 15 minutes, though some got out. "
                             "Messages from your companion and some relayed packets are being lost. Check the Pi's power "
                             "and the radio's USB cable, and see if the radio is busy with interference.")
+        try:
+            _ = self.undo_salt   # reads the secret now, so a lost one shows up without waiting for the next answer
+        except Exception:
+            pass
+        lost = getattr(self, "undo_lost_at", 0)
+        if lost and now - lost < self.UNDO_DAYS * 86400:
+            warnings.append("The secret that goes with your saved answers was missing or changed, so answers given before "
+                            f"{time.strftime('%d %b', time.localtime(lost))} can't be taken back from the page (answers given since can). "
+                            "If you restored a backup, restore the file next to the saved data that ends in .undo-salt too. "
+                            "This message goes away after 14 days.")
         if self.hops_stale:
             in_use = " and ".join(f"{z}-byte" for z in self.hop_sizes_in_use())
             warnings.append(f"{self.hops_stale} route block(s) were learnt from shorter hops than the mesh is using now "
@@ -14219,7 +14448,8 @@ class SpamGuard:
                 "service": svc,
                 "protection": self.protection(svc),
                 "openhop_mode": self.oh_mode_now(),
-                "settings_history": list(self.settings_history)[:100],
+                "block_mix": self.block_mix(),
+                "settings_history": [dict(h, effect=self.change_effect(h.get("ts") or 0)) for h in list(self.settings_history)[:100]],
                 "health": {"ok": self.last_error is None and self.last_poll_ok is not None,
                            "error": self.last_error, "last_poll": self.last_poll_ok, "last_sync": self.last_sync},
                 "summary": {"caught_24h": caught_24h, "last_catch": last_catch, "by_hour": by_hour,
