@@ -15,6 +15,18 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.65.0
+
+Fixes from an outside review of 6.64.0, a calmer full-window Spam sources map, and some new reports:
+
+- **Spam sources map fills the window.** The list of places sits beside the map (under it on a phone), and choosing a dot or a row shows the evidence in a side panel instead of a popup. Only the biggest few places carry a name, small places are small dots, the area a sender can be in appears for the chosen place only, and the key is folded away.
+- **Possible repeaters show what supports each.** For a shared route code the panel lists every candidate with whether it was seen next to the repeaters the spam was handed to, and a note on whether its advertised location has stayed put or moved. It says when only some of the candidates are shown. Nothing is blamed or blocked.
+- **New, Experimental (off): rank the possible repeaters by how much supports them.** Still never names a source.
+- **New, Experimental (off): spare short routes when holding a copied name.** The hold on a repeater also asks for at least as many hops as the copies have had, so the real person's shorter routes through it are not caught.
+- **How well it is working** on the Blocks page: what was caught, missed or wrongly held, counted only on messages you answered, and said to be a floor.
+- **Back up your answers and their secret** from Settings. Loading a backup only adds, and the secret is restored only if this one was lost.
+- **Fixes:** "Let newcomers behind a blocked repeater become known" now needs two messages by another way in, as its text says. Candidate evidence is matched by the repeater's full key, not its name. When each repeater was first heard is kept across restarts. Health reports the undo secret as a field. Replay can leave out answers that differ between files (`--strict-labels`). The incident screen keeps answers on these messages apart from answers on the same names elsewhere.
+
 ## v6.64.0
 
 Fixes from an outside review of 6.63.0, plus three new Experimental settings, all off by default:

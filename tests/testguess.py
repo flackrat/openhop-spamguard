@@ -29,7 +29,7 @@ async def main():
     s1=await state(); print(s1)
     await pg.screenshot(path=os.path.join(REPO,"tests",".out_guess_off.png"),full_page=False)
     await pg.evaluate("MAPLAYER.eachLayer(l=>{if(l.getPopup&&l.getPopup()&&/Unlisted/.test(l.getPopup().getContent()))l.openPopup()})"); await pg.wait_for_timeout(400)
-    print("popup:", await pg.evaluate("(document.querySelector('.leaflet-popup-content')||{}).innerText"))
+    print("popup:", await pg.evaluate("(document.querySelector('#mapPanelBody')||{}).innerText"))
     await pg.screenshot(path=os.path.join(REPO,"tests",".out_area_popup.png"))
     await pg.click("#mapGuess"); await pg.wait_for_timeout(600); s2=await state(); print(s2)
     await pg.screenshot(path=os.path.join(REPO,"tests",".out_guess_on.png"))

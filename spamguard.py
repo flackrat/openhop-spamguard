@@ -82,7 +82,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.64.0"
+VERSION = "6.65.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.4"
@@ -564,7 +564,15 @@ SETTINGS_META: list[dict] = [
     {"key": "newcomer_relief", "group": "Experimental", "type": "bool",
      "risk": "A spammer who also gets some messages in through another repeater could earn the known pass a little sooner than before.",
      "label": "Let newcomers behind a blocked repeater become known (experimental)",
-     "help": "Messages that start at a blocked repeater never count towards a name becoming known, so a real newcomer whose nearest repeater is blocked stays a stranger for a long time. With this on, a name that is not random, disguised or repeating itself still counts those messages once at least two of its messages have also arrived another way."},
+     "help": "Messages that start at a blocked repeater never count towards a name becoming known, so a real newcomer whose nearest repeater is blocked stays a stranger for a long time. With this on, such a name counts those messages once two of its messages have also arrived another way in."},
+    {"key": "copy_far_only", "group": "Experimental", "type": "bool",
+     "risk": "A copy of a name that arrives by fewer hops than any seen so far gets through until the limit follows it down. A real person who is far away and goes through the held repeater is still held.",
+     "label": "Spare short routes when holding a copied name (experimental)",
+     "help": "When a name is copied from far away, the hold on that repeater also asks for at least as many hops as the copies have had, so the real person's shorter routes through it are not caught. It follows the copies down when one arrives with fewer."},
+    {"key": "route_narrowing", "group": "Experimental", "type": "bool",
+     "risk": "None for blocking: it only changes what the Spam sources map shows. A repeater with the most support can still be innocent, so the map says that.",
+     "label": "Show which possible repeaters have the most support on the map (experimental)",
+     "help": "When several repeaters share a route code, the map lists each one with what supports it, for example being seen next to the repeaters the spam was handed to. It never names a source and never blocks or marks anything."},
     {"key": "idle_answer_holds", "group": "Experimental", "type": "bool",
      "risk": "A hold made from your Spam answer ends after a day without catching anything, so a campaign that pauses for more than a day is held again only when it comes back and is caught by other checks or marked again.",
      "label": "End quiet holds from my Spam answers sooner (experimental)",
@@ -722,6 +730,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "renew_holds": True,
     "idle_answer_holds": False,
     "newcomer_relief": False,
+    "route_narrowing": False,
+    "copy_far_only": False,
     "repeat_discount": False,
     "remember_sentences": True,
     "quick_resend_seconds": 45,
@@ -2722,7 +2732,7 @@ class SpamGuard:
         self.hop_sizes: dict[int, float] = {}
         # Repeaters and room servers heard in adverts (full key -> when), to spot hop bytes they share
         self.node_ids: collections.OrderedDict[str, float] = collections.OrderedDict()
-        self.node_first: dict[str, float] = {}   # when each repeater's advert was first heard (this run)
+        self.node_first: dict[str, float] = {}   # when each repeater's advert was first heard (kept across restarts)
         self.hops_narrowed = 0       # route blocks whose shorter form was left out: another repeater shares it
         self.hops_shared = 0         # 1-byte route blocks on a byte more than one known repeater uses
         self._route_sig = None
@@ -2742,6 +2752,7 @@ class SpamGuard:
         self.sense_seen: collections.OrderedDict = collections.OrderedDict()
         self.sense_logged: dict[str, float] = {}
         self.offences: dict[str, list] = {}   # name -> when a repeat hold was started against them
+        self.pos_hist: dict[str, list] = {}   # repeater key -> up to three [first seen there, lat, lon]: only to say "location steady" or "moved"
         self.homes: dict[str, dict] = {}      # name -> first repeater -> messages heard that way (kept for weeks)
         self.on_watch: dict[str, dict] = {}   # names treated as strangers until their messages look normal again
         self.last_way: dict[str, list] = {}   # name -> [when, the start of the route it last came in by]
@@ -3472,6 +3483,20 @@ class SpamGuard:
                     self.sender_history[name] = {"first": v[0], "count": int(v[1]), "last": last, "hops": set()}
         self.homes = {str(k): {str(h): int(n) for h, n in v.items()} for k, v in (st.get("homes") or {}).items()
                       if isinstance(v, dict)}
+        # When each repeater was first heard, kept across restarts: the settling rule must not treat every repeater as
+        # brand new for six hours after SpamGuard restarts.
+        self.node_first = {}
+        for k, v in (st.get("node_first") or {}).items():
+            if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= now + 60:
+                self.node_first[k] = float(v)
+        self.pos_hist = {}
+        for k, v in (st.get("pos_hist") or {}).items():
+            try:
+                pts = [[float(a), round(float(b), 4), round(float(c), 4)] for a, b, c in v][-3:]
+            except (TypeError, ValueError):
+                continue
+            if pts:
+                self.pos_hist[str(k).upper()] = pts
         self.on_watch = {str(k): dict(v) for k, v in (st.get("on_watch") or {}).items()
                          if isinstance(v, dict) and isinstance(v.get("since"), (int, float)) and isinstance(v.get("clean_from"), (int, float))}
         self.last_way = {str(k): [float(v[0]), str(v[1])] for k, v in (st.get("last_way") or {}).items()
@@ -3724,6 +3749,8 @@ class SpamGuard:
                     "count_ping": round(float(self.count_ping or 0), 1),
                     "offences": {k: [round(t, 1) for t in v[-20:]] for k, v in list(self.offences.items())[-500:]},
                     "homes": dict(list(self.homes.items())[-3000:]),
+                    "pos_hist": dict(list(self.pos_hist.items())[-3000:]),
+                    "node_first": {k: round(v) for k, v in list(self.node_first.items())[-3000:]},
                     "on_watch": dict(list(self.on_watch.items())[-500:]),
                     "last_way": dict(list(self.last_way.items())[-3000:]),
                     "last_full": dict(list(self.last_full.items())[-1500:]),
@@ -3945,8 +3972,7 @@ class SpamGuard:
                 if self.cfg.get("newcomer_relief"):
                     # Experimental: a newcomer who is not random, disguised or repeating, and whose messages have also
                     # arrived by other ways in, is not kept a stranger just because a blocked repeater is nearest to them.
-                    h = self.sender_history.get(e.sender) or {}
-                    if int(h.get("count") or 0) >= 2 and any(not self._same_hop(x, b["value"]) for x in h.get("hops") or ()):
+                    if self._other_route_messages(e.sender, b["value"]) >= 2:
                         continue
                 return
         was = self.is_known(e.sender)
@@ -5847,8 +5873,9 @@ class SpamGuard:
             seen = an["nb"].get(ku, set()) & sec
             conf = [r for r in probed.values() if r.get("key", "").upper() == ku and r.get("ok") and r.get("next", "").upper() in sec]
             if seen or conf:
-                nextto.append({"name": names.get(ku) or ku[:8], "confirmed": bool(conf)})
-        ranked = sorted(keys, key=lambda k: (not any(n["name"] == (names.get(k.upper()) or k[:8]) for n in nextto), k))
+                nextto.append({"name": names.get(ku) or ku[:8], "confirmed": bool(conf), "key": ku})
+        near_keys = {n["key"] for n in nextto}   # matched on the full key: two repeaters can share a name
+        ranked = sorted(keys, key=lambda k: (k.upper() not in near_keys, k))
         recs = []
         for k in ranked[:8]:
             r = listed.get(k.upper()) or {}
@@ -5856,12 +5883,13 @@ class SpamGuard:
             recs.append({"name": names.get(k.upper()) or r.get("name") or k[:8],
                          "lat": round(float(lat), 4) if isinstance(lat, (int, float)) else None,
                          "lon": round(float(lon), 4) if isinstance(lon, (int, float)) else None,
-                         "next": any(n["name"] == (names.get(k.upper()) or k[:8]) for n in nextto),
-                         "first_heard": self.node_first.get(k) or self.node_first.get(k.upper())})
+                         "next": k.upper() in near_keys,
+                         "first_heard": self.node_first.get(k) or self.node_first.get(k.upper()),
+                         "loc": self.location_note(k)})
         relayed = any((code, c) in an["pairs"] for c in sec)
         verdict = "next" if nextto else "unlisted" if relayed else "made_up" if keys else "unknown"
         return {"code": code, "same": len(keys), "names": [names.get(k.upper()) or k[:8] for k in sorted(keys)][:6],
-                "next_to": nextto[:4], "verdict": verdict, "cands": recs, "cands_total": len(keys)}
+                "next_to": [{k: v for k, v in n.items() if k != "key"} for n in nextto[:4]], "verdict": verdict, "cands": recs, "cands_total": len(keys)}
 
     def route_points(self, path: list) -> list:
         """A route drawn on the map, from where it entered to this repeater: [lat, lon, known] per hop that could be
@@ -6051,6 +6079,7 @@ class SpamGuard:
             del e["before"]
             e["shared"] = self.code_share(e["code"], e["key"])
             e["attribution"] = self.attribution(e, e.pop("_sec", None))
+            e["loc"] = self.location_note(e["key"]) if e.get("kind") != "area" else None
             if e.get("radius_km") is None:
                 e["radius_km"] = round(self.reach_km(e["key"]))
             # certain: the first repeater, confirmed by the one after it; likely: an area the sender must be in,
@@ -6592,6 +6621,9 @@ class SpamGuard:
             if mk:
                 info["incident_marks"] = {"names": len(mk), "spam": sum(m_["spam"] for m_ in mk), "genuine": sum(m_["genuine"] for m_ in mk),
                                           "mixed": sum(1 for m_ in mk if m_["mixed"])}
+            here = [r.get("label") for r in members if r.get("label")]
+            if here:   # answers on exactly these messages, apart from answers on the same names elsewhere
+                info["incident_here"] = {"spam": sum(1 for x in here if x == "spam"), "genuine": sum(1 for x in here if x == "not_spam")}
             camp = self._incident_campaign(names)
             for r in members:
                 r.update(info)
@@ -6923,12 +6955,26 @@ class SpamGuard:
         if cc.get("verdict") == "next" and len(nxt) == 1:
             return {"state": "probable", "why": f"{others} other repeater{'s' if others != 1 else ''} heard here use{'' if others != 1 else 's'} this code, "
                     "but only this one has been seen next to the repeaters the spam was handed to.", "code": code, "candidates": names}
-        return {"state": "ambiguous", "why": f"{others + 1} repeaters heard here use this code and the route does not tell them apart.",
-                "code": code, "candidates": [n["name"] for n in nxt] or names,
-                "cands": [dict({k: v for k, v in c.items() if k != "first_heard"},
-                               late=bool(c.get("first_heard") and e.get("last") and c["first_heard"] > float(e["last"])))
-                          for c in (cc.get("cands") or [])],
-                "cands_total": int(cc.get("cands_total") or 0)}
+        cands = [dict({k: v for k, v in c.items() if k != "first_heard"},
+                      late=bool(c.get("first_heard") and e.get("last") and c["first_heard"] > float(e["last"])))
+                 for c in (cc.get("cands") or [])]
+        res = {"state": "ambiguous", "why": f"{others + 1} repeaters heard here use this code and the route does not tell them apart.",
+               "code": code, "candidates": [n["name"] for n in nxt] or names, "cands": cands,
+               "cands_total": int(cc.get("cands_total") or 0)}
+        if self.cfg.get("route_narrowing"):
+            # Experimental: say how much independent support each possible repeater has. Still a list of possibilities, never a verdict.
+            for c in cands:
+                signs = []
+                if c.get("next"):
+                    signs.append("seen next to the repeaters the spam was handed to")
+                if (c.get("loc") or {}).get("state") == "steady":
+                    signs.append("location steady")
+                if not c.get("late"):
+                    signs.append("heard here before the spam")
+                c["signs"] = signs
+            cands.sort(key=lambda c: -len(c["signs"]))
+            res["narrowed"] = bool(cands) and (len(cands) < 2 or len(cands[0]["signs"]) > len(cands[1]["signs"]))
+        return res
 
     def code_share(self, code: str, key: Optional[str] = None, now: Optional[float] = None, settled: bool = False) -> dict:
         """Other repeaters heard here (in adverts, or in openHop's list) whose ID starts with this route
@@ -7321,8 +7367,40 @@ class SpamGuard:
                     seen[key] = {"key": key, "name": r.get("node_name") or "", "seen": ts,
                                  "lat": lat if ok else (prev or {}).get("lat"), "lon": lon if ok else (prev or {}).get("lon")}
             self.repeaters["list"] = list(seen.values())
+            self._note_positions(rows)
         except Exception as e:
             log.debug("openHop repeater list not available: %s", e)
+
+    POS_MOVED_KM = 5.0   # a repeater that advertises somewhere this far from before has moved, or is not where it says
+
+    def _note_positions(self, rows):
+        """Remember where each repeater has said it is, at most three places apiece, so the map can say
+        "location steady" or "moved". A note for the operator only: it never counts for or against anyone."""
+        for r in sorted((x for x in rows if isinstance(x, dict)), key=lambda x: float(x.get("last_seen") or x.get("timestamp") or 0)):
+            key = str(r.get("pubkey") or "").upper()
+            lat, lon = r.get("latitude"), r.get("longitude")
+            if not key or not (isinstance(lat, (int, float)) and isinstance(lon, (int, float))) or not (lat or lon):
+                continue
+            ts = float(r.get("last_seen") or r.get("timestamp") or 0)
+            hist = self.pos_hist.pop(key, [])
+            if not hist or self._km((hist[-1][1], hist[-1][2]), (lat, lon)) > 0.5:
+                hist.append([ts, round(float(lat), 4), round(float(lon), 4)])
+                del hist[:-3]
+            self.pos_hist[key] = hist   # most recently updated last
+        while len(self.pos_hist) > 3000:
+            self.pos_hist.pop(next(iter(self.pos_hist)))
+
+    def location_note(self, key: str, now: Optional[float] = None) -> Optional[dict]:
+        """What is known about whether this repeater has stayed where it says it is. None when too little is known."""
+        hist = self.pos_hist.get(str(key or "").upper()) or []
+        now = time.time() if now is None else now
+        if len(hist) >= 2:
+            km = self._km((hist[-2][1], hist[-2][2]), (hist[-1][1], hist[-1][2]))
+            if km >= self.POS_MOVED_KM:
+                return {"state": "moved", "km": round(km), "ts": hist[-1][0], "from": hist[-2][0]}
+        if hist and now - hist[0][0] >= 86400:
+            return {"state": "steady", "days": int((now - hist[0][0]) // 86400), "ts": hist[0][0]}
+        return None
 
     def _spammy(self, e: Event) -> bool:
         cc = self.clusters.get(e.campaign) if e.campaign is not None else None
@@ -8053,6 +8131,8 @@ class SpamGuard:
             return e.sender == b["value"]
         if b["kind"] == "imposter":
             # anywhere on the route, as the rule in openHop reads it (it can't yet ask for the first repeater only)
+            if b.get("min_hops") and self.cfg.get("copy_far_only") and len(e.path) < int(b["min_hops"]):
+                return False   # a short route through this repeater is not the copy's
             return e.sender == b.get("who") and any(self._same_hop(p, b["value"]) for p in e.path)
         if b.get("sender") and e.sender == b["sender"]:
             return False  # the original sender may re-send their own message
@@ -9166,6 +9246,51 @@ class SpamGuard:
         self._rr_cache = (time.time(), out)
         return out
 
+    def quality_report(self, days: int = 7) -> dict:
+        """How well the blocks and holds did against what you answered, over the last week: caught, missed,
+        wrongly held, and how much got through before the first catch. Every figure counts only messages you
+        answered, so each one is a floor, never an accuracy rate. Reading only: nothing here changes a rule.
+        Worked out at most every two minutes."""
+        at, cached = getattr(self, "_qr_cache", (0.0, None))
+        if cached is not None and time.time() - at < 120:
+            return cached
+        try:
+            rows, src = self._q_rows(days)
+        except Exception as e:   # a display extra: keep the last report
+            log.warning("Couldn't work out how well SpamGuard is doing: %s", e)
+            return cached or {}
+        rows = [r for r in rows if not r.get("own")]
+        first_catch: dict = {}
+        for r in rows:
+            if r.get("caught_by"):
+                first_catch[r.get("sender")] = min(first_catch.get(r.get("sender"), r["ts"]), r["ts"])
+        fam: dict = {}
+        said = {"spam": 0, "not_spam": 0}
+        caught = missed = wrong = through = 0
+        for r in rows:
+            lab = self.labels.get(str(r.get("packet") or "")) or self.labels.get(f"{r.get('sender')}|{r.get('text')}")
+            if lab in said:
+                said[lab] += 1
+            held = bool(r.get("caught_by"))
+            if held:
+                caught += 1
+                f = fam.setdefault(r.get("caught_kind") or "other", {"kind": r.get("caught_kind") or "other", "caught": 0, "spam": 0, "genuine": 0})
+                f["caught"] += 1
+                if lab == "spam":
+                    f["spam"] += 1
+                elif lab == "not_spam":
+                    f["genuine"] += 1
+                    wrong += 1
+            elif lab == "spam":
+                missed += 1
+                if r.get("sender") in first_catch and r["ts"] < first_catch[r.get("sender")]:
+                    through += 1
+        out = {"days": days, "read": len(rows), "caught": caught, "answered": said, "missed": missed, "wrongly_held": wrong,
+               "through_before_first_catch": through, "families": sorted(fam.values(), key=lambda f: -f["caught"])[:8],
+               "from": src}
+        self._qr_cache = (time.time(), out)
+        return out
+
     def bot_why(self, name: str) -> Optional[dict]:
         """Why a name is tagged as a scheduled bot, in numbers: broadcasts, days, the usual time, and whether its
         Public posts are being held. Reading only."""
@@ -9633,6 +9758,9 @@ class SpamGuard:
                 self.ev({"type": "block", "event": "start", "key": key, "kind": kind, "value": value,
                          "source": source, "reason": reason, "exempt_sender": sender})
             return True
+        if extra and extra.get("min_hops") and b.get("min_hops") and extra["min_hops"] < b["min_hops"]:
+            b["min_hops"] = extra["min_hops"]   # a copy came by fewer hops: the limit follows it down
+            self._urgent_sync = True
         if expires >= b["expires"]:
             b["expires"] = expires
             if b.get("source") != "manual":
@@ -9708,7 +9836,8 @@ class SpamGuard:
             sp = b.get("spoof") or {}
             return f"messages under the name {b.get('who')} arriving through repeater {b['value']}" + (
                 f" (copied name: usually {sp.get('usual_hops')} hops away" + (f" via {sp['usual_via']}" if sp.get("usual_via") else "")
-                + ")" if sp else "") + (" on every channel" if b.get("channel") == ALL_CHANNELS else "")
+                + ")" if sp else "") + (f", only routes of {int(b['min_hops'])} or more hops" if b.get("min_hops") and self.cfg.get("copy_far_only") else "") \
+                + (" on every channel" if b.get("channel") == ALL_CHANNELS else "")
         if b["kind"] == "lockdown":
             return "lockdown: channel messages from names SpamGuard doesn't know"
         if b["kind"] == "suffix":
@@ -9773,6 +9902,90 @@ class SpamGuard:
             return {"format": "spamguard-decisions", "version": 1, "exported": int(now),
                     "blocks": blocks, "allow_senders": sorted(self.allow_senders),
                     "allow_texts": sorted(self.allow_texts), "allow_hops": sorted(self.allow_hops)}
+
+    BACKUP_MAX_LABELS = 1000
+
+    def export_backup(self) -> dict:
+        """A private backup of your answers: what you marked spam or not spam, what each answer did (so it can still
+        be taken back), and the secret those saved answers are keyed with. It holds message text and the secret, so
+        the page says to keep it somewhere safe and never share it."""
+        now = time.time()
+        with self.lock:
+            salt = ""
+            try:
+                raw = self.undo_salt
+                salt = raw.hex() if raw and not self.__dict__.get("_undo_salt_unsaved") else (raw.hex() if raw else "")
+            except Exception:
+                salt = ""
+            return {"format": "spamguard-backup", "version": 1, "exported": int(now), "undo_salt": salt,
+                    "answers": {k: v for k, v in list(self.labels.items())[-self.BACKUP_MAX_LABELS:]},
+                    "answered_at": {k: round(self.label_at[k], 1) for k in list(self.labels)[-self.BACKUP_MAX_LABELS:] if k in self.label_at},
+                    "undo": {k: v for k, v in list(self.verdict_done.items())[-self.UNDO_KEEP:]
+                             if float(v.get("t") or 0) > now - self.UNDO_DAYS * 86400}}
+
+    def import_backup(self, data) -> dict:
+        """Puts a backup of answers back. It only adds: answers and records you already have are kept as they are.
+        The secret is restored only when this SpamGuard has lost its own (so earlier answers can be taken back again),
+        never over a working one."""
+        if not isinstance(data, dict) or data.get("format") != "spamguard-backup":
+            raise ValueError("That file isn't a SpamGuard backup")
+        if not isinstance(data.get("version"), int) or data["version"] > 1:
+            raise ValueError("That backup is from a newer SpamGuard; update this one first")
+        ans, when, undo = data.get("answers", {}), data.get("answered_at", {}), data.get("undo", {})
+        if not isinstance(ans, dict) or not isinstance(when, dict) or not isinstance(undo, dict) \
+                or len(ans) > self.BACKUP_MAX_LABELS * 2 or len(undo) > self.UNDO_KEEP * 2:
+            raise ValueError("That backup is damaged or far bigger than SpamGuard makes")
+        now = time.time()
+        added = recs = 0
+        secret = "kept"
+        with self.lock:
+            for k, v in ans.items():
+                if isinstance(k, str) and 0 < len(k) <= 600 and v in ("spam", "not_spam") and k not in self.labels:
+                    self.labels[k] = v
+                    t = when.get(k)
+                    self.label_at[k] = float(t) if isinstance(t, (int, float)) and not isinstance(t, bool) and 0 < t <= now else now
+                    added += 1
+            while len(self.labels) > self.BACKUP_MAX_LABELS:
+                old, _ = self.labels.popitem(last=False)
+                self.label_at.pop(old, None)
+            for k, v in undo.items():
+                if not (isinstance(k, str) and len(k) <= 40 and isinstance(v, dict)) or k in self.verdict_done:
+                    continue
+                t = v.get("t")
+                if not isinstance(t, (int, float)) or isinstance(t, bool) or t < now - self.UNDO_DAYS * 86400 or t > now:
+                    continue
+                rec = {"t": float(t)}
+                if isinstance(v.get("block"), str) and len(v["block"]) <= 120:
+                    rec["block"] = v["block"]
+                if isinstance(v.get("let_in"), str) and len(v["let_in"]) <= 200:
+                    rec["let_in"] = v["let_in"]
+                if len(rec) > 1:
+                    self.verdict_done[k] = rec
+                    recs += 1
+            while len(self.verdict_done) > self.UNDO_KEEP:
+                self.verdict_done.pop(next(iter(self.verdict_done)))
+            salt = data.get("undo_salt")
+            if isinstance(salt, str) and re.fullmatch(r"[0-9a-f]{32}", salt):
+                if getattr(self, "undo_lost_at", 0) or self.__dict__.get("_undo_salt_unsaved"):
+                    path = os.path.splitext(self.cfg.get("state_file") or DEFAULT_CONFIG["state_file"])[0] + ".undo-salt"
+                    try:
+                        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+                        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                        with os.fdopen(fd, "w") as f:
+                            f.write(salt)
+                        self._undo_salt = salt
+                        self._undo_salt_id = hashlib.sha256(bytes.fromhex(salt)).hexdigest()[:8]
+                        self._undo_salt_id_saved = self._undo_salt_id
+                        self.undo_lost_at = 0
+                        self._undo_salt_unsaved = False
+                        secret = "restored"
+                    except OSError:
+                        secret = "could not be saved"
+        self._important = True
+        return {"ok": True, "answers_added": added, "records_added": recs, "secret": secret,
+                "message": f"Added {added} answer{'s' if added != 1 else ''} and {recs} record{'s' if recs != 1 else ''}."
+                           + (" The secret that goes with your saved answers was restored, so earlier answers can be taken back again." if secret == "restored" else "")
+                           + (" The secret could not be saved: check that the folder next to the saved data is writable." if secret == "could not be saved" else "")}
 
     def import_decisions(self, data) -> dict:
         """Adds another SpamGuard's exported decisions to this one. Nothing here is removed or shortened: a block
@@ -11293,6 +11506,8 @@ class SpamGuard:
                     two = not device and self._two_places(e, a["window"])
                     extra["spoof"] = {"of": e.sender, "hops": len(e.path), "via": hop, "usual_hops": usual,
                                       "usual_via": via, "why": "device" if device else "two places" if two else "far"}
+                    if c.get("copy_far_only") and e.path:
+                        extra["min_hops"] = len(e.path)
                     if device:
                         if hop == e.first_hop:
                             self._forget_way_in(e.sender, e.first_hop)
@@ -12020,6 +12235,8 @@ class SpamGuard:
             what = "everything from " + (str(v)[:20] or "no name")
         elif kind == "imposter":
             what = f"{str(b.get('who') or '')[:20]} via {v}"
+            if b.get("min_hops") and self.cfg.get("copy_far_only"):
+                what += f", {int(b['min_hops'])}+ hops"
         elif kind == "links" and b.get("source") == "linkhost":
             what = "links to " + str(v[0]).rstrip("/")[:24]
         elif kind == "links" and b.get("source") == "junk":
@@ -12131,7 +12348,9 @@ class SpamGuard:
                     tag = "" if size == first else f"@{size}"
                     rules.append({"id": b["id"] if size == first else self._size_id(b, str(size)),
                                   "name": f"{RULE_PREFIX}{key}{tag}" + self._rule_label(b), "enabled": True,
-                                  "if": {"all": base + [{"field": "path_hashes", "op": "contains", "value": forms[size]}]},
+                                  "if": {"all": base + [{"field": "path_hashes", "op": "contains", "value": forms[size]}]
+                                         + ([{"field": "hop_count", "op": "gte", "value": int(b["min_hops"])}]
+                                            if b["kind"] == "imposter" and b.get("min_hops") and self.cfg.get("copy_far_only") else [])},
                                   "then": {"action": self.rule_action(b)}})
                 continue
             chc = self._channel_hash_cond(b) if b["kind"] in ("words", "text", "repeat") else None
@@ -13477,6 +13696,13 @@ class SpamGuard:
             sids[key] = self._new_id()
         return sids[key]
 
+    def _other_route_messages(self, sender: str, blocked: str) -> int:
+        """How many of this name's messages were heard coming in by a first repeater other than the blocked one."""
+        hm = dict(self.homes.get(sender) or {})
+        for hop, n in ((self.sender_history.get(sender) or {}).get("home") or {}).items():
+            hm[hop] = max(hm.get(hop, 0), int(n))   # the same messages are in both records, so take the larger, never the sum
+        return sum(int(n) for hop, n in hm.items() if not self._same_hop(hop, blocked))
+
     @staticmethod
     def _same_hop(a: str, b: str) -> bool:
         """Two hops match when they agree on the bytes both have (a 2-byte hop starts with its 1-byte form)."""
@@ -13623,7 +13849,7 @@ class SpamGuard:
         if lost and now - lost < self.UNDO_DAYS * 86400:
             warnings.append("The secret that goes with your saved answers was missing or changed, so answers given before "
                             f"{time.strftime('%d %b', time.localtime(lost))} can't be taken back from the page (answers given since can). "
-                            "If you restored a backup, restore the file next to the saved data that ends in .undo-salt too. "
+                            "If you restored a backup, restore the file next to the saved data that ends in .undo-salt too, or load a SpamGuard backup file under Settings, Backup and reset. "
                             "This message goes away after 14 days.")
         if self.hops_stale:
             in_use = " and ".join(f"{z}-byte" for z in self.hop_sizes_in_use())
@@ -13669,6 +13895,8 @@ class SpamGuard:
                 "rules_expected": self.rules_expected, "rules_seen": self.rules_seen, "self_heals": self.self_heals,
                 "live_feed": self.live.get("state"), "live_packets": self.live.get("packets", 0),
                 "errors_hour": errors_hour, "last_error": self.last_error,
+                "undo_secret": {"saved": not self.__dict__.get("_undo_salt_unsaved"),
+                                "lost_at": getattr(self, "undo_lost_at", 0) or None},
                 "last_heard": self.last_packet_ts, "openhop_lag_s": None if lag is None else round(lag),
                 "openhop_speed_fix": fix, "openhop_rulecheck_fix": rfix, "openhop_fixed_in": OPENHOP_FIXED_IN,
                 "kind": install_kind(), "last_sync": self.last_sync, "last_save": self._last_save or None,
@@ -14565,7 +14793,7 @@ class SpamGuard:
                                        "messages": v["messages"], "minutes": ROUTE_SURGE_SECONDS // 60,
                                        "ttl": int(c.get("route_surge_ttl", 7200))}
                                       for k, v in sorted(self.route_suggest.items(), key=lambda kv: -kv[1]["names"])],
-                "blocks": blocks, "rule_report": self.rule_report(), "hops": hops[:40], "campaigns": campaigns[:15], "campaign_links": campaign_links, "links_hidden": sorted(k for k, v in self.links_dismissed.items() if v > now - 7 * 86400), "recent": recent,
+                "blocks": blocks, "rule_report": self.rule_report(), "quality": self.quality_report(), "hops": hops[:40], "campaigns": campaigns[:15], "campaign_links": campaign_links, "links_hidden": sorted(k for k, v in self.links_dismissed.items() if v > now - 7 * 86400), "recent": recent,
                 "evidence": dict(self.evidence.summary(), enabled=True) if self.evidence else
                             {"enabled": False, **EvidenceLog(c["evidence_dir"]).summary()},
                 "own": self.own_summary(),
@@ -15858,6 +16086,10 @@ def make_handler(guard: SpamGuard):
                     return self._send(200, guard.people(body))
                 if path == "decisions_export":
                     return self._send(200, guard.export_decisions())
+                if path == "backup_export":
+                    return self._send(200, guard.export_backup())
+                if path == "backup_import":
+                    return self._send(200, guard.import_backup(body.get("backup")))
                 if path == "decisions_import":
                     return self._send(200, guard.import_decisions(body.get("decisions")))
                 if path in ACTIONS:

@@ -37,10 +37,10 @@ async def main():
     async def popup(name):
       await pg.evaluate(f"MAPLAYER.eachLayer(l=>{{if(l.getPopup&&l.getPopup()&&l.getPopup().getContent().includes('<b>{name}</b>'))l.openPopup()}})")
       await pg.wait_for_timeout(400)
-      return await pg.evaluate("(document.querySelector('.leaflet-popup-content')||{}).innerText")
+      return await pg.evaluate("(document.querySelector('#mapPanelBody')||{}).innerText")
     labels = await pg.evaluate("[...document.querySelectorAll('#mapBox path.leaflet-interactive')].map(p=>p.getAttribute('aria-label')||'')")
     rows = await pg.evaluate("[...document.querySelectorAll('td.lead-cell')].map(t=>t.innerText)")
-    key = await pg.evaluate("document.querySelector('#mapKey').innerText")
+    key = await pg.evaluate("document.querySelector('#mapKey').textContent")
     amb_pop = await popup("Innocent")
     sure_pop = await popup("Sure")
     print(labels, rows, key, amb_pop, sure_pop, errs, sep="\n")

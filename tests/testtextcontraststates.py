@@ -1,4 +1,4 @@
-# 6.64.0: the contrast pass for the states testtextcontrast.py does not see: hovered, keyboard-focused and pressed
+# 6.64.0 (widened in 6.65.0 to Spam sources, Health, chosen and open controls): the contrast pass for the states testtextcontrast.py does not see: hovered, keyboard-focused and pressed
 # buttons, links, tabs and summaries, in every colour scheme at phone width. Text must keep 4.5:1 (3:1 for large text)
 # against the solid colour behind it. Elements sitting on a gradient or image are counted and skipped (the resting
 # test covers those from a screenshot).
@@ -15,11 +15,11 @@ check(len(NAMES)>=29,f"all colour choices found: {len(NAMES)}")
 ONLY=os.environ.get("SG_ONLY")
 if ONLY: NAMES=[n for n in NAMES if n in ONLY.split(",")]
 WIDTH=int(os.environ.get("SG_WIDTH","390"))
-PAGES=["#/","#/messages","#/people","#/blocks","#/settings"]
+PAGES=["#/","#/messages","#/people","#/blocks","#/settings","#/sources","#/health"]
 PICK="""()=>{const seen=new Set(),out=[];document.querySelectorAll('button,a[href],summary,[role=tab],[role=button],label.chip,.seg button').forEach((el,i)=>{
  if(el.disabled||el.closest('[hidden],[aria-hidden=true]')) return; const r=el.getBoundingClientRect(); if(r.width<8||r.height<8) return;
- const t=(el.innerText||'').trim(); if(!t) return; const sig=el.tagName+'.'+(el.className||'')+'.'+(el.getAttribute('role')||'');
- if(seen.has(sig)) return; seen.add(sig); el.setAttribute('data-sgi',String(out.length)); out.push({i:out.length,t:t.slice(0,30),sig:sig})}); return out.slice(0,12)}"""
+ const t=(el.innerText||'').trim(); if(!t) return; const sig=el.tagName+'.'+(el.className||'')+'.'+(el.getAttribute('role')||'')+'.'+(el.getAttribute('aria-pressed')||'')+'.'+(el.getAttribute('aria-expanded')||'');
+ if(seen.has(sig)) return; seen.add(sig); el.setAttribute('data-sgi',String(out.length)); out.push({i:out.length,t:t.slice(0,30),sig:sig})}); return out.slice(0,16)}"""
 MEASURE="""(i)=>{const el=document.querySelector('[data-sgi="'+i+'"]'); if(!el) return null; const cs=getComputedStyle(el);
  const pc=v=>{const m=v.match(/[\\d.]+/g).map(Number); if(v.startsWith('color(')){for(let k=0;k<3;k++)m[k]*=255} if(m.length<4)m.push(1); return m};
  let grad=false,layers=[]; for(let p=el;p;p=p.parentElement){const q=getComputedStyle(p); if(q.backgroundImage!=='none'){grad=true;break} const c=pc(q.backgroundColor); if(c[3]>0){layers.push(c); if(c[3]>=1) break}}

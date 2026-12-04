@@ -44,7 +44,7 @@ async def main():
     async def popup(txt):
       await pg.evaluate(f"MAPLAYER.eachLayer(l=>{{if(l.getPopup&&l.getPopup()&&l.getPopup().getContent().includes({json.dumps(txt)}))l.openPopup()}})")
       await pg.wait_for_timeout(400)
-      return await pg.evaluate("(document.querySelector('.leaflet-popup-content')||{}).innerText||''")
+      return await pg.evaluate("(document.querySelector('#mapPanelBody')||{}).innerText||''")
     ps=await popup("One sender")
     lines=await pg.evaluate("(()=>{let n=0;MAPLAYER.eachLayer(l=>{if(l instanceof L.Polyline&&!(l instanceof L.Polygon))n++});return n})()")
     radius_msgs=await pg.evaluate("(()=>{let r=0;MAPLAYER.eachLayer(l=>{if(l.getPopup&&l.getPopup()&&l.getPopup().getContent().includes('<b>Ridge Relay</b>'))r=l.getRadius()});return r})()")
@@ -52,7 +52,7 @@ async def main():
     radius_snd=await pg.evaluate("(()=>{let r=0;MAPLAYER.eachLayer(l=>{if(l.getPopup&&l.getPopup()&&l.getPopup().getContent().includes('<b>Ridge Relay</b>'))r=l.getRadius()});return r})()")
     key2=await pg.text_content("#mapKey")
     pr=await popup("<b>Ridge Relay</b>")
-    await pg.click(".leaflet-popup-content [data-msgs]"); await pg.wait_for_timeout(1200)
+    await pg.click("#mapPanelBody [data-msgs]"); await pg.wait_for_timeout(1200)
     hashv=await pg.evaluate("location.hash"); filt=await pg.text_content("#qFilters"); first=await pg.text_content("#qList")
     await pg.uncheck("#mapSenders") if False else None
     checks=[
