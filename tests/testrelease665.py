@@ -102,6 +102,12 @@ g._add_block("imposter:t1", "imposter", "BB", "Copied name", "spoof", channel="P
 check(g.blocks["imposter:t1"]["min_hops"] == 6, "a copy with fewer hops lowers the limit")
 g._add_block("imposter:t1", "imposter", "BB", "Copied name", "spoof", channel="Public", ttl=3600, extra={"who": "Real Person", "min_hops": 12})
 check(g.blocks["imposter:t1"]["min_hops"] == 6, "a copy with more hops never raises it")
+g3 = guard(mock()); g3.apply_settings({"copy_far_only": True});
+g3._add_block("imposter:t2", "imposter", "BB", "Copied name", "spoof", channel="Public", ttl=3600, extra={"who": "Real Person", "min_hops": 7})
+saved = json.loads(json.dumps(g3.state_dict()))
+g4 = guard(mock()); g4.apply_settings({"copy_far_only": True}); g4._apply_state(saved)
+check(g4.blocks["imposter:t2"].get("min_hops") == 7, "the hop floor survives a restart")
+check("7 or more hops" in g4.describe(g4.blocks["imposter:t2"]), f"the hold says what the floor is: {g4.describe(g4.blocks['imposter:t2'])}")
 g2, b2, o_far, o_short, o_other = floor(False)
 check(o_far and o_short and not o_other, f"off: any route through the repeater is held as before: {o_far, o_short, o_other}")
 check(not any(c.get("field") == "hop_count" for r in g2.build_rules() if "imposter:t1" in str(r.get("name")) for c in (r.get("if") or {}).get("all", [])), "off: the rule has no hop count")

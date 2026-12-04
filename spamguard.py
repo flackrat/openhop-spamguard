@@ -9836,7 +9836,8 @@ class SpamGuard:
             sp = b.get("spoof") or {}
             return f"messages under the name {b.get('who')} arriving through repeater {b['value']}" + (
                 f" (copied name: usually {sp.get('usual_hops')} hops away" + (f" via {sp['usual_via']}" if sp.get("usual_via") else "")
-                + ")" if sp else "") + (" on every channel" if b.get("channel") == ALL_CHANNELS else "")
+                + ")" if sp else "") + (f", only routes of {int(b['min_hops'])} or more hops" if b.get("min_hops") and self.cfg.get("copy_far_only") else "") \
+                + (" on every channel" if b.get("channel") == ALL_CHANNELS else "")
         if b["kind"] == "lockdown":
             return "lockdown: channel messages from names SpamGuard doesn't know"
         if b["kind"] == "suffix":
@@ -12234,6 +12235,8 @@ class SpamGuard:
             what = "everything from " + (str(v)[:20] or "no name")
         elif kind == "imposter":
             what = f"{str(b.get('who') or '')[:20]} via {v}"
+            if b.get("min_hops") and self.cfg.get("copy_far_only"):
+                what += f", {int(b['min_hops'])}+ hops"
         elif kind == "links" and b.get("source") == "linkhost":
             what = "links to " + str(v[0]).rstrip("/")[:24]
         elif kind == "links" and b.get("source") == "junk":
