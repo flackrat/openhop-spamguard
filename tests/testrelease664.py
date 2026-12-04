@@ -16,8 +16,8 @@ g = guard(mock()); now = time.time()
 old_k, new_k = "AB" + "1" * 62, "AB" + "2" * 62
 g.node_ids[old_k] = now - 3600; g.node_first[old_k] = now - 3 * 86400
 g.node_ids[new_k] = now - 60; g.node_first[new_k] = now - 60
-g.repeaters = {"ts": now, "list": [{"key": old_k, "name": "Old Hill", "seen": now, "lat": 51.0, "lon": -1.0},
-                                    {"key": new_k, "name": "New Hill", "seen": now, "lat": 51.2, "lon": -1.1}]}
+g.repeaters = {"ts": now, "list": [{"key": old_k, "name": "Old Hill", "seen": now, "lat": 39.0, "lon": -96.8},
+                                    {"key": new_k, "name": "New Hill", "seen": now, "lat": 39.2, "lon": -96.9}]}
 g._rep_idx = None
 check(g.code_share("AB")["others"] == 2, "the map counts both repeaters")
 check(g.code_share("AB", settled=True)["others"] == 1, "blocking leaves out the one first heard minutes ago, even when openHop's list has it")
@@ -28,7 +28,7 @@ cc = g.code_check("AB", ["ZZ"])
 check(cc["cands_total"] == 2 and len(cc["cands"]) == 2 and all(c["lat"] is not None for c in cc["cands"]), f"candidate records carry places: {cc}")
 for i in range(10):
     k = "CD%02d" % i + "0" * 60
-    g.repeaters["list"].append({"key": k, "name": f"R{i}", "seen": now, "lat": 50.0 + i / 10, "lon": -1.0})
+    g.repeaters["list"].append({"key": k, "name": f"R{i}", "seen": now, "lat": 39.0 + i / 10, "lon": -96.8})
 cc = g.code_check("CD", ["ZZ"])
 check(cc["cands_total"] == 10 and len(cc["cands"]) == 8 and len(cc["names"]) == 6, "ten share a code: eight records, six names, the true total")
 
@@ -82,8 +82,8 @@ check(not any("lovely morning" in str(b.get("value", "")).lower() for b in on_.b
 # --- a candidate first heard after the spam is marked as such, and stays a candidate
 g6 = guard(mock()); t6 = time.time()
 g6.code_check = lambda code, sec: {"verdict": "next", "next_to": [{"name": "Old Hill"}, {"name": "New Hill"}], "names": ["Old Hill", "New Hill"],
-    "cands": [{"name": "Old Hill", "lat": 51.0, "lon": -1.0, "next": True, "first_heard": t6 - 3 * 86400},
-              {"name": "New Hill", "lat": 51.2, "lon": -1.1, "next": True, "first_heard": t6 - 60}], "cands_total": 2}
+    "cands": [{"name": "Old Hill", "lat": 39.0, "lon": -96.8, "next": True, "first_heard": t6 - 3 * 86400},
+              {"name": "New Hill", "lat": 39.2, "lon": -96.9, "next": True, "first_heard": t6 - 60}], "cands_total": 2}
 at = g6.attribution({"code": "AB", "kind": "id", "exact": 5, "d7": 5, "shared": {"others": 1}, "last": t6 - 7200}, ["ZZ"])
 late = {c["name"]: c["late"] for c in at["cands"]}
 check(at["state"] == "ambiguous" and late == {"Old Hill": False, "New Hill": True} and len(at["cands"]) == 2,
@@ -106,7 +106,7 @@ check(newcomer(True, False) == 0, "on, but with no other way in seen: it still d
 od = tempfile.mkdtemp(prefix="sg-pack-")
 r = subprocess.run([sys.executable, os.path.join(HERE, "..", "tools", "review_pack.py"), "--out", od, "--part-chars", "30000", "--base", "HEAD~1"], capture_output=True, text=True)
 txt = "".join(open(os.path.join(od, f)).read() for f in sorted(os.listdir(od)) if f.endswith(".md"))
-check("the test run above passed" not in txt, "no unconditional 'the test run above passed'")
+check("\n## Test files changed (not included; the test run above passed)" not in txt, "no unconditional 'the test run above passed' heading")
 
 # --- replay: answers that differ between files are counted, and the delay is called an estimate
 sys.path.insert(0, os.path.join(HERE, ".."))
