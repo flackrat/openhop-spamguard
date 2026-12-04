@@ -37,10 +37,10 @@ d = tempfile.mkdtemp(prefix="sg-salt-")
 blocker = os.path.join(d, "file"); open(blocker, "w").write("x")
 g2 = guard(mock()); g2.cfg["state_file"] = os.path.join(blocker, "sub", "state.json"); g2._undo_salt = None
 if hasattr(g2, "_undo_salt"): del g2.__dict__["_undo_salt"]
-g2.undo_salt
+_ = g2.undo_salt
 check(any("could not save the secret" in w for w in g2.health()["warnings"]), "Health says the secret could not be saved")
 g3 = guard(mock())
-g3.undo_salt
+_ = g3.undo_salt
 check(not any("could not save the secret" in w for w in g3.health()["warnings"]), "and says nothing when it was saved")
 
 # --- Experimental: a quiet hold from a Spam answer ends after a day
