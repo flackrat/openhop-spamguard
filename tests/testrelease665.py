@@ -60,7 +60,7 @@ check(bad.node_first == {}, "damaged first-heard records are ignored")
 
 # --- Health says whether the undo secret is saved, as a field and not only as words
 h = guard(mock()).health()
-check(isinstance(h.get("undo_secret"), dict) and "saved" in h["undo_secret"], f"Health has an undo_secret field: {h.get('undo_secret')}")
+check(isinstance(h.get("undo_secret"), dict) and "saved" in h["undo_secret"], "Health has the undo field")
 
 # --- the experimental narrowing: off by default, ranks evidence, never names a source or touches blocks
 check(sg.DEFAULT_CONFIG["route_narrowing"] is False, "narrowing is off by default")
