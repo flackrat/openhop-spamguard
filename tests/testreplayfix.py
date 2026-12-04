@@ -28,7 +28,7 @@ recs = [{"type": "settings", "ts": T + 1, "why": "started", "version": "6.62.0",
         {"type": "settings", "ts": T + 50, "why": "started", "version": "6.62.0"}]   # only the summary: adds nothing
 
 # --- the log reader keeps adverts and every settings record, oldest first
-p = tempfile.mktemp(suffix=".jsonl")
+_fd, p = tempfile.mkstemp(suffix=".jsonl"); os.close(_fd)
 with open(p, "w", encoding="utf-8") as f:
     for r in msgs + adv + recs + [{"type": "advert", "ts": T, "node": "repeater", "key": "zz"}]:   # no place: not for the map
         f.write(json.dumps(r) + "\n")
@@ -77,7 +77,8 @@ check(not g.labels, "turned off, it is not")
 labels = {"pk1": "spam", "pk404": "not_spam", "Nobody|never heard": "spam", "pk2": "none"}
 check(replay.unmatched_marks(msgs, labels) == 2, f"two answers refer to messages that are not in the log: {replay.unmatched_marks(msgs, labels)}")
 # --- several files are combined: the adverts and settings of every file count, in time order
-pa, pb = tempfile.mktemp(suffix=".jsonl"), tempfile.mktemp(suffix=".jsonl")
+pa, pb = (tempfile.mkstemp(suffix=".jsonl") for _ in range(2))
+os.close(pa[0]); os.close(pb[0]); pa, pb = pa[1], pb[1]
 for path, rows in ((pa, msgs[:6] + adv[:1] + recs[:1]), (pb, msgs[6:] + adv[1:] + recs[1:2])):
     with open(path, "w", encoding="utf-8") as f:
         for x in rows: f.write(json.dumps(x) + "\n")

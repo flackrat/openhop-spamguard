@@ -54,7 +54,7 @@ check(any("saved answers" in x for x in g6.health()["warnings"]), "a damaged sec
 
 # --- a file that is open to others is made private again
 g7 = guard(mock()); g7._undo_key("pk-three", "Quarry Dale", "a third made-up line"); g7._save_state(force=True)
-os.chmod(salt_path(g7), 0o644)
+os.chmod(salt_path(g7), 0o640)
 g8 = restart(g7); g8._undo_key("pk-three", "Quarry Dale", "a third made-up line")
 check(stat.S_IMODE(os.stat(salt_path(g8)).st_mode) == 0o600, "a loose file is tightened")
 check(not any("saved answers" in x for x in g8.health()["warnings"]), "and that alone is no warning")
