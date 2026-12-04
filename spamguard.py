@@ -82,7 +82,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.63.0"
+VERSION = "6.64.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.4"
@@ -557,6 +557,18 @@ SETTINGS_META: list[dict] = [
      "risk": "It only flags and counts. A flag can be wrong, for example a message that came very late over a long route.",
      "label": "Flag old packets sent again (replay watch, experimental)",
      "help": "Flags a packet heard again long after it first passed, a signed message copied the same way, and an advert older than one already heard from that node. Shown on Overview and in Messages, and kept in the evidence log. Nothing is held because of it."},
+    {"key": "repeat_discount", "group": "Experimental", "type": "bool",
+     "risk": "A few new people repeating the same short greeting, or ending messages with different numbers, are counted as one thing said and may be held sooner.",
+     "label": "Catch repeats that change a little each time (experimental)",
+     "help": "A name sending the same message again earns no standing for it, a number added to the end of a short message does not make it a new message, and copies that differ only in full-width letters count as different for the disguised-copy lockdown. Replayed on real traffic before it was offered; off unless you turn it on."},
+    {"key": "newcomer_relief", "group": "Experimental", "type": "bool",
+     "risk": "A spammer who also gets some messages in through another repeater could earn the known pass a little sooner than before.",
+     "label": "Let newcomers behind a blocked repeater become known (experimental)",
+     "help": "Messages that start at a blocked repeater never count towards a name becoming known, so a real newcomer whose nearest repeater is blocked stays a stranger for a long time. With this on, a name that is not random, disguised or repeating itself still counts those messages once at least two of its messages have also arrived another way."},
+    {"key": "idle_answer_holds", "group": "Experimental", "type": "bool",
+     "risk": "A hold made from your Spam answer ends after a day without catching anything, so a campaign that pauses for more than a day is held again only when it comes back and is caught by other checks or marked again.",
+     "label": "End quiet holds from my Spam answers sooner (experimental)",
+     "help": "A text hold made when you answered Spam normally lasts days. With this on, one that has caught nothing for a day is let go, which saves a rule for something else. It comes back if you answer Spam on that message again."},
     {"key": "renew_holds", "group": "Timing", "type": "bool",
      "risk": "A hold that is still catching lasts longer, up to a week in all. If it was catching something genuine, release it under Blocks.",
      "label": "Keep a hold going while it is still catching",
@@ -708,6 +720,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "newcomer_quiet": True,
     "replay_watch": False,
     "renew_holds": True,
+    "idle_answer_holds": False,
+    "newcomer_relief": False,
+    "repeat_discount": False,
     "remember_sentences": True,
     "quick_resend_seconds": 45,
     "name_budget": True,
@@ -2189,6 +2204,7 @@ def middle_chunk(text: str, length: int) -> str:
 
 
 WORD_RUN = re.compile(r"[^\W_]+(?: [^\W_]+)*")
+NUMBER_TAIL = re.compile(r"(?:\s+[#+-]?\d[\d.,:/-]*)+\s*$")   # numbers at the very end of a message, such as a count
 
 
 def text_pieces(text: str, length: int, min_chars: int, min_words: int, n: int = 3) -> list[str]:
@@ -3926,6 +3942,12 @@ class SpamGuard:
             return   # the same message again, or nearly: saying one thing over and over doesn't earn the known pass
         for b in self.blocks.values():  # never learn from messages that START at a blocked repeater
             if b["kind"] == "hop" and e.path and self._same_hop(e.path[0], b["value"]):
+                if self.cfg.get("newcomer_relief"):
+                    # Experimental: a newcomer who is not random, disguised or repeating, and whose messages have also
+                    # arrived by other ways in, is not kept a stranger just because a blocked repeater is nearest to them.
+                    h = self.sender_history.get(e.sender) or {}
+                    if int(h.get("count") or 0) >= 2 and any(not self._same_hop(x, b["value"]) for x in h.get("hops") or ()):
+                        continue
                 return
         was = self.is_known(e.sender)
         v = self.known.get(e.sender)
@@ -5812,6 +5834,8 @@ class SpamGuard:
         now = time.time()
         keys = {k for k, t in list(self.node_ids.items()) if t > now - self.NODE_ID_WINDOW and k.upper().startswith(code)}
         keys |= {k.partition("|")[0] for k in self.adv_routes if k.upper().startswith(code)}
+        listed = {str(r.get("key") or "").upper(): r for r in list(self.repeaters.get("list") or [])}
+        keys |= {k for k in listed if k.startswith(code)}   # the same repeaters code_share counts, so the two always agree
         names = {}
         for rk, v in list(self.adv_routes.items()):
             names.setdefault(rk.partition("|")[0].upper(), v[4] if len(v) > 4 else "")
@@ -5824,10 +5848,20 @@ class SpamGuard:
             conf = [r for r in probed.values() if r.get("key", "").upper() == ku and r.get("ok") and r.get("next", "").upper() in sec]
             if seen or conf:
                 nextto.append({"name": names.get(ku) or ku[:8], "confirmed": bool(conf)})
+        ranked = sorted(keys, key=lambda k: (not any(n["name"] == (names.get(k.upper()) or k[:8]) for n in nextto), k))
+        recs = []
+        for k in ranked[:8]:
+            r = listed.get(k.upper()) or {}
+            lat, lon = r.get("lat"), r.get("lon")
+            recs.append({"name": names.get(k.upper()) or r.get("name") or k[:8],
+                         "lat": round(float(lat), 4) if isinstance(lat, (int, float)) else None,
+                         "lon": round(float(lon), 4) if isinstance(lon, (int, float)) else None,
+                         "next": any(n["name"] == (names.get(k.upper()) or k[:8]) for n in nextto),
+                         "first_heard": self.node_first.get(k) or self.node_first.get(k.upper())})
         relayed = any((code, c) in an["pairs"] for c in sec)
         verdict = "next" if nextto else "unlisted" if relayed else "made_up" if keys else "unknown"
         return {"code": code, "same": len(keys), "names": [names.get(k.upper()) or k[:8] for k in sorted(keys)][:6],
-                "next_to": nextto[:4], "verdict": verdict}
+                "next_to": nextto[:4], "verdict": verdict, "cands": recs, "cands_total": len(keys)}
 
     def route_points(self, path: list) -> list:
         """A route drawn on the map, from where it entered to this repeater: [lat, lon, known] per hop that could be
@@ -6385,6 +6419,7 @@ class SpamGuard:
                     f.write(salt)
             except OSError:
                 salt = ""
+                self._undo_salt_unsaved = True   # Health says so: answers kept under an earlier secret can't be taken back either
         else:
             try:
                 if os.stat(path).st_mode & 0o077:
@@ -6552,6 +6587,11 @@ class SpamGuard:
                     "incident_hops": hops.most_common(3), "incident_status": dict(status),
                     "incident_kinds": len({r["group"] for r in members}), "incident_more": more.get(root, 0),
                     "incident_more_capped": bool(over_capped)}
+            # what your earlier answers on all the names here add up to (counts only, no names)
+            mk = [m_ for m_ in (self._marks_of(n) for n in names if n and n != "?") if m_]
+            if mk:
+                info["incident_marks"] = {"names": len(mk), "spam": sum(m_["spam"] for m_ in mk), "genuine": sum(m_["genuine"] for m_ in mk),
+                                          "mixed": sum(1 for m_ in mk if m_["mixed"])}
             camp = self._incident_campaign(names)
             for r in members:
                 r.update(info)
@@ -6884,7 +6924,11 @@ class SpamGuard:
             return {"state": "probable", "why": f"{others} other repeater{'s' if others != 1 else ''} heard here use{'' if others != 1 else 's'} this code, "
                     "but only this one has been seen next to the repeaters the spam was handed to.", "code": code, "candidates": names}
         return {"state": "ambiguous", "why": f"{others + 1} repeaters heard here use this code and the route does not tell them apart.",
-                "code": code, "candidates": [n["name"] for n in nxt] or names}
+                "code": code, "candidates": [n["name"] for n in nxt] or names,
+                "cands": [dict({k: v for k, v in c.items() if k != "first_heard"},
+                               late=bool(c.get("first_heard") and e.get("last") and c["first_heard"] > float(e["last"])))
+                          for c in (cc.get("cands") or [])],
+                "cands_total": int(cc.get("cands_total") or 0)}
 
     def code_share(self, code: str, key: Optional[str] = None, now: Optional[float] = None, settled: bool = False) -> dict:
         """Other repeaters heard here (in adverts, or in openHop's list) whose ID starts with this route
@@ -6898,7 +6942,8 @@ class SpamGuard:
         heard = {k for k, t in list(self.node_ids.items()) if t > now - self.NODE_ID_WINDOW and k.startswith(code)
                  and not (settled and self.node_first.get(k, 0) > now - self.NODE_SETTLE)}
         heard |= {str(r.get("key") or "") for r in list(self.repeaters.get("list") or [])
-                  if str(r.get("key") or "").startswith(code)}
+                  if str(r.get("key") or "").startswith(code)
+                  and not (settled and self.node_first.get(str(r.get("key") or ""), 0) > now - self.NODE_SETTLE)}
         heard.discard("")
         if key:
             heard.discard(key)
@@ -7430,6 +7475,7 @@ class SpamGuard:
     SENTENCE_WORDS = 5
     SENTENCE_NAMES = 2
     SENTENCE_DAYS = 14
+    ANSWER_IDLE = 86400         # idle_answer_holds: a hold from a Spam answer that has caught nothing for this long is let go
     SENTENCE_IDLE = 2 * 86400   # a sentence hold that has caught nothing for this long is let go (see _expire_blocks)
     SENTENCES_MAX = 3000
 
@@ -9299,6 +9345,8 @@ class SpamGuard:
         if len(content) < int(c.get("dedupe_min_chars", 30)):
             # A short message: counted over the day as well, with a higher limit, only if it is more than a single
             # word, and only for a name that hasn't earned the known pass (people say "radio check" a lot).
+            if c.get("repeat_discount"):
+                content = NUMBER_TAIL.sub("", content)   # a number tacked on the end, changed every copy, does not make a new message
             short = normalise(content)
             if len(short) < 8 or len(short.split()) < 2 or self.earned_known(e.sender):
                 return
@@ -9328,6 +9376,8 @@ class SpamGuard:
         content = longest_piece(strip_mentions(e.text)).strip()
         pre = f"{e.sender}|{e.channel}|"
         if len(content) < int(c.get("dedupe_min_chars", 30)):
+            if c.get("repeat_discount"):
+                content = NUMBER_TAIL.sub("", content)
             short = normalise(content)
             if len(short) < 8 or len(short.split()) < 2:
                 return False
@@ -9474,7 +9524,14 @@ class SpamGuard:
         for cc in campaigns.values():
             # Several regulars saying the same thing ("evening all") is a conversation, not spam:
             # a campaign needs at least two senders that look made-up, disguised or brand new.
-            sus = {e.sender for e in cc["events"] if self.suspect(e)}
+            if self.cfg.get("repeat_discount"):
+                # sending the very same message again earns no standing: count a name's exact repeats here as one
+                per, said = collections.Counter(e.sender for e in cc["events"]), {}
+                for e in cc["events"]:
+                    said.setdefault(e.sender, set()).add(e.norm)
+                sus = {e.sender for e in cc["events"] if self.suspect(e, per[e.sender] - len(said[e.sender]) + 1)}
+            else:
+                sus = {e.sender for e in cc["events"] if self.suspect(e)}
             cc["suspect"] = len(sus) >= min(2, len(cc["senders"]))
             strong = {e.sender for e in cc["events"] if (e.random or e.obfuscated or noise_name(e.sender))
                       and e.sender not in self.allow_senders and not self.is_known(e.sender)}
@@ -9508,13 +9565,13 @@ class SpamGuard:
                 h["campaign"].add(e.sender)
         return {"window": win, "long": long_win, "hops": hops, "campaigns": campaigns}
 
-    def suspect(self, e: Event) -> bool:
+    def suspect(self, e: Event, same: int = 1) -> bool:
         if e.sender in self.allow_senders:
             return False
         if e.random or e.obfuscated:
             return True
         h = self.sender_history.get(e.sender)
-        return h is None or h["count"] <= 2
+        return h is None or h["count"] - max(0, same - 1) <= 2
 
     @staticmethod
     def _rule_text(common: Optional[str], originals: list[str], minimum: int = 14) -> Optional[str]:
@@ -10565,7 +10622,7 @@ class SpamGuard:
                          "campaign", channel=cc["events"][-1].channel, from_ts=last, ttl=ttl)
                 # compared without spaces, so punctuation dropped into the middle of words changes nothing
                 norms = {normalise(t).replace(" ", "") for t in originals}
-                bare = {re.sub(r"\s+", " ", unicodedata.normalize("NFKC", t)).strip() for t in originals}
+                bare = {re.sub(r"\s+", " ", t if self.cfg.get("repeat_discount") else unicodedata.normalize("NFKC", t)).strip() for t in originals}   # as openHop sees them when on: full-width letters differ too
                 if len(originals) >= 3 and len(norms) == 1 and max(len(normalise(t)) for t in originals) >= 30 and len(bare) >= 3 \
                         and "lockdown" not in self.blocks and self.suppressed.get("lockdown", 0) <= now:
                     # Every copy is the same message with its letters changed (capitals flipped, invisible characters
@@ -11373,6 +11430,12 @@ class SpamGuard:
                     and not (b["kind"] == "text" and all((k, i) in covered for i in range(len(self.block_texts(b))))):
                 b["expires"] = now
                 self.sentence_quiet[k] = now
+        # Experimental: a text hold made from your Spam answer that has caught nothing for a day is let go.
+        if self.cfg.get("idle_answer_holds"):
+            for b in self.blocks.values():
+                if b.get("source") == "manual" and b["kind"] == "text" and b.get("answer") and b["expires"] > now \
+                        and now - max(float(b.get("created") or now), float(b.get("last_hit") or 0)) > self.ANSWER_IDLE:
+                    b["expires"] = now
         for k in [k for k, t in self.sentence_quiet.items() if t < now - self.SENTENCE_DAYS * 86400]:
             del self.sentence_quiet[k]
         # A bot or machine hold on a name ends once you trust that name there (from a Not spam answer, say).
@@ -13552,6 +13615,10 @@ class SpamGuard:
             _ = self.undo_salt   # reads the secret now, so a lost one shows up without waiting for the next answer
         except Exception:
             pass
+        if self.__dict__.get("_undo_salt_unsaved"):
+            warnings.append("SpamGuard could not save the secret that goes with your saved answers, so it is using an older, weaker key. "
+                            "Answers kept under an earlier secret can't be taken back from the page. Check that the folder next to the "
+                            "saved data is writable by SpamGuard.")
         lost = getattr(self, "undo_lost_at", 0)
         if lost and now - lost < self.UNDO_DAYS * 86400:
             warnings.append("The secret that goes with your saved answers was missing or changed, so answers given before "

@@ -132,7 +132,7 @@ def main():
     if cur:
         parts.append(cur)
     if listed:
-        first += "\n## Test files changed (not included; the test run above passed)\n\n" + "\n".join(listed) + "\n"
+        first += "\n## Test files changed (source not included; see the test summary above for the result)\n\n" + "\n".join(listed) + "\n"
     total = 1 + len(parts)
     paths = []
     p1 = os.path.join(a.out, f"review-pack-{ver}-part1.md")

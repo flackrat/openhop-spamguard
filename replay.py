@@ -147,16 +147,21 @@ def load_all(paths):
     """Several evidence files as one: messages, answers, marks, adverts and settings records all combined
     and put in time order (the adverts of every file count, not only those of the last one read)."""
     msgs, labels, marks, adverts, records = [], {}, [], [], []
+    collisions: list = []
     for p in paths:
         m, lab, _ = load(p)
         msgs += m
-        labels.update(lab)
+        for k, v in lab.items():
+            if k in labels and labels[k] != v:
+                collisions.append(k)   # the same packet or sender|text answered differently in two files
+            labels[k] = v
         marks += load_marks(p)
         ad, rec = load_extras(p)
         adverts += ad
         records += rec
     for lst in (msgs, marks, adverts, records):
         lst.sort(key=lambda r: r["ts"])
+    load_all.collisions = collisions   # how many answers disagree between files; the run prints it
     return msgs, labels, marks, adverts, records
 
 
@@ -320,8 +325,8 @@ REPEAT_SOURCES = {"repeat", "slowrepeat", "replay"}
 
 
 def detection_delay(msgs, caught, min_copies=3) -> dict:
-    """How long labelled spam ran before its first copy was held. Spam you marked is grouped by what it says (the
-    cleaned-up text); a group of at least min_copies is one campaign. A group never held has no delay and is
+    """How long labelled spam ran before its first copy was held. Spam you marked is grouped by the first words of
+    the cleaned-up text, so this is an estimate and not the engine's own campaign grouping; a group of at least min_copies counts. A group never held has no delay and is
     counted apart: 'not measured' is not zero. Only your marks make a group, so this is a floor on how much spam there was."""
     groups: dict = {}
     for idx, m in enumerate(msgs):
@@ -385,6 +390,8 @@ def main():
     logging.disable(logging.WARNING)  # keep the report readable
 
     msgs, labels, marks, adverts, records = load_all(a.log)
+    if load_all.collisions:
+        print(f"Note: {len(load_all.collisions)} answer(s) differ between the files; the later file's answer is used.")
     if a.since:
         msgs = [m for m in msgs if m["ts"] >= a.since]
     skipped = 0
@@ -467,7 +474,7 @@ def main():
     print()
     for sens, r in results:
         d = r["delay"]
-        print(f"[{sens}] detection delay: {d['groups']} marked spam groups of 3 or more copies, "
+        print(f"[{sens}] estimated delay to first hold: {d['groups']} groups of 3 or more marked spam messages that open alike, "
               + (f"median {d['median_s']} s to the first hold" if d["median_s"] is not None else "not measured")
               + f", {d['never_held']} never held")
     for sens, r in results:
