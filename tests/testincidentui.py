@@ -23,6 +23,7 @@ def camp(text,names,hops): return {"senders":set(names),"events":[Ev(n,f"{text} 
 _groups=g.campaign_links({1:camp("Free prize claim",[f"RND{i}XQZ7" for i in range(5)],{"C4":5}),2:camp("Cheap gravel today",["RND1XQZ7","RND2XQZ7","ZKAAAQ1","ZKBBBQ2"],{"C4":4})},full=True)
 g._campaign_groups=lambda: _groups   # the running demo recomputes its own campaigns, so fix the answer for this test
 with open(os.path.join(ev,time.strftime("%Y-%m-%d")+".jsonl"),"w") as fh: fh.write("".join(json.dumps(r)+"\n" for r in rows))
+g.mark_counts["RND0XQZ7"]=[2,1,now-3600]; g.mark_counts["RND1XQZ7"]=[1,0,now-7200]   # earlier answers on two names of the incident
 g.file_cfg["evidence_log"]=True; g.file_cfg["evidence_dir"]=ev; g.rebuild_cfg()
 async def main():
     async with async_playwright() as p:
@@ -36,6 +37,7 @@ async def main():
         check("See the whole incident: 5 messages from 5 names" in det,"the message offers its incident: "+det[:200])
         await pg.click("#qDetail [data-qinc]"); await pg.wait_for_timeout(300)
         t=await pg.text_content("#qDetail")
+        check("Your earlier answers on 2 of the names here: 3 spam and 1 not spam, and on one name they disagree" in t,"the incident screen adds up your earlier answers: "+t[:600])
         for need in ("Incident: 5 messages from 5 names","What happened","Why it was flagged","Who is involved","For it being spam","Against","If you answer","never holds anything","5 copies from 5 names"):
             check(need in t,"the incident screen says: "+need)
         check("RND0XQZ7" in t,"names are listed")

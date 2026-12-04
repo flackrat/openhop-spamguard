@@ -15,6 +15,18 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.64.0
+
+Fixes from an outside review of 6.63.0, plus three new Experimental settings, all off by default:
+
+- **An ambiguous place on the spam map now draws no pin and names no repeater.** The table says the code is shared and names none. Each repeater that could have been the one is shown as a small grey ring marked "possible, not blamed", with its location, and one first heard after the spam is marked as such but never ruled out. The list now uses the same repeaters the sharing count does.
+- **A new repeater cannot make a route code look shared for blocking**, whichever list it came from (the settling rule now applies to both).
+- **Health warns when the undo secret cannot be saved.**
+- **The incident screen adds up your earlier answers on the names in it.**
+- **Replay** counts answers that differ between log files and calls the detection delay an estimate. The review pack no longer says the tests passed unless a test log says so.
+- **A chosen filter chip (such as To review) no longer goes unreadable when the pointer is over it.** The new check of every colour scheme in hover, focus and pressed states at phone width found it.
+- **New, Experimental (off):** end quiet holds from your Spam answers after a day; catch repeats that change a little each time; let a newcomer behind a blocked repeater become known once they have arrived another way.
+
 ## v6.63.0
 
 A more trustworthy replay tool, safer recovery of the undo key, and clearer pages for reviewing and for FloodGuard:
