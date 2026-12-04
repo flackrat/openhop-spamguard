@@ -47,7 +47,7 @@ async def run(pw,w,h):
     pt=await pg.evaluate("document.querySelector('#mapPanelBody').innerText")
     check(not await pg.evaluate("document.querySelector('#mapPanel').hidden") and await pg.evaluate("document.querySelector('#mapRail').hidden"),tag+"choosing a row shows the panel in place of the list")
     check("Showing 8 of 10 repeaters" in pt and "1 of those has no position" in pt,tag+"the panel says when fewer candidates are shown than exist")
-    check("Location steady for 21 days" in pt and "Location moved 120 km" in pt,tag+"location notes appear on the candidates")
+    check("Advertised location steady for 21 days" in pt and "Advertised location changed 120 km" in pt,tag+"location notes appear on the candidates")
     check("Seen next to the repeaters the spam was handed to" in pt and "First heard after this spam" in pt,tag+"evidence tags appear")
     check("Most support" not in pt,tag+"no ranking while the experimental setting is off")
     check("is the source" not in pt.lower() and "first repeater to pass the spam on" not in pt,tag+"no source named for an ambiguous code")

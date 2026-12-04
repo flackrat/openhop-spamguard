@@ -37,7 +37,7 @@ g._note_positions([{"pubkey": K, "latitude": 39.0001, "longitude": -96.8, "last_
 check(len(g.pos_hist[K]) == 1, "a shift of a few metres is not a new place")
 g._note_positions([{"pubkey": K, "latitude": 40.2, "longitude": -96.8, "last_seen": now - 600}])
 n = g.location_note(K, now)
-check(n and n["state"] == "moved" and n["km"] > 100, f"moved: {n}")
+check(n and n["state"] == "moved" and n["km"] > 100 and n["from"] < n["ts"], f"moved, with both dates: {n}")
 for i in range(6):
     g._note_positions([{"pubkey": K, "latitude": 41 + i, "longitude": -96.8, "last_seen": now - 500 + i}])
 check(len(g.pos_hist[K]) <= 3, "at most three places are kept")
@@ -138,6 +138,13 @@ def wr(name, lab):
 p1, p2 = wr("a.jsonl", "spam"), wr("b.jsonl", "not_spam")
 _m, labs, *_r = replay.load_all([p1, p2]); check(len(replay.load_all.collisions) >= 1 and labs, "default: the later file wins and the clash is counted")
 _m, labs, *_r = replay.load_all([p1, p2], strict=True); check(not labs, f"strict: a clashing answer is left out ({labs})")
+
+# --- a stale or future undo record in a backup is not taken
+st = guard(mock(), state_file=os.path.join(d, "s.json"))
+st.import_backup({"format": "spamguard-backup", "version": 1, "answers": {}, "undo": {"old": {"t": now - 90 * 86400, "block": "x"}, "fut": {"t": now + 9999, "block": "x"}}})
+check(not st.verdict_done, "old and future records are not taken")
+ui0 = open(os.path.join(HERE, "..", "ui.html")).read()
+check("Advertised positions are not proof" in ui0 and "Advertised location steady" in ui0, "location notes say advertised and give both dates")
 
 # --- incident: answers on these messages are kept apart from answers on the same names elsewhere
 ui = open(os.path.join(HERE, "..", "ui.html")).read()

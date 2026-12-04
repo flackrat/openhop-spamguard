@@ -7392,7 +7392,7 @@ class SpamGuard:
         if len(hist) >= 2:
             km = self._km((hist[-2][1], hist[-2][2]), (hist[-1][1], hist[-1][2]))
             if km >= self.POS_MOVED_KM:
-                return {"state": "moved", "km": round(km), "ts": hist[-1][0]}
+                return {"state": "moved", "km": round(km), "ts": hist[-1][0], "from": hist[-2][0]}
         if hist and now - hist[0][0] >= 86400:
             return {"state": "steady", "days": int((now - hist[0][0]) // 86400), "ts": hist[0][0]}
         return None
