@@ -565,6 +565,10 @@ SETTINGS_META: list[dict] = [
      "risk": "A spammer who also gets some messages in through another repeater could earn the known pass a little sooner than before.",
      "label": "Let newcomers behind a blocked repeater become known (experimental)",
      "help": "Messages that start at a blocked repeater never count towards a name becoming known, so a real newcomer whose nearest repeater is blocked stays a stranger for a long time. With this on, such a name counts those messages once two of its messages have also arrived another way in."},
+    {"key": "copy_far_only", "group": "Experimental", "type": "bool",
+     "risk": "A copy of a name that arrives by fewer hops than any seen so far gets through until the limit follows it down. A real person who is far away and goes through the held repeater is still held.",
+     "label": "Spare short routes when holding a copied name (experimental)",
+     "help": "When a name is copied from far away, the hold on that repeater also asks for at least as many hops as the copies have had, so the real person's shorter routes through it are not caught. It follows the copies down when one arrives with fewer."},
     {"key": "route_narrowing", "group": "Experimental", "type": "bool",
      "risk": "None for blocking: it only changes what the Spam sources map shows. A repeater with the most support can still be innocent, so the map says that.",
      "label": "Show which possible repeaters have the most support on the map (experimental)",
@@ -727,6 +731,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "idle_answer_holds": False,
     "newcomer_relief": False,
     "route_narrowing": False,
+    "copy_far_only": False,
     "repeat_discount": False,
     "remember_sentences": True,
     "quick_resend_seconds": 45,
@@ -8126,6 +8131,8 @@ class SpamGuard:
             return e.sender == b["value"]
         if b["kind"] == "imposter":
             # anywhere on the route, as the rule in openHop reads it (it can't yet ask for the first repeater only)
+            if b.get("min_hops") and self.cfg.get("copy_far_only") and len(e.path) < int(b["min_hops"]):
+                return False   # a short route through this repeater is not the copy's
             return e.sender == b.get("who") and any(self._same_hop(p, b["value"]) for p in e.path)
         if b.get("sender") and e.sender == b["sender"]:
             return False  # the original sender may re-send their own message
@@ -9751,6 +9758,9 @@ class SpamGuard:
                 self.ev({"type": "block", "event": "start", "key": key, "kind": kind, "value": value,
                          "source": source, "reason": reason, "exempt_sender": sender})
             return True
+        if extra and extra.get("min_hops") and b.get("min_hops") and extra["min_hops"] < b["min_hops"]:
+            b["min_hops"] = extra["min_hops"]   # a copy came by fewer hops: the limit follows it down
+            self._urgent_sync = True
         if expires >= b["expires"]:
             b["expires"] = expires
             if b.get("source") != "manual":
@@ -11495,6 +11505,8 @@ class SpamGuard:
                     two = not device and self._two_places(e, a["window"])
                     extra["spoof"] = {"of": e.sender, "hops": len(e.path), "via": hop, "usual_hops": usual,
                                       "usual_via": via, "why": "device" if device else "two places" if two else "far"}
+                    if c.get("copy_far_only") and e.path:
+                        extra["min_hops"] = len(e.path)
                     if device:
                         if hop == e.first_hop:
                             self._forget_way_in(e.sender, e.first_hop)
@@ -12333,7 +12345,9 @@ class SpamGuard:
                     tag = "" if size == first else f"@{size}"
                     rules.append({"id": b["id"] if size == first else self._size_id(b, str(size)),
                                   "name": f"{RULE_PREFIX}{key}{tag}" + self._rule_label(b), "enabled": True,
-                                  "if": {"all": base + [{"field": "path_hashes", "op": "contains", "value": forms[size]}]},
+                                  "if": {"all": base + [{"field": "path_hashes", "op": "contains", "value": forms[size]}]
+                                         + ([{"field": "hop_count", "op": "gte", "value": int(b["min_hops"])}]
+                                            if b["kind"] == "imposter" and b.get("min_hops") and self.cfg.get("copy_far_only") else [])},
                                   "then": {"action": self.rule_action(b)}})
                 continue
             chc = self._channel_hash_cond(b) if b["kind"] in ("words", "text", "repeat") else None

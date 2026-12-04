@@ -85,6 +85,27 @@ check(on["cands"][2]["signs"] == [], "a repeater first heard after the spam with
 check(same and same2, "narrowing changes no block")
 check("source" not in on and on["state"] != "confirmed", "narrowing never turns an ambiguous place into a named source")
 
+# --- experimental: a copied name's hold also asks for as many hops as the copies had (off by default)
+check(sg.DEFAULT_CONFIG["copy_far_only"] is False, "the hop floor is off by default")
+def floor(on):
+    g = guard(mock()); g.apply_settings({"copy_far_only": on})
+    g._add_block("imposter:t1", "imposter", "BB", "Copied name", "spoof", channel="Public", ttl=3600, extra={"who": "Real Person", "min_hops": 9})
+    far = sg.Event(now, ["BB", "5D", "82", "A6", "B7", "91", "DE", "3C", "AB"], "Real Person", "x", "Public"); far.first_hop = "BB"
+    short = sg.Event(now, ["07", "BB", "C9"], "Real Person", "y", "Public"); short.first_hop = "07"
+    other = sg.Event(now, ["07", "C9", "11"], "Real Person", "z", "Public"); other.first_hop = "07"
+    b = g.blocks["imposter:t1"]
+    return g, b, g.block_matches(b, far), g.block_matches(b, short), g.block_matches(b, other)
+g, b, f_far, f_short, f_other = floor(True)
+check(f_far and not f_short and not f_other, f"on: the copy's long route is held, a short route through the same repeater is not: {f_far, f_short, f_other}")
+check(any(c.get("field") == "hop_count" and c.get("op") == "gte" and c.get("value") == 9 for r in g.build_rules() if "imposter:t1" in str(r.get("name")) for c in (r.get("if") or {}).get("all", [])), "on: the rule asks for the hop count")
+g._add_block("imposter:t1", "imposter", "BB", "Copied name", "spoof", channel="Public", ttl=3600, extra={"who": "Real Person", "min_hops": 6})
+check(g.blocks["imposter:t1"]["min_hops"] == 6, "a copy with fewer hops lowers the limit")
+g._add_block("imposter:t1", "imposter", "BB", "Copied name", "spoof", channel="Public", ttl=3600, extra={"who": "Real Person", "min_hops": 12})
+check(g.blocks["imposter:t1"]["min_hops"] == 6, "a copy with more hops never raises it")
+g2, b2, o_far, o_short, o_other = floor(False)
+check(o_far and o_short and not o_other, f"off: any route through the repeater is held as before: {o_far, o_short, o_other}")
+check(not any(c.get("field") == "hop_count" for r in g2.build_rules() if "imposter:t1" in str(r.get("name")) for c in (r.get("if") or {}).get("all", [])), "off: the rule has no hop count")
+
 # --- the quality report counts only what you answered, and says it is a floor
 g = guard(mock()); g.evidence = None
 def ev(sender, text, caught=None, kind=None, t=0):
