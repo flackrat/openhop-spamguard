@@ -49,7 +49,21 @@ a=g.attribution(ent(kind="area",check_={"verdict":"unlisted","names":[]}),None)
 check(a["state"]=="unresolved" and a["candidates"]==[],"an area names no repeater")
 # a route of one hop has no second code to ask: it still answers
 stub({"verdict":"unknown","names":["Hill A"],"next_to":[],"same":1})
-check(g.attribution(ent(others=0),None)["state"] in ("confirmed","probable"),"a single-hop route is handled")
+stub({"verdict":"made_up","names":["Hill A"],"next_to":[],"same":1})
+check(g.attribution(ent(others=0),None)["state"]=="probable","a single-hop route with one known repeater is probable, never confirmed")
+# a code no repeater is known to use is never named, however the evidence disappears (unknown stays a valid answer)
+for sec in (None,[],["27"]):
+    stub({"verdict":"unknown","names":[],"next_to":[],"same":0,"cands":[]})
+    a=g.attribution(ent(others=0),sec)
+    check(a["state"]=="unresolved" and a["candidates"]==[],f"unknown, no repeater known, route {sec}: unresolved")
+# confirmed, then a second repeater appears, then every candidate disappears: it must not go back to confirmed
+stub({"verdict":"next","names":["Hill A"],"next_to":[{"name":"Hill A","confirmed":False}],"same":1})
+s1=g.attribution(ent(others=0),["27"])["state"]
+stub({"verdict":"next","names":["Hill A","Hill B"],"next_to":[{"name":"Hill A","confirmed":False}],"same":2})
+s2=g.attribution(ent(others=1),["27"])["state"]
+stub({"verdict":"unknown","names":[],"next_to":[],"same":0,"cands":[]})
+s3=g.attribution(ent(others=0),["27"])["state"]
+check((s1,s2,s3)==("confirmed","probable","unresolved"),f"confirmed, then probable, then unresolved when the candidates vanish: {(s1,s2,s3)}")
 
 # whole map: two repeaters share a first byte and the same next hop, spam through them
 def build(seed):

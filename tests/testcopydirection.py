@@ -34,6 +34,8 @@ def setup(two_days=True, **kw):
     g.apply_settings({"mode":"protect"}); sync(g)
     if two_days and g.dirs.get("moorwalker"):
         today=int(time.time()//86400); g.dirs["moorwalker"]["dd"]=[today-1,today]   # as if she was also heard yesterday
+    elif g.dirs.get("moorwalker"):
+        g.dirs["moorwalker"]["dd"]=[int(time.time()//86400)]   # one day only, whatever the hour (the messages can straddle midnight)
     return m,g
 
 m,g=setup()

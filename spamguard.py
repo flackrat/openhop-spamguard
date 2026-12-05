@@ -82,7 +82,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.65.0"
+VERSION = "6.65.1"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.4"
@@ -5163,11 +5163,12 @@ class SpamGuard:
                 continue
             by_hour[time.localtime(t).tm_hour] += v.get("c", 0) + v.get("x", 0)
             for hop, n in (v.get("h") or {}).items():
-                s7 = sources.setdefault(hop, {"hop": hop, "d7": 0, "d1": 0, "last": 0})
+                s7 = sources.setdefault(hop, {"hop": hop, "d7": 0, "d1": 0, "last": 0, "first": t})
                 s7["d7"] += n
                 if t >= cut24:
                     s7["d1"] += n
                 s7["last"] = max(s7["last"], t)
+                s7["first"] = min(s7["first"], t)
         # Per channel, for the Overview's channel picker. Only hours counted since v5.16 carry a split.
         ch_since = min((int(k) for k, v in hist.items() if "ch" in v), default=None)
         names = set((self.cfg.get("channels") or {}).keys())
@@ -5877,10 +5878,13 @@ class SpamGuard:
         near_keys = {n["key"] for n in nextto}   # matched on the full key: two repeaters can share a name
         ranked = sorted(keys, key=lambda k: (k.upper() not in near_keys, k))
         recs = []
+        tl = 6
+        while tl < 64 and len({k.upper()[-tl:] for k in ranked[:8]}) < len(ranked[:8]):
+            tl += 2   # two keys that end alike show more of their ends
         for k in ranked[:8]:
             r = listed.get(k.upper()) or {}
             lat, lon = r.get("lat"), r.get("lon")
-            recs.append({"name": names.get(k.upper()) or r.get("name") or k[:8],
+            recs.append({"name": names.get(k.upper()) or r.get("name") or k[:8], "tail": k.upper()[-tl:],
                          "lat": round(float(lat), 4) if isinstance(lat, (int, float)) else None,
                          "lon": round(float(lon), 4) if isinstance(lon, (int, float)) else None,
                          "next": k.upper() in near_keys,
@@ -6945,18 +6949,28 @@ class SpamGuard:
                     "code": code, "candidates": []}
         if kind != "id" or e.get("exact", 0) < e.get("d7", 0) / 2:
             return {"state": "unresolved", "why": "Placed from distances alone, so no repeater is named.", "code": code, "candidates": []}
+        if not sec and not others:   # the route has one repeater, so there is no second one to ask
+            if int(cc.get("same") or 0) == 1:
+                return {"state": "probable", "why": "Only one repeater heard here uses this code, and the route has no repeater after it to check against.",
+                        "code": code, "candidates": names}
+            return {"state": "unresolved", "why": "No repeater using this code is known, so nothing here names one.", "code": code, "candidates": names}
         if cc.get("verdict") in ("made_up", "unlisted"):
             return {"state": "unresolved", "why": "No repeater using this code has been seen next to the repeaters the spam was handed to.",
                     "code": code, "candidates": names}
         if not others:
+            if cc.get("verdict") != "next":
+                return {"state": "unresolved", "why": "No repeater using this code has been seen next to the repeaters the spam was handed to, so nothing here confirms it.",
+                        "code": code, "candidates": names}
             return {"state": "confirmed", "why": "The repeater after it agrees, and no other repeater heard here uses this code.",
                     "code": code, "candidates": []}
         nxt = cc.get("next_to") or []
         if cc.get("verdict") == "next" and len(nxt) == 1:
             return {"state": "probable", "why": f"{others} other repeater{'s' if others != 1 else ''} heard here use{'' if others != 1 else 's'} this code, "
                     "but only this one has been seen next to the repeaters the spam was handed to.", "code": code, "candidates": names}
+        ref = float(e.get("first") or e.get("last") or 0)   # when the spam first came this way
         cands = [dict({k: v for k, v in c.items() if k != "first_heard"},
-                      late=bool(c.get("first_heard") and e.get("last") and c["first_heard"] > float(e["last"])))
+                      late=bool(c.get("first_heard") and ref and c["first_heard"] > ref),
+                      known_before=bool(c.get("first_heard") and ref and c["first_heard"] <= ref))   # no history: neither late nor known before
                  for c in (cc.get("cands") or [])]
         res = {"state": "ambiguous", "why": f"{others + 1} repeaters heard here use this code and the route does not tell them apart.",
                "code": code, "candidates": [n["name"] for n in nxt] or names, "cands": cands,
@@ -6967,9 +6981,7 @@ class SpamGuard:
                 signs = []
                 if c.get("next"):
                     signs.append("seen next to the repeaters the spam was handed to")
-                if (c.get("loc") or {}).get("state") == "steady":
-                    signs.append("location steady")
-                if not c.get("late"):
+                if c.get("known_before"):   # only on a recorded first sighting: no history is not support
                     signs.append("heard here before the spam")
                 c["signs"] = signs
             cands.sort(key=lambda c: -len(c["signs"]))
@@ -7391,15 +7403,21 @@ class SpamGuard:
             self.pos_hist.pop(next(iter(self.pos_hist)))
 
     def location_note(self, key: str, now: Optional[float] = None) -> Optional[dict]:
-        """What is known about whether this repeater has stayed where it says it is. None when too little is known."""
+        """What is known about whether this repeater has stayed where it says it is. None when too little is known.
+        A steady spell counts from its own start: after a move it begins again, and never inherits the age of an
+        earlier place."""
         hist = self.pos_hist.get(str(key or "").upper()) or []
         now = time.time() if now is None else now
-        if len(hist) >= 2:
+        start = hist[0][0] if hist else None
+        for i in range(1, len(hist)):
+            if self._km((hist[i - 1][1], hist[i - 1][2]), (hist[i][1], hist[i][2])) >= self.POS_MOVED_KM:
+                start = hist[i][0]
+        if len(hist) >= 2 and start == hist[-1][0] and start != hist[0][0]:
             km = self._km((hist[-2][1], hist[-2][2]), (hist[-1][1], hist[-1][2]))
             if km >= self.POS_MOVED_KM:
                 return {"state": "moved", "km": round(km), "ts": hist[-1][0], "from": hist[-2][0]}
-        if hist and now - hist[0][0] >= 86400:
-            return {"state": "steady", "days": int((now - hist[0][0]) // 86400), "ts": hist[0][0]}
+        if start is not None and now - start >= 86400:
+            return {"state": "steady", "days": int((now - start) // 86400), "ts": start}
         return None
 
     def _spammy(self, e: Event) -> bool:

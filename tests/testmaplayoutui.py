@@ -11,7 +11,7 @@ cands[3]["lat"]=None; cands[3]["lon"]=None
 ents=[dict(ent("Hidden",39.07,-96.79,31,31),kind="id",shared={"others":9,"unlocated":1},attribution={"state":"ambiguous","why":"x","code":"98","candidates":["Hill 0"],"cands":cands,"cands_total":10}),
       dict(ent("Sure",39.2,-95.2,24,24,codes=("4C",)),kind="id",shared={"others":0,"unlocated":0},attribution={"state":"confirmed","why":"x","code":"4C","candidates":[]},loc={"state":"steady","days":9,"ts":now-9*86400}),
       dict(ent("Tiny",39.4,-95.0,2,2,codes=("7A",)),kind="id",shared={"others":0,"unlocated":0},attribution={"state":"confirmed","why":"x","code":"7A","candidates":[]})]
-st={"version":"6.65.0","metrics":{"d1":{},"d7":{"m":1,"spam":57},"hourly":[],"daily":[],"by_hour":[],"sources":[{"hop":"98","d7":57,"d1":57,"last":now,"blocked":False,"allowed":False,"candidates":[],"likely":None}],
+st={"version":"6.65.1","metrics":{"d1":{},"d7":{"m":1,"spam":57},"hourly":[],"daily":[],"by_hour":[],"sources":[{"hop":"98","d7":57,"d1":57,"last":now,"blocked":False,"allowed":False,"candidates":[],"likely":None}],
  "entries":ents,"unplaced":{"d1":0,"d7":0},"me":{"name":"Me","lat":39.46,"lon":-95.97},"radio_known":True,"map_directory":True,"public_repeaters":4000,"public_error":None,"since":now-86400*7}}
 fails=[]
 def check(ok,msg):
