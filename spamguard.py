@@ -6949,13 +6949,15 @@ class SpamGuard:
                     "code": code, "candidates": []}
         if kind != "id" or e.get("exact", 0) < e.get("d7", 0) / 2:
             return {"state": "unresolved", "why": "Placed from distances alone, so no repeater is named.", "code": code, "candidates": []}
+        if not sec and not others:   # the route has one repeater, so there is no second one to ask
+            if int(cc.get("same") or 0) == 1:
+                return {"state": "probable", "why": "Only one repeater heard here uses this code, and the route has no repeater after it to check against.",
+                        "code": code, "candidates": names}
+            return {"state": "unresolved", "why": "No repeater using this code is known, so nothing here names one.", "code": code, "candidates": names}
         if cc.get("verdict") in ("made_up", "unlisted"):
             return {"state": "unresolved", "why": "No repeater using this code has been seen next to the repeaters the spam was handed to.",
                     "code": code, "candidates": names}
         if not others:
-            if not sec and cc.get("verdict") == "unknown":   # the route has one repeater: there is no second one to ask
-                return {"state": "probable", "why": "Only one repeater heard here uses this code, and the route has no repeater after it to check against.",
-                        "code": code, "candidates": names}
             if cc.get("verdict") != "next":
                 return {"state": "unresolved", "why": "No repeater using this code has been seen next to the repeaters the spam was handed to, so nothing here confirms it.",
                         "code": code, "candidates": names}
