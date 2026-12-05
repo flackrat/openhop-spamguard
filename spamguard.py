@@ -5163,11 +5163,12 @@ class SpamGuard:
                 continue
             by_hour[time.localtime(t).tm_hour] += v.get("c", 0) + v.get("x", 0)
             for hop, n in (v.get("h") or {}).items():
-                s7 = sources.setdefault(hop, {"hop": hop, "d7": 0, "d1": 0, "last": 0})
+                s7 = sources.setdefault(hop, {"hop": hop, "d7": 0, "d1": 0, "last": 0, "first": t})
                 s7["d7"] += n
                 if t >= cut24:
                     s7["d1"] += n
                 s7["last"] = max(s7["last"], t)
+                s7["first"] = min(s7["first"], t)
         # Per channel, for the Overview's channel picker. Only hours counted since v5.16 carry a split.
         ch_since = min((int(k) for k, v in hist.items() if "ch" in v), default=None)
         names = set((self.cfg.get("channels") or {}).keys())
@@ -5877,10 +5878,13 @@ class SpamGuard:
         near_keys = {n["key"] for n in nextto}   # matched on the full key: two repeaters can share a name
         ranked = sorted(keys, key=lambda k: (k.upper() not in near_keys, k))
         recs = []
+        tl = 6
+        while tl < 64 and len({k.upper()[-tl:] for k in ranked[:8]}) < len(ranked[:8]):
+            tl += 2   # two keys that end alike show more of their ends
         for k in ranked[:8]:
             r = listed.get(k.upper()) or {}
             lat, lon = r.get("lat"), r.get("lon")
-            recs.append({"name": names.get(k.upper()) or r.get("name") or k[:8], "tail": k.upper()[-6:],
+            recs.append({"name": names.get(k.upper()) or r.get("name") or k[:8], "tail": k.upper()[-tl:],
                          "lat": round(float(lat), 4) if isinstance(lat, (int, float)) else None,
                          "lon": round(float(lon), 4) if isinstance(lon, (int, float)) else None,
                          "next": k.upper() in near_keys,
@@ -6962,7 +6966,7 @@ class SpamGuard:
             return {"state": "probable", "why": f"{others} other repeater{'s' if others != 1 else ''} heard here use{'' if others != 1 else 's'} this code, "
                     "but only this one has been seen next to the repeaters the spam was handed to.", "code": code, "candidates": names}
         cands = [dict({k: v for k, v in c.items() if k != "first_heard"},
-                      late=bool(c.get("first_heard") and e.get("last") and c["first_heard"] > float(e["last"])))
+                      late=bool(c.get("first_heard") and (e.get("first") or e.get("last")) and c["first_heard"] > float(e.get("first") or e["last"])))
                  for c in (cc.get("cands") or [])]
         res = {"state": "ambiguous", "why": f"{others + 1} repeaters heard here use this code and the route does not tell them apart.",
                "code": code, "candidates": [n["name"] for n in nxt] or names, "cands": cands,

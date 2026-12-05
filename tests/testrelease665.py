@@ -131,6 +131,26 @@ g.pos_hist[K2] = [[now - 400 * 86400, 39.0, -96.8], [now - 3 * 86400, 40.2, -96.
 n = g.location_note(K2, now)
 check(n and n["state"] == "moved" and n["km"] > 100, f"a move just made is reported as a move: {n}")
 
+# --- 6.65.1: "first heard after the spam" is measured from when the spam first came this way; key tails grow until they tell keys apart
+def late_for(first_heard):
+    g = guard(mock())
+    cc = {"verdict": "next", "next_to": [{"name": "A", "confirmed": False}, {"name": "B", "confirmed": False}], "same": 2, "names": ["A", "B"], "cands_total": 2,
+          "cands": [{"name": "A", "lat": None, "lon": None, "next": True, "first_heard": first_heard, "loc": None},
+                    {"name": "B", "lat": None, "lon": None, "next": True, "first_heard": now - 30 * 86400, "loc": None}]}
+    g.code_check = lambda code, secs: cc
+    g.code_share = lambda *a, **k: {"others": 1, "unlocated": 0}
+    at = g.attribution({"code": "AB", "kind": "id", "exact": 5, "d7": 5, "shared": {"others": 1}, "first": now - 5 * 86400, "last": now - 3600, "key": "K" * 64}, ["ZZ"])
+    return {c["name"]: c["late"] for c in at["cands"]}
+lt = late_for(now - 2 * 86400)
+check(lt == {"A": True, "B": False}, f"a repeater first heard after the spam began, though before it last came, is marked late: {lt}")
+check(late_for(now - 9 * 86400)["A"] is False, "a repeater heard before the spam began is not late")
+g = guard(mock())
+ka, kb = "AB" + "1" * 56 + "ABCDEF", "AB" + "2" * 52 + "99" + "ABCDEF"
+for k in (ka, kb): g.node_ids[k] = now - 100
+g.adv_neighbours = lambda: {"nb": {}, "pairs": set()}
+tails = [c["tail"] for c in g.code_check("AB", ["ZZ"])["cands"]]
+check(len(tails) == 2 and len(set(tails)) == 2, f"two keys that end the same still get different tails: {tails}")
+
 # --- the quality report counts only what you answered, and says it is a floor
 g = guard(mock()); g.evidence = None
 def ev(sender, text, caught=None, kind=None, t=0):
