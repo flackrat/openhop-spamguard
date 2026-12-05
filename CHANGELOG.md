@@ -21,7 +21,7 @@ Fixes from an outside review of 6.65.0:
 
 - **A route code is no longer marked confirmed without a repeater seen next to the one after it.** A code that nothing supports stays unresolved.
 - **A steady location now counts from its own start**, so a repeater that moved is not reported as steady since before the move.
-- **The Experimental ranking no longer counts an advertised location as support.**
+- **The Experimental ranking no longer counts an advertised location, or missing history, as support.**
 - **Two repeaters with the same name now show the end of their keys** on the map, so they can be told apart.
 
 ## v6.65.0

@@ -6967,8 +6967,10 @@ class SpamGuard:
         if cc.get("verdict") == "next" and len(nxt) == 1:
             return {"state": "probable", "why": f"{others} other repeater{'s' if others != 1 else ''} heard here use{'' if others != 1 else 's'} this code, "
                     "but only this one has been seen next to the repeaters the spam was handed to.", "code": code, "candidates": names}
+        ref = float(e.get("first") or e.get("last") or 0)   # when the spam first came this way
         cands = [dict({k: v for k, v in c.items() if k != "first_heard"},
-                      late=bool(c.get("first_heard") and (e.get("first") or e.get("last")) and c["first_heard"] > float(e.get("first") or e["last"])))
+                      late=bool(c.get("first_heard") and ref and c["first_heard"] > ref),
+                      known_before=bool(c.get("first_heard") and ref and c["first_heard"] <= ref))   # no history: neither late nor known before
                  for c in (cc.get("cands") or [])]
         res = {"state": "ambiguous", "why": f"{others + 1} repeaters heard here use this code and the route does not tell them apart.",
                "code": code, "candidates": [n["name"] for n in nxt] or names, "cands": cands,
@@ -6979,7 +6981,7 @@ class SpamGuard:
                 signs = []
                 if c.get("next"):
                     signs.append("seen next to the repeaters the spam was handed to")
-                if not c.get("late"):
+                if c.get("known_before"):   # only on a recorded first sighting: no history is not support
                     signs.append("heard here before the spam")
                 c["signs"] = signs
             cands.sort(key=lambda c: -len(c["signs"]))
