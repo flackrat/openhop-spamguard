@@ -12,7 +12,7 @@ def check(c, msg):
 HERE = os.path.dirname(os.path.abspath(__file__))
 now = time.time()
 
-check(sg.VERSION == "6.65.0", f"version is 6.65.0 ({sg.VERSION})")
+check(sg.VERSION == "6.65.1", f"version is 6.65.1 ({sg.VERSION})")
 
 # --- candidate evidence is matched by public key, never by display name
 g = guard(mock())
@@ -26,6 +26,7 @@ cc = g.code_check("AB", ["ZZ"])
 nx = {c["lat"]: c["next"] for c in cc["cands"]}
 check(nx == {39.0: True, 39.3: False}, f"two repeaters with one name: only the one with the evidence is marked ({nx})")
 check(all("key" not in n for n in cc["next_to"]), "the page's copy of next_to carries names only")
+check(sorted(c["tail"] for c in cc["cands"]) == ["111111", "222222"], "two repeaters with one name carry different short key tails")
 
 # --- location notes: bounded, kept across a restart, steady or moved, never naming a source
 g = guard(mock()); K = "EF" + "3" * 62
@@ -80,7 +81,8 @@ off, same = amb(False); on, same2 = amb(True)
 check(off["state"] == "ambiguous" and "narrowed" not in off and not any("signs" in c for c in off["cands"]), "off: no ranking")
 check(on["state"] == "ambiguous" and [c["name"] for c in on["cands"]] == ["A", "B", "C"], f"on: possible repeaters ordered by support: {[c['name'] for c in on['cands']]}")
 check(on["narrowed"] is False or on["narrowed"] is True, "on: says whether one stands out")
-check(on["cands"][0]["signs"] == ["seen next to the repeaters the spam was handed to", "location steady", "heard here before the spam"], f"on: signs listed: {on['cands'][0]['signs']}")
+check(on["cands"][0]["signs"] == ["seen next to the repeaters the spam was handed to", "heard here before the spam"], f"on: signs listed: {on['cands'][0]['signs']}")
+check(not any("location" in x for c in on["cands"] for x in c["signs"]), "an advertised position is never counted as route support")
 check(on["cands"][2]["signs"] == [], "a repeater first heard after the spam with no other sign has none")
 check(same and same2, "narrowing changes no block")
 check("source" not in on and on["state"] != "confirmed", "narrowing never turns an ambiguous place into a named source")
@@ -111,6 +113,23 @@ check("7 or more hops" in g4.describe(g4.blocks["imposter:t2"]), f"the hold says
 g2, b2, o_far, o_short, o_other = floor(False)
 check(o_far and o_short and not o_other, f"off: any route through the repeater is held as before: {o_far, o_short, o_other}")
 check(not any(c.get("field") == "hop_count" for r in g2.build_rules() if "imposter:t1" in str(r.get("name")) for c in (r.get("if") or {}).get("all", [])), "off: the rule has no hop count")
+
+# --- 6.65.1: a unique code is confirmed only with a repeater seen next to the one after it; a steady spell starts again after a move
+def uniq(verdict):
+    g = guard(mock())
+    g.code_check = lambda code, secs: {"verdict": verdict, "next_to": [{"name": "A", "confirmed": False}] if verdict == "next" else [], "same": 1, "names": ["A"], "cands": [], "cands_total": 1}
+    g.code_share = lambda *a, **k: {"others": 0, "unlocated": 0}
+    return g.attribution({"code": "AB", "kind": "id", "exact": 5, "d7": 5, "shared": {"others": 0}, "last": now - 3600, "key": "K" * 64}, ["ZZ"])
+check(uniq("next")["state"] == "confirmed", "one repeater, none competing, and the next one agrees: confirmed")
+for v in ("unknown", "made_up", "unlisted"):
+    check(uniq(v)["state"] == "unresolved", f"one repeater, none competing, nothing next to it ({v}): not confirmed")
+g = guard(mock()); K2 = "EF" + "4" * 62
+g.pos_hist[K2] = [[now - 400 * 86400, 39.0, -96.8], [now - 20 * 86400, 40.2, -96.8], [now - 10 * 86400, 40.205, -96.8]]
+n = g.location_note(K2, now)
+check(n and n["state"] == "steady" and n["days"] == 20, f"a steady spell counts from the move, not from the first place: {n}")
+g.pos_hist[K2] = [[now - 400 * 86400, 39.0, -96.8], [now - 3 * 86400, 40.2, -96.8]]
+n = g.location_note(K2, now)
+check(n and n["state"] == "moved" and n["km"] > 100, f"a move just made is reported as a move: {n}")
 
 # --- the quality report counts only what you answered, and says it is a floor
 g = guard(mock()); g.evidence = None
@@ -171,6 +190,7 @@ st = guard(mock(), state_file=os.path.join(d, "s.json"))
 st.import_backup({"format": "spamguard-backup", "version": 1, "answers": {}, "undo": {"old": {"t": now - 90 * 86400, "block": "x"}, "fut": {"t": now + 9999, "block": "x"}}})
 check(not st.verdict_done, "old and future records are not taken")
 ui0 = open(os.path.join(HERE, "..", "ui.html")).read()
+check("key ends" in open(os.path.join(HERE, "..", "ui.html")).read(), "the card shows a key tail when names collide")
 check("Advertised positions are not proof" in ui0 and "Advertised location steady" in ui0, "location notes say advertised and give both dates")
 
 # --- incident: answers on these messages are kept apart from answers on the same names elsewhere
