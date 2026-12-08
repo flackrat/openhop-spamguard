@@ -2105,10 +2105,20 @@ def is_obfuscated(text: str, name: bool = False) -> bool:
 CALLSIGN = re.compile(r"(?:[A-Z]{1,2}|[A-Z]\d|\d[A-Z])\d{1,2}[A-Z]{1,4}\d?", re.I)
 
 
+def has_callsign(name: str) -> bool:
+    """The name is made of capitals and digits split only by ordinary separators, and one part is a whole radio
+    callsign of at least five characters ("QZ,Q9XYZ", "Q9XYZ;7"). Other symbols ("#", "!") still read as mashing."""
+    if not re.fullmatch(r"[A-Z0-9]+(?:[,;:/\-_.][A-Z0-9]+)+", name):
+        return False
+    return any(5 <= len(part) <= 7 and CALLSIGN.fullmatch(part) for part in re.split(r"[,;:/\-_.]", name))
+
+
 def noise_name(name: str) -> bool:
     """A throwaway name typed by mashing the keyboard: no lower case, no spaces, and a symbol people don't put in
     a node name (callsign-style - and / are allowed). Only used to tell a campaign is made-up names."""
     p = strip_emoji(name).strip()
+    if has_callsign(p):
+        return False   # "QZ,Q9XYZ": a callsign with a tag, separated by a comma or similar, is a person's name
     return 7 <= len(p) <= 16 and " " not in p and not re.search("[a-z]", p) \
         and not any(ch.isalpha() and not ch.isascii() for ch in p) \
         and re.search(r"[^A-Z0-9\-_./]", p) is not None
