@@ -411,6 +411,10 @@ SETTINGS_META: list[dict] = [
      "preset": True, "label": "How random a name must look",
      "help": "Names are scored 0-6 for looking machine-generated. "
              "Names at or above this score count as random. Lower = stricter."},
+    {"key": "callsign_names", "group": "Sender names", "type": "bool",
+     "risk": "Spam sent under names shaped like a callsign with a tag is counted less as coming from made-up names, and such a name can become known by talking.",
+     "label": "Treat a callsign with a tag as a person's name",
+     "help": "A name such as a callsign with a short tag, split by a comma or similar, normally counts as made up, so it can't become known by talking. With this on, it is treated as a person's name. Off by default, because spammers can make up names in that shape. Trusting the name is the narrower way to let one person through."},
     {"key": "random_name_patterns", "risk": "A pattern that is too broad (e.g. any 8 letters) marks genuine people as random. Try new patterns in Monitor mode first.", "group": "Sender names", "type": "list",
      "label": "Extra name patterns (for experts)",
      "help": "Optional, for experts. One pattern (a regular expression) per line. Names matching any of these always count as random. Matching ignores case."},
@@ -722,6 +726,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "newcomer_relief": False,
     "route_narrowing": False,
     "copy_far_only": False,
+    "callsign_names": False,
     "repeat_discount": False,
     "remember_sentences": True,
     "quick_resend_seconds": 45,
@@ -2113,11 +2118,11 @@ def has_callsign(name: str) -> bool:
     return any(5 <= len(part) <= 7 and CALLSIGN.fullmatch(part) for part in re.split(r"[,;:/\-_.]", name))
 
 
-def noise_name(name: str) -> bool:
+def noise_name(name: str, callsigns: bool = False) -> bool:
     """A throwaway name typed by mashing the keyboard: no lower case, no spaces, and a symbol people don't put in
     a node name (callsign-style - and / are allowed). Only used to tell a campaign is made-up names."""
     p = strip_emoji(name).strip()
-    if has_callsign(p):
+    if callsigns and has_callsign(p):
         return False   # "QZ,Q9XYZ": a callsign with a tag, separated by a comma or similar, is a person's name
     return 7 <= len(p) <= 16 and " " not in p and not re.search("[a-z]", p) \
         and not any(ch.isalpha() and not ch.isascii() for ch in p) \
@@ -4001,7 +4006,7 @@ class SpamGuard:
         """Count a genuine message towards its sender becoming known."""
         if spam or e.random or e.obfuscated or not e.sender or e.sender in ("?", "Unknown"):
             return
-        if noise_name(e.sender) and e.sender not in self.allow_senders:
+        if noise_name(e.sender, bool(self.cfg.get("callsign_names"))) and e.sender not in self.allow_senders:
             return   # keyboard-mashed throwaway names never earn the known-people pass by sending a few quiet messages
         if e.matched and not self._held_in_passing(e) and not self._wrongly_caught_regular(e):
             return
@@ -6168,7 +6173,7 @@ class SpamGuard:
             sender = str(m.get("sender") or "")
             # A keyboard-mash name, or one you marked as spam in the last month, isn't a real person caught by mistake
             marked = getattr(self, "spam_marked", {}).get(sender, ())
-            if people and not spammy and not noise_name(sender) and not PUNCT_NAME.fullmatch(sender) \
+            if people and not spammy and not noise_name(sender, bool(self.cfg.get("callsign_names"))) and not PUNCT_NAME.fullmatch(sender) \
                     and not any(t > float(m.get("ts") or 0) - 30 * 86400 for t in marked):
                 return "held", (self.Q_REASON.get(src) if src in ("junk", "spoof") else None) or self.Q_REASON.get(kind) \
                     or self.Q_REASON.get(src) or "Held by a block meant for spam"
@@ -6820,7 +6825,7 @@ class SpamGuard:
         if not sender or sender in ("?", "Unknown") or sender in self.allow_senders \
                 or self.trusted_here(sender, channel or "Public"):
             return False
-        return noise_name(sender) or name_score(sender, self.name_res, bool(self.cfg.get("punct_names"))) \
+        return noise_name(sender, bool(self.cfg.get("callsign_names"))) or name_score(sender, self.name_res, bool(self.cfg.get("punct_names"))) \
             >= int(self.cfg["name_score_threshold"])
 
     def _grant_trust(self, sender: str, channel: Optional[str], how: str) -> str:
@@ -8416,7 +8421,7 @@ class SpamGuard:
                                  "source": "dedupe", "reason": b.get("reason"), "exempt_sender": b.get("sender")})
                     b["hits"] = b.get("hits", 0) + 1
                     b["last_hit"] = e.ts
-                    if e.random or e.garbage or noise_name(e.sender) or self.repeat_offender(e.sender, e.ts) \
+                    if e.random or e.garbage or noise_name(e.sender, bool(self.cfg.get("callsign_names"))) or self.repeat_offender(e.sender, e.ts) \
                             or any(t > e.ts - 30 * 86400 for t in self.spam_marked.get(e.sender, ())):
                         b["last_spam"] = e.ts   # caught something that looks like spam, not just anyone
                     if b["kind"] == "imposter" and b.get("source") == "spoof":
@@ -9741,7 +9746,7 @@ class SpamGuard:
             else:
                 sus = {e.sender for e in cc["events"] if self.suspect(e)}
             cc["suspect"] = len(sus) >= min(2, len(cc["senders"]))
-            strong = {e.sender for e in cc["events"] if (e.random or e.obfuscated or noise_name(e.sender))
+            strong = {e.sender for e in cc["events"] if (e.random or e.obfuscated or noise_name(e.sender, bool(self.cfg.get("callsign_names"))))
                       and e.sender not in self.allow_senders and not self.is_known(e.sender)}
             cc["strong"] = len(strong) >= 2
         campaign_senders = {cid: cc["senders"] for cid, cc in campaigns.items()
@@ -11438,7 +11443,7 @@ class SpamGuard:
                 st = tuple(e.path[1:3])
                 if self.established(e.sender) and not e.random:
                     regs.setdefault(st, set()).add(e.sender)
-                elif not self.is_known(e.sender) and (e.random or e.obfuscated or noise_name(e.sender)):
+                elif not self.is_known(e.sender) and (e.random or e.obfuscated or noise_name(e.sender, bool(self.cfg.get("callsign_names")))):
                     stems.setdefault(st, set()).add(e.sender)
                     stem_len[st] = max(stem_len.get(st, 0), len(e.path))
             mem = self.stem_memory

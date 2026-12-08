@@ -20,7 +20,10 @@ check("Public" in r["offer_trust"]["question"] and r["offer_trust"]["channel"] =
 r = fine("Q7KD9XWZ", status="genuine", pk="p2")
 check("offer_trust" in r, "a made-up-looking name too, even when the message wasn't held")
 check("offer_trust" not in fine("Pat Lane", pk="p3"), "an ordinary name gets no offer")
-check("offer_trust" not in fine("QZ,Q9XYZ", pk="p4"), "nor a callsign-style name, which can become known")
+check("offer_trust" in fine("QZ,Q9XYZ", pk="p4"), "a callsign-style name gets the offer while callsign names are off (the default)")
+g.apply_settings({"callsign_names": True})
+check("offer_trust" not in fine("QZ,Q9XYZ", pk="p4b"), "with them on it can become known, so no offer")
+g.apply_settings({"callsign_names": False})
 # accepting it: the page sends the trust as its own answer
 r = g.give_verdict({"verdict": "not_spam", "sender": "ZQ!X7,KP", "text": "evening all", "path": ["07"], "packet": "p1",
                     "channel": "Public", "status": "trust", "trust": "channel", "confirm": True})
