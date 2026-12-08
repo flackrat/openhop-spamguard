@@ -486,8 +486,8 @@ body.advanced .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
 .chart .grid{stroke:var(--line);stroke-width:1}
 .chart .ax{fill:var(--soft);font-size:0.6875rem}
 .chart .c{fill:var(--c-stop)} .chart .x{fill:var(--c-let)} .chart .f,.chart .fl{fill:var(--c-flood)} .chart .u,.chart .fo{fill:var(--c-used)}
-.chart .k0{fill:var(--c-flood)} .chart .k1{fill:var(--c-fu)} .chart .k2{fill:var(--c-fa)} .chart .k3{fill:var(--c-stop)} .chart .k4{fill:var(--c-let)} .chart .k5{fill:var(--c-used)}
-.sw-k0{background:var(--c-flood)} .sw-k1{background:var(--c-fu)} .sw-k2{background:var(--c-fa)} .sw-k3{background:var(--c-stop)} .sw-k4{background:var(--c-let)} .sw-k5{background:var(--c-used)}
+.chart .k0{fill:var(--c-flood)} .chart .k1{fill:var(--c-fu)} .chart .k2{fill:var(--c-fa)} .chart .k3{fill:var(--c-stop)} .chart .k4{fill:var(--c-let)} .chart .k5{fill:var(--c-used)} .chart .k6{fill:var(--c-fd)} .chart .k7{fill:var(--c-fw)}
+.sw-k0{background:var(--c-flood)} .sw-k1{background:var(--c-fu)} .sw-k2{background:var(--c-fa)} .sw-k3{background:var(--c-stop)} .sw-k4{background:var(--c-let)} .sw-k5{background:var(--c-used)} .sw-k6{background:var(--c-fd)} .sw-k7{background:var(--c-fw)}
 .sharebar{display:flex;height:14px;border-radius:7px;overflow:hidden;gap:2px;margin:8px 0 4px}.sharebar i{display:block;min-width:3px}
 .chart .fu{fill:var(--c-fu)} .chart .fa{fill:var(--c-fa)} .chart .fd{fill:var(--c-fd)} .chart .fw{fill:var(--c-fw)}
 .lbl{display:flex;gap:6px;align-items:center;margin-top:6px} .lbl button{padding:2px 9px;font-size:0.75rem} .lbl button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
@@ -1355,6 +1355,8 @@ async function post(path, body){
   let d={}; try{ d=await r.json(); }catch(e){}
   if(d.confirm){ if(confirm(d.confirm)) return post(path, Object.assign({}, body, {confirm:true})); toast("Nothing changed"); return; }
   if(d.error){ toast(d.error,true); } else { toast(d.message || "Saved"); }
+  if(d.offer_trust && path==="/verdict" && confirm(d.offer_trust.question))
+    return post("/verdict",{verdict:"not_spam",sender:d.offer_trust.sender,text:body.text,path:body.path,packet:body.packet,channel:d.offer_trust.channel,status:"trust",trust:d.offer_trust.channel?"channel":"everywhere",confirm:true});
   await Promise.all([load(true), (typeof PAGE!=="undefined"&&PAGE==="messages")?qLoad():null]);
 }
 function act(el){ post(el.dataset.p, JSON.parse(el.dataset.b)); }
@@ -2720,9 +2722,12 @@ function renderFloodNav(d){
 }
 const AIR_KIND={"channel messages":"k0","adverts":"k1","requests":"k2","anonymous requests":"k3","group data":"k4"};   // one colour per kind everywhere
 let AIRV=null, AIRFG=null;   // which drill-down is open on FloodGuard's airtime section: null, {k:"kind"} or {e:"way in"}
-const AIRVAR={k0:"var(--c-flood)",k1:"var(--c-fu)",k2:"var(--c-fa)",k3:"var(--c-stop)",k4:"var(--c-let)",k5:"var(--c-used)"};
+const AIRVAR={k0:"var(--c-flood)",k1:"var(--c-fu)",k2:"var(--c-fa)",k3:"var(--c-stop)",k4:"var(--c-let)",k5:"var(--c-used)",k6:"var(--c-fd)",k7:"var(--c-fw)"};
+// Kinds without a colour of their own share three neutral ones, the same for a kind wherever it appears. Each is
+// still shown on its own (6.66.0, UTI Stage A): nothing is summed into "Other".
+const airKindCls=k=>{ if(AIR_KIND[k]) return AIR_KIND[k]; let h=0; for(const ch of String(k)) h=(h*31+ch.charCodeAt(0))>>>0; return ["k5","k6","k7"][h%3]; };
 function airGo(v){ AIRV=v; if(AIRFG) renderAirBreakdown(AIRFG,true); const s=$("#airKindSec"); if(s){ s.scrollIntoView({block:"start",behavior:reduceMotion()?"auto":"smooth"}); const f=s.querySelector("[data-airfocus]"); if(f) f.focus({preventScroll:true}); } }
-function airDonut(slices,mid,sub,aria){ let a=0; const g=slices.map(x=>{ const s0=a; a+=x.share; return `${AIRVAR[x.c]} ${s0}% ${a}%`; }).join(",");
+function airDonut(slices,mid,sub,aria){ let a=0; const g=slices.map((x,i)=>{ const s0=a; a+=x.share; const gap=i&&slices[i-1].c===x.c&&x.share>1?0.6:0; return (gap?`var(--line) ${s0}% ${s0+gap}%,`:"")+`${AIRVAR[x.c]} ${s0+gap}% ${a}%`; }).join(",");
   return `<div class="donut" role="img" aria-label="${esc(aria)}" style="background:conic-gradient(${g}${a<100?`,var(--line) ${a}% 100%`:""})"><div><b>${esc(mid)}</b><span>${esc(sub)}</span></div></div>`; }
 function airLegend(slices){ return `<div class="dleg">${slices.map(x=>x.go?`<button type="button" onclick='airGo(${JSON.stringify(x.go)})'><i class="sw sw-${x.c}" aria-hidden="true"></i><span class="nm">${x.html||esc(x.name)}</span><b>${x.share}%</b><span aria-hidden="true" class="chev">›</span></button>`:`<div class="row"><i class="sw sw-${x.c}" aria-hidden="true"></i><span class="nm">${x.html||esc(x.name)}</span><b>${x.share}%</b><span class="chev"></span></div>`).join("")}</div>`; }
 function airBars(rows,cls,mono){ return `<div class="hbars">${rows.map((r,i)=>`<button type="button" class="hbar" onclick='airGo(${JSON.stringify(r.go)})'><span class="${mono?"route":""}">${esc(r.name)}</span><span class="tr" aria-hidden="true"><i class="sw-${cls||r.c}" style="width:${Math.max(2,Math.round(100*r.share/(rows[0].share||1)))}%"></i></span><b>${r.share}%</b></button>`).join("")}</div>`; }
@@ -2739,7 +2744,7 @@ function renderAirBreakdown(fg,force){
   const sec=x=>x>=60?`${(x/60).toFixed(1)} min`:`${x} s`, cd=x=>x==="direct"?"heard directly":`<span class="route">${esc(x)}</span>`;
   const cap=k=>k[0].toUpperCase()+k.slice(1);
   const ecls=["k0","k1","k2","k3","k4"], ent=b.entry.slice(0,5).map((r,i)=>({...r,c:ecls[i]}));
-  const kc=k=>AIR_KIND[k]||"k5";
+  const kc=airKindCls;
   const back=`<nav class="crumb" aria-label="Where you are"><button type="button" class="quietlink" onclick="airGo(null)">‹ All airtime</button></nav>`;
   const cwRow=r=>`<li><span class="what">${esc(cap(r.kind))} from ${r.anon?"key":"code"} <span class="route">${esc(r.from)}</span>${r.to_me?" to this repeater":r.to?` to <span class="route">${esc(r.to)}</span>`:""}</span><span class="why">every ${r.every} s, ${fmtN(r.packets)} times, via ${cd(r.entry)}. Often an app polling for telemetry.</span></li>`;
   const cwNote=`<p class="explain">The codes are one byte of each device's key, so several devices can share one: a tag, not an identity. What a request asks for is encrypted, so telemetry, status and other requests look the same.</p>`;
@@ -2763,8 +2768,10 @@ function renderAirBreakdown(fg,force){
     ${hl.length?`<h4>Congestion holds</h4><ul class="rows">${hl.map(x=>`<li><span class="what">${esc(x.label)}${x.active?"<span class='tag would'>held now</span>":x.watch?"<span class='tag plain'>would hold</span>":""}</span><span class="why">${x.share}% of the airtime while the radio was ${x.busy}% busy, last ${ago(x.last)}</span></li>`).join("")}</ul>`:""}`;
   } else {
     AIRV=null;
-    const top=b.kinds.filter(x=>AIR_KIND[x.kind]), rest=b.kinds.filter(x=>!AIR_KIND[x.kind]);
-    const ks=top.map(x=>({c:AIR_KIND[x.kind],name:cap(x.kind),share:x.share,go:{k:x.kind}})).concat(rest.length?[{c:"k5",name:"Other kinds",share:rest.reduce((a,x)=>a+x.share,0),go:null}]:[]).filter(x=>x.share>0);
+    // every kind on its own, named kinds first, then the rest by airtime (UTI Stage A)
+    const ks=b.kinds.filter(x=>AIR_KIND[x.kind]).concat(b.kinds.filter(x=>!AIR_KIND[x.kind]).sort((a,c)=>c.airtime_s-a.airtime_s))
+      .map(x=>({c:kc(x.kind),name:cap(x.kind),share:x.share,go:{k:x.kind}})).filter(x=>x.share>0);
+    const tiny=b.kinds.filter(x=>x.packets&&!x.share).length;
     const es=ent.map(r=>({c:r.c,name:r.hop==="direct"?"heard directly":r.hop,html:`${r.hop==="direct"?"heard directly":`<span class="route">${esc(r.hop)}</span>`} <span class="explain">${esc(r.main)}</span>`,share:r.share,go:{e:r.hop}}));
     const er=100-es.reduce((a,x)=>a+x.share,0); if(er>0&&b.entry.length>5) es.push({c:"k5",name:"Others",share:er,go:null});
     const worth=[];
@@ -2775,7 +2782,9 @@ function renderAirBreakdown(fg,force){
     <div class="drill2">
       <div><h4>By kind of packet</h4><div class="dwrap">${airDonut(ks,sec(b.airtime_s).replace(" min","").replace(" s",""),b.airtime_s>=60?"minutes":"seconds","Airtime by kind: "+ks.map(x=>`${x.name} ${x.share}%`).join(", "))}${airLegend(ks)}</div>
         <details class="chart-data"><summary>Show the numbers</summary><div class="scroll"><table><caption class="sr-only">Airtime by kind of packet</caption><tr><th scope="col">Kind</th><th scope="col" class="num">Packets</th><th scope="col" class="num">Airtime</th><th scope="col" class="num">Share</th></tr>
-        ${b.kinds.map(x=>`<tr><td>${esc(cap(x.kind))}</td><td class="num">${fmtN(x.packets)}</td><td class="num">${sec(x.airtime_s)}</td><td class="num">${x.share}%</td></tr>`).join("")}</table></div></details></div>
+        ${b.kinds.map(x=>`<tr><td>${esc(cap(x.kind))}</td><td class="num">${fmtN(x.packets)}</td><td class="num">${sec(x.airtime_s)}</td><td class="num">${x.share}%</td></tr>`).join("")}</table></div></details>
+        ${tiny?`<p class="explain">${tiny} kind${tiny===1?"":"s"} used under half a percent of the airtime, so ${tiny===1?"it is":"they are"} in the numbers but too small to draw.</p>`:""}
+        <p class="explain">Shares are rounded, so they may not add up to exactly 100. A damaged packet whose kind can't be read counts in the total airtime but in no kind.</p></div>
       <div><h4>By the repeater it came in through</h4><div class="dwrap">${airDonut(es,String(b.entry.length),b.entry.length===1?"way in":"ways in","Airtime by the repeater it came in through: "+es.map(x=>`${x.name} ${x.share}%`).join(", "))}${airLegend(es)}</div>
         <details class="chart-data"><summary>Show the numbers</summary><div class="scroll"><table><caption class="sr-only">Airtime by the repeater it came in through</caption><tr><th scope="col">First repeater</th><th scope="col">Mostly</th><th scope="col" class="num">Packets</th><th scope="col" class="num">Share</th></tr>
         ${b.entry.map(r=>`<tr><td>${cd(r.hop)}</td><td>${esc(r.main)}</td><td class="num">${fmtN(r.packets)}</td><td class="num">${r.share}%</td></tr>`).join("")}</table></div></details></div>
@@ -2796,12 +2805,13 @@ function renderAirBreakdown(fg,force){
     one.setAttribute("aria-label",`Seconds of airtime on ${k.kind}, each hour of the last 24 hours. The numbers are in the table below.`); }
   const ch=$("#chartAirKind"); if(!ch) return;
   const tot={}; b.hours.forEach(x=>Object.entries(x.kinds).forEach(([kk,v])=>tot[kk]=(tot[kk]||0)+v[1]));
-  const names=Object.keys(tot).sort((a,c)=>tot[c]-tot[a]), main=names.filter(nn=>AIR_KIND[nn]), others=names.filter(nn=>!AIR_KIND[nn]), other=others.length>0;
-  const segs=main.map(kk=>[AIR_KIND[kk],cap(kk)]).concat(other?[["k5","Other"]]:[]);
-  $("#airKindLegend").innerHTML=segs.map(x=>`<span><i class="sw sw-${x[0]}"></i>${esc(x[1])}</span>`).join("");
+  // every kind on its own (UTI Stage A): named kinds first, then the rest by airtime. A segment's key is its colour
+  // plus its place, so kinds sharing a neutral colour stay separate bars, tips and table columns.
+  const names=Object.keys(tot).filter(nn=>AIR_KIND[nn]).sort((a,c)=>tot[c]-tot[a]).concat(Object.keys(tot).filter(nn=>!AIR_KIND[nn]).sort((a,c)=>tot[c]-tot[a]));
+  const segs=names.map((kk,i)=>[`${airKindCls(kk)} kx${i}`,cap(kk),kk]);
+  $("#airKindLegend").innerHTML=segs.map(x=>`<span><i class="sw sw-${x[0].split(" ")[0]}"></i>${esc(x[1])}</span>`).join("");
   const rows=[]; for(let t=now-23*3600;t<=now;t+=3600){ const kk=by[t]||{}, r={label:hhm(t),full:hhm(t)};
-    main.forEach(nn=>r[AIR_KIND[nn]]=Math.round(((kk[nn]||[0,0])[1])/1000));
-    if(other) r.k5=Math.round(others.reduce((a,nn)=>a+((kk[nn]||[0,0])[1]),0)/1000);
+    segs.forEach(x=>r[x[0]]=Math.round(((kk[x[2]]||[0,0])[1])/1000));
     r.tip=`${hhm(t)}: `+segs.map(x=>`${x[1].toLowerCase()} ${r[x[0]]} s`).join(", "); rows.push(r); }
   columns(ch,rows,{every:6,col:"Hour",unit:"",segs:segs.map(x=>x[0]),cols:segs.map(x=>[x[0],x[1]," s"])});
   ch.setAttribute("aria-label","Seconds of airtime by kind of packet, each hour of the last 24 hours. The numbers are in the table below.");

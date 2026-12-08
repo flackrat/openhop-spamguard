@@ -15,6 +15,19 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.66.0
+
+Fixes from a red-team run and a week of real traffic, and a few small additions:
+
+- **Route checks are retired.** SpamGuard no longer sends trace packets, whatever an older install had switched on, and the settings are gone.
+- **Old advert routes no longer count** towards where spam came from, and "confirmed" needs that repeater's own support.
+- **Auto level** no longer holds still because of fine marks on ordinary messages that were never held.
+- **Copied-name holds:** a copy that gets through by a short route no longer changes what SpamGuard learns about the real person.
+- **Marking a message fine from a name that can't become known by itself** says so and offers to trust it. New setting, off by default: treat a callsign with a tag as a person's name.
+- **The airtime charts** show every kind of packet on its own.
+- **Experimental settings** write short counts to the evidence log when they act.
+- **Tests:** a stricter red-team pass, a varied slow-drip test, a replay of last week's labelled examples, and a combined-engines test.
+
 ## v6.65.1
 
 Fixes from an outside review of 6.65.0:

@@ -32,6 +32,7 @@ def pk(ts,path,pt,ln,pl="",radio=None):
 ps=[pk(T-3000+i*40,[["A7","C4","2F"][i%3]],5,80,radio=["radio-1","radio-2"][i%2]) for i in range(60)]
 ps+=[pk(T-2400+i*60,["7D"],0,30,"5AC4"+"00"*20,radio="radio-1") for i in range(30)]
 ps+=[pk(T-2000+i*45+(i%4)*17,["7D"],7,60,"5A"+"AB12CD34"+"00"*40,radio="radio-1") for i in range(14)]
+ps+=[pk(T-1800+i*90,["C4"],12,40) for i in range(6)]   # a kind with no name of its own (6.66.0, UTI Stage A)
 for p in ps: g._kind_note(p,p["type"]); g.fg_observe(p)
 import random as _r
 for k in range(24):   # a day of made-up airtime by kind
@@ -85,8 +86,18 @@ async def main():
                 await pg.locator("#airKindSec .crumb button").click(); await pg.wait_for_timeout(400)
                 check(await pg.locator("#airKindSec .donut").count()==2,f"{tag}: and back")
                 segs=await pg.eval_on_selector_all("#chartAirKind path","s=>[...new Set(s.map(x=>x.getAttribute('class')))].sort()")
-                check({"k0","k1","k2","k3","k5"}<=set(segs),f"{tag}: the 24-hour chart has a colour per kind and Other: {segs}")
+                cls={c for x in segs for c in x.split() if not c.startswith("kx")}
+                check({"k0","k1","k2","k3"}<=cls and len({x for x in segs})>=7,f"{tag}: the 24-hour chart has a bar per kind: {segs}")
                 leg=await pg.eval_on_selector_all("#airKindLegend span","s=>s.map(x=>x.textContent)")
+                # 6.66.0, UTI Stage A: every kind on its own, nothing summed into Other (7 kinds in the made-up day)
+                check(len(leg)==7 and not any(x.strip() in ("Other","Other kinds") for x in leg),f"{tag}: every kind in the 24-hour legend, no Other: {leg}")
+                dl=await pg.eval_on_selector_all("#airKindSec .drill2 > div:first-child .dleg > *","s=>s.map(x=>x.textContent)")
+                check(not any("Other kinds" in x for x in dl) and any("Type 12" in x for x in dl),f"{tag}: the hour's doughnut lists each kind, an unnamed one as its type, no Other kinds: {dl}")
+                await pg.locator("#airKindSec .dleg button",has_text="Type 12").first.click(); await pg.wait_for_timeout(400)
+                d=await pg.inner_text("#airKindSec")
+                check("Came in through" in d and "C4" in d,f"{tag}: and it opens like any other kind")
+                await pg.locator("#airKindSec .crumb button").click(); await pg.wait_for_timeout(400)
+                check("Shares are rounded" in t,f"{tag}: the rounding limit is said")
                 heads=await pg.eval_on_selector_all("#chartAirKind + details th","s=>s.map(x=>x.textContent)")
                 check(len(heads)==1+len(leg),f"{tag}: a table column per legend entry: {heads} {leg}")
                 check("By radio" in t and "radio-2" in t,f"{tag}: two radios shown")

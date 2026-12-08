@@ -12,7 +12,7 @@ def check(c, msg):
 HERE = os.path.dirname(os.path.abspath(__file__))
 now = time.time()
 
-check(sg.VERSION == "6.65.1", f"version is 6.65.1 ({sg.VERSION})")
+check(sg.VERSION == "6.66.0", f"version is 6.66.0 ({sg.VERSION})")
 
 # --- candidate evidence is matched by public key, never by display name
 g = guard(mock())
@@ -117,7 +117,7 @@ check(not any(c.get("field") == "hop_count" for r in g2.build_rules() if "impost
 # --- 6.65.1: a unique code is confirmed only with a repeater seen next to the one after it; a steady spell starts again after a move
 def uniq(verdict):
     g = guard(mock())
-    g.code_check = lambda code, secs: {"verdict": verdict, "next_to": [{"name": "A", "confirmed": False}] if verdict == "next" else [], "same": 1, "names": ["A"], "cands": [], "cands_total": 1}
+    g.code_check = lambda code, secs: {"verdict": verdict, "next_to": [{"name": "A", "confirmed": False}] if verdict == "next" else [], "next_keys": ["K" * 64] if verdict == "next" else [], "same": 1, "names": ["A"], "cands": [], "cands_total": 1}
     g.code_share = lambda *a, **k: {"others": 0, "unlocated": 0}
     return g.attribution({"code": "AB", "kind": "id", "exact": 5, "d7": 5, "shared": {"others": 0}, "last": now - 3600, "key": "K" * 64}, ["ZZ"])
 check(uniq("next")["state"] == "confirmed", "one repeater, none competing, and the next one agrees: confirmed")
