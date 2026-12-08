@@ -4,21 +4,15 @@
 # once SpamGuard has learnt it: the last two hours must stop at least half of it. The first-hour figure is printed,
 # not judged. Made-up data only.
 import sys, os, json, time as _time, random, string, logging, tempfile
-from harness import sg, Mock
+from harness import sg, Mock, enc
 logging.disable(logging.WARNING)
-from Crypto.Cipher import AES as _A
-import hmac as _h, hashlib as _hl
 from repeater.policy_engine import PolicyEngine
 CLOCK = [1797000000.0]
 _time.time = lambda: CLOCK[0]
 R = random.Random(41)
 KEY = sg.PUBLIC_CHANNEL_KEY
 def payload(raw):
-    k = sg._secret32(KEY)
-    pt = int(CLOCK[0]).to_bytes(4, "little") + b"\x00" + raw.encode()
-    pt += b"\x00" * ((-len(pt)) % 16)
-    ct = _A.new(k[:16], _A.MODE_ECB).encrypt(pt)
-    return bytes([sg.channel_hash_byte(KEY)]) + _h.new(k, ct, _hl.sha256).digest()[:2] + ct
+    return bytes.fromhex(enc(None, None, sent=int(CLOCK[0]), raw=raw.encode()))
 m = Mock(0)
 st = os.path.join(tempfile.mkdtemp(prefix="sgdrip-"), "state.json")
 g = sg.SpamGuard({"openhop_url": f"http://127.0.0.1:{m.srv.server_address[1]}", "api_key": "t", "state_file": st, "evidence_log": False})
