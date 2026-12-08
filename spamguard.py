@@ -5834,12 +5834,16 @@ class SpamGuard:
     def adv_neighbours(self) -> dict:
         """From repeater adverts: each repeater's key -> the codes of the repeaters that first passed its adverts on
         (its neighbours), and every pair of codes seen next to each other on an advert route."""
+        now = time.time()
+        stamp = (self._adv_stamp, int(now // 3600))   # an hourly bucket too: a route stops counting once it is too old
         got = self.__dict__.get("_advnb")
-        if got and got[0] == self._adv_stamp:
+        if got and got[0] == stamp:
             return got[1]
         nb: dict = {}
         pairs: set = set()
-        for rk in list(self.adv_routes):
+        for rk, v in list(self.adv_routes.items()):
+            if not self._adv_current(v, now):
+                continue   # kept, but too old to count as current evidence
             key, _, ps = rk.partition("|")
             path = [h.upper() for h in ps.split(">")] if ps else []
             if path:
@@ -5847,8 +5851,16 @@ class SpamGuard:
                 full = [key[:len(path[0])].upper()] + path
                 pairs.update(zip(full, full[1:]))
         out = {"nb": nb, "pairs": pairs}
-        self._advnb = (self._adv_stamp, out)
+        self._advnb = (stamp, out)
         return out
+
+    def _adv_current(self, v, now: float) -> bool:
+        """An advert route counts as current evidence for the map only while it was last seen within NODE_ID_WINDOW,
+        the same window code_share uses for repeaters heard here, so the two always count the same repeaters."""
+        try:
+            return float(v[1]) > now - self.NODE_ID_WINDOW
+        except (TypeError, ValueError, IndexError):
+            return False
 
     def code_check(self, code: str, seconds: list) -> dict:
         """Which of the repeaters using a first code could really have handed spam to the second repeaters. A code
@@ -5860,12 +5872,13 @@ class SpamGuard:
         an = self.adv_neighbours()
         now = time.time()
         keys = {k for k, t in list(self.node_ids.items()) if t > now - self.NODE_ID_WINDOW and k.upper().startswith(code)}
-        keys |= {k.partition("|")[0] for k in self.adv_routes if k.upper().startswith(code)}
+        keys |= {k.partition("|")[0] for k, v in list(self.adv_routes.items()) if k.upper().startswith(code) and self._adv_current(v, now)}
         listed = {str(r.get("key") or "").upper(): r for r in list(self.repeaters.get("list") or [])}
-        keys |= {k for k in listed if k.startswith(code)}   # the same repeaters code_share counts, so the two always agree
+        keys |= {k for k in listed if k.startswith(code)}
         names = {}
         for rk, v in list(self.adv_routes.items()):
-            names.setdefault(rk.partition("|")[0].upper(), v[4] if len(v) > 4 else "")
+            if self._adv_current(v, now):
+                names.setdefault(rk.partition("|")[0].upper(), v[4] if len(v) > 4 else "")
         sec = {c.upper() for c in seconds if c}
         probed = self.__dict__.get("probe_results") or {}
         nextto = []
@@ -5893,7 +5906,8 @@ class SpamGuard:
         relayed = any((code, c) in an["pairs"] for c in sec)
         verdict = "next" if nextto else "unlisted" if relayed else "made_up" if keys else "unknown"
         return {"code": code, "same": len(keys), "names": [names.get(k.upper()) or k[:8] for k in sorted(keys)][:6],
-                "next_to": [{k: v for k, v in n.items() if k != "key"} for n in nextto[:4]], "verdict": verdict, "cands": recs, "cands_total": len(keys)}
+                "next_to": [{k: v for k, v in n.items() if k != "key"} for n in nextto[:4]], "verdict": verdict, "cands": recs, "cands_total": len(keys),
+                "next_keys": [n["key"] for n in nextto]}
 
     def route_points(self, path: list) -> list:
         """A route drawn on the map, from where it entered to this repeater: [lat, lon, known] per hop that could be
@@ -6083,6 +6097,8 @@ class SpamGuard:
             del e["before"]
             e["shared"] = self.code_share(e["code"], e["key"])
             e["attribution"] = self.attribution(e, e.pop("_sec", None))
+            if isinstance(e.get("code_check"), dict):
+                e["code_check"].pop("next_keys", None)   # full keys were only for the check above; the map shows endings
             e["loc"] = self.location_note(e["key"]) if e.get("kind") != "area" else None
             if e.get("radius_km") is None:
                 e["radius_km"] = round(self.reach_km(e["key"]))
@@ -6960,6 +6976,12 @@ class SpamGuard:
         if not others:
             if cc.get("verdict") != "next":
                 return {"state": "unresolved", "why": "No repeater using this code has been seen next to the repeaters the spam was handed to, so nothing here confirms it.",
+                        "code": code, "candidates": names}
+            own = str(e.get("key") or "").upper()
+            if own and own not in {str(k).upper() for k in (cc.get("next_keys") or [])}:
+                # Something with this code was seen next to the route, but not the repeater this entry names: that
+                # can't confirm this one (it can happen when the other has dropped out of the list of repeaters heard).
+                return {"state": "unresolved", "why": "The repeater seen next to the repeaters the spam was handed to is not the one this place names, so nothing here confirms it.",
                         "code": code, "candidates": names}
             return {"state": "confirmed", "why": "The repeater after it agrees, and no other repeater heard here uses this code.",
                     "code": code, "candidates": []}
