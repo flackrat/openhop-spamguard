@@ -8528,7 +8528,7 @@ class SpamGuard:
                 home = h.setdefault("home", {})
                 home[e.first_hop] = home.get(e.first_hop, 0) + 1   # where this person is usually heard from
                 if e.path and not e.local and not e.unverified and not self._far_from_home(e) \
-                        and not self._quarantined(e) \
+                        and not self._quarantined(e) and not self._under_copy_floor(e) \
                         and (e.first_hop in self.homes.get(e.sender, {}) or not self.attack_on(e.ts)):
                     near = self.near.setdefault(self.name_family(e.sender), [])
                     near.append(len(e.path))
@@ -8651,6 +8651,18 @@ class SpamGuard:
             return False
         hm = self._family_homes(e.sender)
         return e.first_hop not in hm and not any(hops_related(e.first_hop, x) for x in hm)
+
+    def _under_copy_floor(self, e) -> bool:
+        """A message under the name of someone whose copies are held, that got through only because its route was
+        shorter than the copies' (Experimental copy_far_only). It may still be the copier, so it must not teach
+        SpamGuard a new way in or a usual hop count for the person: the floor would then follow the copier in."""
+        if not self.cfg.get("copy_far_only") or not e.path or not e.sender:
+            return False
+        for b in self.blocks.values():
+            if b["kind"] == "imposter" and b.get("who") == e.sender and b.get("min_hops") \
+                    and len(e.path) < int(b["min_hops"]) and any(self._same_hop(p, b["value"]) for p in e.path):
+                return True
+        return False
 
     def _quarantined(self, e) -> bool:
         """A far arrival through a repeater this person (or a near-identical name) is never heard through. It must
