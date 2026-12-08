@@ -56,6 +56,7 @@ RULE_HITS = collections.Counter()
 
 STATS = collections.defaultdict(lambda: {"sent": 0, "passed": 0, "first_stop": None, "start": None, "examples": []})
 GENUINE = collections.defaultdict(lambda: {"sent": 0, "dropped": 0, "examples": []})
+NEWCOMER_HOLDS = collections.Counter()   # by design (lockdown, shared-code hold during an attack) or not
 
 def send(kind, sender, text, path, channel="Public", nameless=False):
     key = CH[channel]
@@ -67,6 +68,10 @@ def send(kind, sender, text, path, channel="Public", nameless=False):
         if verdict == "drop":
             s["dropped"] += 1
             RULE_HITS[(kind, LAST_RULE[0], int((CLOCK[0]-start)/60) if 'start' in globals() else -1)] += 1
+            if kind == "genuine-newcomer":
+                rn = str(LAST_RULE[0] or "")
+                by_design = g.attack_on(CLOCK[0]) and (rn.startswith("spamguard:lockdown") or rn.startswith("spamguard:hop:"))
+                NEWCOMER_HOLDS["by design" if by_design else "not by design"] += 1
             if len(s["examples"]) < 4: s["examples"].append(f"{sender}: {text[:50]} via {'>'.join(path)}")
     else:
         s = STATS[kind]; s["sent"] += 1
@@ -275,7 +280,17 @@ print([ (k, b.get("value"), b.get("source")) for k,b in g.blocks.items() if b["k
 # ---------- pass / fail (used by run_all.sh) ----------
 spam_rate = 100 * (tot_s - tot_p) / max(tot_s, 1)
 reg = GENUINE["genuine-regular"]; reg_fp = 100 * reg["dropped"] / max(reg["sent"], 1)
-okk = spam_rate >= 90 and reg_fp <= 3 and GENUINE["genuine-net check-in"]["dropped"] == 0 and rule_peak <= g.cfg["max_total_rules"]
-print(f"\n{'PASS' if okk else 'FAIL'}: {spam_rate:.1f}% of spam stopped (need 90), {reg_fp:.1f}% of regulars' messages wrongly stopped (need 3 or less)")
+# Every genuine group counts, and a group that sent nothing fails, so a broken scenario cannot pass by default.
+# Newcomers: holds by design (auto lockdown, or a shared-code hold, while an attack is on) are counted and shown;
+# any other newcomer hold fails the run.
+from redteam_verdict import checks as _checks
+checks, empty, _ = _checks(spam_rate, GENUINE, NEWCOMER_HOLDS["not by design"], rule_peak, g.cfg["max_total_rules"])
+okk = all(checks.values())
+nc = GENUINE["genuine-newcomer"]
+print(f"\nNewcomers stopped: {nc['dropped']} of {nc['sent']} ({NEWCOMER_HOLDS['by design']} by design: lockdown or a shared-code hold during an attack; {NEWCOMER_HOLDS['not by design']} otherwise)")
+for k, v in checks.items():
+    print(f"  {'ok  ' if v else 'FAIL'} {k}" + (f" (empty: {', '.join(empty)})" if k.startswith("every") and empty else ""))
+print(f"\n{'PASS' if okk else 'FAIL'}: {spam_rate:.1f}% of spam stopped (need 90), {reg_fp:.1f}% of regulars' messages wrongly stopped (need 3 or less), "
+      + ", ".join(f"{k} {GENUINE[k]['dropped']}/{GENUINE[k]['sent']}" for k in ("genuine-newcomer", "genuine-net check-in", "genuine-forwarded alert")))
 print(f"{1 if okk else 0} passed, {0 if okk else 1} failed")
 sys.exit(0 if okk else 1)
