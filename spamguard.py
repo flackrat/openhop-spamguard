@@ -3189,6 +3189,39 @@ class SpamGuard:
         if self.evidence is not None:
             self.evidence.add(record)
 
+    EXP_LOG_EVERY = 3600   # an experimental setting's record is written at most once an hour per kind of action
+
+    def _exp(self, key: str, did: str, ref: Optional[str] = None, now: Optional[float] = None):
+        """An Experimental setting changed what happened. Counted, and written to the evidence log at most once an
+        hour per setting and kind of action, with the count since the last record, so a week of logs shows which
+        settings act and how often without filling the log. ref: count one thing (a block, a name) once."""
+        if self.evidence is None:
+            return
+        now = now or time.time()
+        acts = self.__dict__.setdefault("_exp_acts", {})
+        if ref is not None:
+            seen = self.__dict__.setdefault("_exp_refs", collections.OrderedDict())
+            if (key, did, ref) in seen:
+                return
+            seen[(key, did, ref)] = now
+            while len(seen) > 2000:
+                seen.popitem(last=False)
+        a = acts.setdefault((key, did), {"n": 0, "since": now, "written": 0.0})
+        a["n"] += 1
+        if now - a["written"] >= self.EXP_LOG_EVERY:
+            self._exp_write(key, did, a, now)
+
+    def _exp_write(self, key: str, did: str, a: dict, now: float):
+        self.ev({"type": "experimental", "setting": key, "did": did, "n": a["n"], "since": round(a["since"])})
+        a.update(n=0, since=now, written=now)
+
+    def _exp_flush(self, now: Optional[float] = None):
+        """On a clean stop: write the counts not written yet."""
+        now = now or time.time()
+        for (key, did), a in (self.__dict__.get("_exp_acts") or {}).items():
+            if a["n"]:
+                self._exp_write(key, did, a, now)
+
     def log_messages(self, events):
         """Write settled messages to the evidence log (after campaigns have had time to show)."""
         if self.evidence is None:
@@ -3622,6 +3655,8 @@ class SpamGuard:
         now = time.time()
         if final and self.cfg.get("replay_watch") and self.rw_seen:
             self._rw_save()
+        if final:
+            self._exp_flush(now)
         if not force and now - self._last_save < self.SAVE_EVERY:
             return
         if not final and now - getattr(self, "_save_failed_at", 0) < 30:
@@ -3978,6 +4013,7 @@ class SpamGuard:
                     # Experimental: a newcomer who is not random, disguised or repeating, and whose messages have also
                     # arrived by other ways in, is not kept a stranger just because a blocked repeater is nearest to them.
                     if self._other_route_messages(e.sender, b["value"]) >= 2:
+                        self._exp("newcomer_relief", "counted a newcomer whose nearest repeater is blocked", ref=e.sender)
                         continue
                 return
         was = self.is_known(e.sender)
@@ -8152,6 +8188,8 @@ class SpamGuard:
         if b["kind"] == "imposter":
             # anywhere on the route, as the rule in openHop reads it (it can't yet ask for the first repeater only)
             if b.get("min_hops") and self.cfg.get("copy_far_only") and len(e.path) < int(b["min_hops"]):
+                if e.sender == b.get("who") and any(self._same_hop(p, b["value"]) for p in e.path):
+                    self._exp("copy_far_only", "let a copied name through by a short route", ref=getattr(e, "packet", None) or f"{e.sender}|{e.ts}")
                 return False   # a short route through this repeater is not the copy's
             return e.sender == b.get("who") and any(self._same_hop(p, b["value"]) for p in e.path)
         if b.get("sender") and e.sender == b["sender"]:
@@ -8475,6 +8513,7 @@ class SpamGuard:
             if self.cfg.get("punct_names") and e.name_score >= self.cfg["name_score_threshold"] and key not in self.counted_packets \
                     and name_score(e.sender, self.name_res) < self.cfg["name_score_threshold"]:
                 self._hist_bump(e.ts, "xn")   # counted as made up only because of the experimental check
+                self._exp("punct_names", "counted a name as made up by its punctuation", ref=e.sender)
             # Unreadable text only counts from names SpamGuard doesn't know: a regular whose radio sends
             # one garbled message is not a spammer.
             e.garbage = e.garbage and bool(self.cfg.get("detect_garbage", True)) and not trusted \
@@ -8573,6 +8612,9 @@ class SpamGuard:
                         self.near.pop(next(iter(self.near)))
                     while len(self.fam_names) > 3000:
                         self.fam_names.pop(next(iter(self.fam_names)))
+            if e.matched == "junk:symbols" and self.cfg.get("packed_text_junk") and any(pm in e.text for pm in PACKED_MARKS) \
+                    and not any(ch in e.text for ch in JUNK_CHARS):
+                self._exp("packed_text_junk", "held app-packed text from a name SpamGuard doesn't know", ref=getattr(e, "packet", None))
             e.in_passing = self._held_in_passing(e)
             b = self.blocks.get(e.matched) if e.matched else None
             # Only blocks that hold PEOPLE back (repeater, route, link, lockdown), not spam-text blocks
@@ -9216,6 +9258,7 @@ class SpamGuard:
             return
         if not rec["tagged"]:
             rec["tagged"] = e.ts
+            self._exp("bot_broadcasts", "tagged a scheduled bot", ref=e.sender)
             mins = sorted(int(t % 86400) // 60 for t in rec["ts"])
             at = f" at about {mins[len(mins) // 2] // 60:02d}:{mins[len(mins) // 2] % 60:02d} UTC" if mins[-1] - mins[0] <= 45 else ""
             self.note(f"'{str(e.sender)[:24]}' posts the same message to Public and other channels{at}, like a scheduled bot"
@@ -9231,6 +9274,7 @@ class SpamGuard:
         if self._add_block(bk, "burst", e.sender, "Posts the same message to Public and other channels, like a scheduled bot",
                            "pubbot", channel=public, ttl=86400, from_ts=e.ts):
             self._important = self.sync_pending = self._urgent_sync = True
+            self._exp("bot_broadcasts", "held a scheduled bot's Public posts for a day")
 
     def rule_report(self, days: int = 7) -> list:
         """How each block has done over the last week, for the Blocks page: messages it caught, how many names,
@@ -9399,6 +9443,8 @@ class SpamGuard:
                 and e.sender not in self.allow_senders and not self.trusted_here(e.sender, e.channel):
             # a name SpamGuard knows isn't held for a day over one odd-looking message (2 genuine marks, 26 Nov)
             key = "machine:" + hashlib.sha1(f"{e.sender}|{e.channel}".encode(), usedforsecurity=False).hexdigest()[:10]
+            if self.suppressed.get(key, 0) <= time.time() and key not in self.blocks:
+                self._exp("machine_block", "held a name sending machine messages", ref=key)
             if self.suppressed.get(key, 0) <= time.time() and self._add_block(
                     key, "burst", e.sender, "Sends messages that look like a program, not chat", "machine",
                     channel=e.channel, ttl=86400, from_ts=e.ts):
@@ -9503,7 +9549,10 @@ class SpamGuard:
             # A short message: counted over the day as well, with a higher limit, only if it is more than a single
             # word, and only for a name that hasn't earned the known pass (people say "radio check" a lot).
             if c.get("repeat_discount"):
-                content = NUMBER_TAIL.sub("", content)   # a number tacked on the end, changed every copy, does not make a new message
+                cut = NUMBER_TAIL.sub("", content)   # a number tacked on the end, changed every copy, does not make a new message
+                if cut != content:
+                    self._exp("repeat_discount", "counted a short message without its changing number", ref=getattr(e, "packet", None))
+                content = cut
             short = normalise(content)
             if len(short) < 8 or len(short.split()) < 2 or self.earned_known(e.sender):
                 return
@@ -9687,6 +9736,8 @@ class SpamGuard:
                 for e in cc["events"]:
                     said.setdefault(e.sender, set()).add(e.norm)
                 sus = {e.sender for e in cc["events"] if self.suspect(e, per[e.sender] - len(said[e.sender]) + 1)}
+                if len(sus) >= min(2, len(cc["senders"])) and len({e.sender for e in cc["events"] if self.suspect(e)}) < min(2, len(cc["senders"])):
+                    self._exp("repeat_discount", "counted a name's repeats as one, making a campaign", ref="|".join(sorted(cc["senders"]))[:200])
             else:
                 sus = {e.sender for e in cc["events"] if self.suspect(e)}
             cc["suspect"] = len(sus) >= min(2, len(cc["senders"]))
@@ -11337,6 +11388,7 @@ class SpamGuard:
                     self.source_watch[key] = dict(d, first=now, last=now, times=1 + int((w or {}).get("times", 0)), watch=mode == "watch")
                 else:
                     w.update(d, last=now, watch=mode == "watch")
+                self._exp("source_holds", "held a repeater over its airtime share" if act else "saw a repeater over its airtime share (watch)", ref=f"{key}|{int(now // 600)}")
                 if act:
                     want(key, "ptype", {"ptype": d["ptype"], "hop": d["hop"]},
                          f"{d['share']}% of the airtime on {d['label']} through this repeater while the radio was {d['busy']}% busy",
@@ -11540,6 +11592,7 @@ class SpamGuard:
                                       "usual_via": via, "why": "device" if device else "two places" if two else "far"}
                     if c.get("copy_far_only") and e.path:
                         extra["min_hops"] = len(e.path)
+                        self._exp("copy_far_only", "set a hop floor on a copied-name hold", ref=f"{e.sender}|{hop}")
                     if device:
                         if hop == e.first_hop:
                             self._forget_way_in(e.sender, e.first_hop)
@@ -11683,6 +11736,7 @@ class SpamGuard:
                 if b.get("source") == "manual" and b["kind"] == "text" and b.get("answer") and b["expires"] > now \
                         and now - max(float(b.get("created") or now), float(b.get("last_hit") or 0)) > self.ANSWER_IDLE:
                     b["expires"] = now
+                    self._exp("idle_answer_holds", "let go a hold from your answer that caught nothing for a day")
         for k in [k for k, t in self.sentence_quiet.items() if t < now - self.SENTENCE_DAYS * 86400]:
             del self.sentence_quiet[k]
         # A bot or machine hold on a name ends once you trust that name there (from a Not spam answer, say).
@@ -12286,6 +12340,8 @@ class SpamGuard:
         ch = b.get("channel") or "Public"
         if ch == ALL_CHANNELS or (self.cfg.get("cross_channel_blocks") and b.get("source") not in ("manual", "dedupe")):
             out = sorted(self.cfg["channels"])   # every channel: you chose it, or you let automatic blocks follow spam across channels
+            if ch != ALL_CHANNELS and len(out) > 1 and b.get("id"):
+                self._exp("cross_channel_blocks", "widened an automatic block to every channel", ref=str(b["id"]))
         else:
             out = [ch] if ch in self.cfg["channels"] or ch == "Public" else []
         if b.get("source") in BOT_TRIP_SOURCES:
