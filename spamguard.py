@@ -522,14 +522,6 @@ SETTINGS_META: list[dict] = [
      "risk": "A newcomer who uses such an app with its text packing switched on is held on Public until SpamGuard knows them.",
      "label": "Hold app-packed text on Public from names it doesn't know (experimental)",
      "help": "Some companion apps can pack a message into symbols only the same app can read. SpamGuard can't read or count those, so spam can hide in them. High level only: it is off by default, it only looks at Public and at names SpamGuard doesn't know (known names always pass), and every hold shows its reason."},
-    {"key": "route_checks", "group": "Experimental", "type": "bool",
-     "risk": "Your repeater transmits a few small trace packets at night, using a little airtime. Other operators may see them in their logs.",
-     "label": "Check where spam comes from with route traces (experimental, transmits)",
-     "help": "When spam's first repeater code is shared or looks made up, a trace sent out along the spam's route to one exact repeater and back shows whether it really sits where the spam entered. Only from 1 to 6 am with the radio quiet, a few an hour, each repeater once a week. Needs route traces in openHop; until then nothing is sent."},
-    {"key": "route_checks_per_hour", "group": "Experimental", "type": "int", "min": 1, "max": 6,
-     "risk": "More checks use more airtime. Each is a few small packets.",
-     "label": "Route checks per hour, at most",
-     "help": "How many route traces SpamGuard may send in an hour, within the quiet night hours."},
     {"key": "machine_block", "group": "Experimental", "type": "choice",
      "choices": [["off", "Off: count them only"], ["public", "Stop them on Public"], ["all", "Stop them on every channel"]],
      "risk": "A bridge or program you want on that channel (a Reticulum link, say) is stopped too. Choose Public only, or Off, to let one through on other channels.",
@@ -699,8 +691,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "wardrive_block": False,
     "drop_damaged": False,
     "evidence_log": False,
-    "route_checks": False,
-    "route_checks_per_hour": 2,
     "review_missed": False,
     "channel_discovery": True,
     "bot_channel_guard": "ask",
@@ -930,6 +920,9 @@ def managed_update() -> Optional[str]:
         return f"SpamGuard runs in Docker here. To update, run {DOCKER_UPDATE} in the folder with your compose file."
     return None
 LEGACY_KEYS = {"hop_one_shot_senders": "hop_new_senders"}
+# Settings that no longer exist and are thrown away wherever they are found (config file, saved settings, the page).
+# route_checks transmitted trace packets; it was retired in 6.66.0 and nothing can switch it back on.
+RETIRED_KEYS = ("route_checks", "route_checks_per_hour")
 
 
 # --------------------------------------------------------------------------- crypto
@@ -3032,6 +3025,8 @@ class SpamGuard:
             channels[tag if tag.startswith("#") else "#" + tag] = hashtag_secret(tag)
         channels.update(self.extra_channels)
         cfg["channels"] = channels
+        for k in RETIRED_KEYS:
+            cfg.pop(k, None)
         self.cfg = cfg
         self.allow_hops |= {h.upper() for h in cfg.get("allow_hops") or []}
         self.allow_senders |= set(cfg.get("allow_senders") or [])
@@ -5750,60 +5745,19 @@ class SpamGuard:
                 uniq.append(p)
         return uniq[:20]
 
-    def route_check_step(self, now: Optional[float] = None) -> Optional[dict]:
-        """Send at most one route trace, if switched on, at night, with the radio quiet and under the hourly limit.
-        Needs openHop's route trace (POST /api/trace); until openHop offers it, nothing is sent."""
-        c = self.cfg
-        if not c.get("route_checks"):
-            return None
-        now = now or time.time()
-        st = self.__dict__.setdefault("route_check_state", {"api": None, "api_ts": 0.0, "sent": []})
-        if st.get("api") is False and now - st.get("api_ts", 0) < 86400:
-            return None
-        hour = time.localtime(now).tm_hour
-        if not (self.ROUTE_CHECK_HOURS[0] <= hour < self.ROUTE_CHECK_HOURS[1]):
-            return None
-        busy = self.fg.get("busy_now")
-        if busy is None or float(busy) >= self.ROUTE_CHECK_BUSY or self.fg.get("limit"):
-            return None
-        st["sent"] = [t for t in st.get("sent") or [] if now - t < 3600]
-        if len(st["sent"]) >= int(c.get("route_checks_per_hour") or 2):
-            return None
-        plan = self.route_check_plan()
-        if not plan:
-            return None
-        p = plan[0]
-        st["sent"].append(now)
-        res = {"key": p["key"], "next": p["next"], "code": p["code"], "ts": now, "ok": False}
-        try:
-            got = self._api("POST", "/api/trace", {"path": p["path"], "hash_bytes": 4, "timeout": 30}, timeout=40)
-            data = (got.get("data") if isinstance(got, dict) else None) or {}
-            st["api"], st["api_ts"] = True, now
-            res["ok"] = bool(data.get("complete", True))
-            res["snr"] = [s2 for s2 in (data.get("snr") or data.get("snrs") or []) if isinstance(s2, (int, float))][:16]
-        except urllib.error.HTTPError as e:
-            if e.code in (404, 405, 501):
-                st["api"], st["api_ts"] = False, now   # openHop doesn't offer route traces yet: ask again tomorrow
-                st["sent"].pop()
-                return None
-            res["error"] = f"openHop answered {e.code}"
-        except Exception as e:
-            res["error"] = str(e)[:80]   # no answer: that repeater didn't pass it on, or the route has changed
-        self.__dict__.setdefault("probe_results", {})[p["pair"]] = res
-        while len(self.probe_results) > 200:
-            self.probe_results.pop(min(self.probe_results, key=lambda k2: self.probe_results[k2].get("ts", 0)))
-        self.ev({"type": "route_check", "key": p["key"][:8], "next": p["next"], "ok": res["ok"], "snr": res.get("snr")})
-        self.dirty = True
-        return res
+    def route_check_step(self, now: Optional[float] = None) -> None:
+        """Retired in 6.66.0: SpamGuard never sends route traces, whatever an older version had saved. Earlier
+        results are kept and still shown on the map."""
+        return None
 
     def route_check_status(self) -> dict:
         st = self.__dict__.get("route_check_state") or {}
         pr = self.__dict__.get("probe_results") or {}
-        return {"on": bool(self.cfg.get("route_checks")), "api": st.get("api"),
+        return {"on": False, "api": st.get("api"),
                 "recent": sorted(({"key": v["key"][:8], "next": v["next"], "code": v.get("code"), "ok": v.get("ok"),
                                    "ts": v.get("ts"), "error": v.get("error")} for v in pr.values()),
                                  key=lambda r: -(r["ts"] or 0))[:12],
-                "waiting": len(self.route_check_plan()) if self.cfg.get("route_checks") else 0}
+                "waiting": 0}
 
     def overlap_area(self, pts: list, share: float = 0.8) -> Optional[tuple]:
         """Where a sender can be heard by the repeaters it reached first: the part of the map inside the hearing
@@ -12740,7 +12694,7 @@ class SpamGuard:
         threading.Thread(target=work, daemon=True).start()
 
     def poll_once(self):
-        for task in (self.refresh_openhop_info, self.refresh_oh_mode, self.chan_rotate, self.route_check_step, self.refresh_neighbours, self.refresh_own_identities, self.refresh_public_map,
+        for task in (self.refresh_openhop_info, self.refresh_oh_mode, self.chan_rotate, self.refresh_neighbours, self.refresh_own_identities, self.refresh_public_map,
                      self.refresh_level_preview, self.backfill_adverts, self.fetch_noise):
             fails = self.__dict__.setdefault("task_fails", {})
             try:
@@ -13789,7 +13743,7 @@ class SpamGuard:
         jobs = {"refresh_openhop_info": "reading openHop's settings", "refresh_neighbours": "reading the neighbour list",
                 "refresh_own_identities": "reading this repeater's own identities", "refresh_public_map": "reading the public map",
                 "fetch_noise": "reading the radio's noise level", "backfill_adverts": "reading adverts",
-                "refresh_level_preview": "working out the level preview", "route_check_step": "route checks",
+                "refresh_level_preview": "working out the level preview",
                 "refresh_oh_mode": "reading openHop's mode", "chan_rotate": "renewing the daily channel codes"}
         for name, f in sorted((getattr(self, "task_fails", None) or {}).items()):
             if f["n"] >= 5 and now - f["since"] > 300:
@@ -14962,6 +14916,8 @@ class SpamGuard:
             else:
                 new = {}
                 for k, v in body.items():
+                    if k in RETIRED_KEYS:
+                        continue   # an older page or script asking for a retired setting: ignored, never switched on
                     if k == "mode":
                         if v not in ("monitor", "protect"):
                             raise ValueError("mode must be monitor or protect")
@@ -16161,6 +16117,8 @@ def load_config(path: Optional[str]) -> dict:
     for old, new in LEGACY_KEYS.items():
         if old in cfg:
             cfg.setdefault(new, cfg.pop(old))
+    for k in RETIRED_KEYS:
+        cfg.pop(k, None)
     if "action" in cfg and "mode" not in cfg:  # v4 and earlier
         cfg["mode"] = "protect" if cfg.pop("action") == "drop" else "monitor"
     cfg.pop("action", None)
