@@ -6769,7 +6769,23 @@ class SpamGuard:
                 did["let_in"] = sender
         if did:
             self._undo_remember(key, did, did.get("block"))
-        return {"ok": True, "message": msg.rstrip(".") + ".", "undo": True}
+        out = {"ok": True, "message": msg.rstrip(".") + ".", "undo": True}
+        if v == "not_spam" and self._cannot_learn_name(sender, body.get("channel")):
+            # A fine mark alone can't help this name: it never becomes known by talking, so say so and offer trust.
+            ch = body.get("channel") if body.get("channel") in self.cfg["channels"] else None
+            out["offer_trust"] = {"sender": sender, "channel": ch,
+                                  "question": f"'{sender}' looks like a made-up name to SpamGuard, so it can't become a known person "
+                                              f"by talking, and marking its messages fine won't change that. Trust it "
+                                              f"{'on ' + ch if ch else 'everywhere'} so its messages get through?"}
+        return out
+
+    def _cannot_learn_name(self, sender: str, channel: Optional[str]) -> bool:
+        """A name that can't become known by itself (it reads as mashed or made up) and isn't trusted where it was seen."""
+        if not sender or sender in ("?", "Unknown") or sender in self.allow_senders \
+                or self.trusted_here(sender, channel or "Public"):
+            return False
+        return noise_name(sender) or name_score(sender, self.name_res, bool(self.cfg.get("punct_names"))) \
+            >= int(self.cfg["name_score_threshold"])
 
     def _grant_trust(self, sender: str, channel: Optional[str], how: str) -> str:
         """Let a name through: on one channel, or everywhere. A separate choice from saying a message was fine."""

@@ -1355,6 +1355,8 @@ async function post(path, body){
   let d={}; try{ d=await r.json(); }catch(e){}
   if(d.confirm){ if(confirm(d.confirm)) return post(path, Object.assign({}, body, {confirm:true})); toast("Nothing changed"); return; }
   if(d.error){ toast(d.error,true); } else { toast(d.message || "Saved"); }
+  if(d.offer_trust && path==="/verdict" && confirm(d.offer_trust.question))
+    return post("/verdict",{verdict:"not_spam",sender:d.offer_trust.sender,text:body.text,path:body.path,packet:body.packet,channel:d.offer_trust.channel,status:"trust",trust:d.offer_trust.channel?"channel":"everywhere",confirm:true});
   await Promise.all([load(true), (typeof PAGE!=="undefined"&&PAGE==="messages")?qLoad():null]);
 }
 function act(el){ post(el.dataset.p, JSON.parse(el.dataset.b)); }
