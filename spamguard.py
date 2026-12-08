@@ -12895,8 +12895,9 @@ class SpamGuard:
             # Blind to genuine messages held until you mark some: a guess may firm the level up a little while spam is
             # heavy, but never past the early cap, and never eases it below Balanced (or below where you left it).
             target = max(min(target, self.PREVIEW_EARLY_CAP), min(cur, 50))
+        # Only fine marks on messages SpamGuard held or stopped: marking ordinary chat that went out unheld as fine says
+        # nothing about this level being too tight, so it must not stop Auto from tightening (6.66.0).
         fine = [t for t in self.genuine_marks if t >= now - 86400]
-        fine += [t for k, t in self.label_at.items() if self.labels.get(k) == "not_spam" and t >= now - 86400]
         newest_fine = max(fine) if fine else 0
         al["seen"] = {"ts": now, "level": cur, "suggested": int(sug), "target": target, "early": bool(pv.get("early"))}
         new, why = None, ""
