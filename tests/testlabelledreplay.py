@@ -69,6 +69,8 @@ leaks3, _ = shape2(True, repeat_discount=True)
 print("same, but a changing number on the end of every post, leaked:", sum(leaks2.values()), "of", sum(sent2.values()),
       "; with the Experimental repeat discount on:", sum(leaks3.values()))
 check(sum(leaks3.values()) <= sum(leaks2.values()), "the Experimental repeat discount never makes the number-on-the-end trick worse")
+# 6.67.0: with the discount on, a changing number on the end gets no further than the same wording repeated plainly
+check(sum(leaks3.values()) <= sum(leaks.values()), "with the discount on, a changing number on the end leaks no more than plain repeats: %d vs %d" % (sum(leaks3.values()), sum(leaks.values())))
 
 # 3. a callsign-style person marked fine
 m = mock(); g = guard(m, floodguard=False); g.apply_settings({"mode": "protect"})

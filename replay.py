@@ -200,6 +200,7 @@ def run(msgs, overrides: dict, channels: dict, quiet_step: float = 0, known_at_s
     state = os.path.join(tempfile.mkdtemp(prefix="sg-replay-"), "state.json")  # a private folder, not a guessable name
     # never the real state file or evidence log, whatever the settings say
     cfg = {"mode": "protect", "vary_limits": False, **overrides, "state_file": state, "evidence_log": False}
+    sg.SpamGuard.VERIFY_ADVERTS = False   # logged adverts are rebuilt without a signature
     g = sg.SpamGuard(cfg)
     g.botsafe_channels |= BOTSAFE   # channels replayed with bot-safe protection
     g._save_state = lambda *a, **k: None  # a replay keeps nothing, and saving was half its running time

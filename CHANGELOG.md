@@ -15,6 +15,21 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.67.0
+
+A bigger round of page work and some small fixes. FloodGuard is now 1.7.5.
+
+- **Airtime charts:** every kind of packet has its own colour, so nothing is grey any more. You can filter the 24 hour chart by kind (quick choices or one at a time), tap a bar to see what that hour went on, and tap a doughnut segment to open it.
+- **"Others" opened up:** the ways in beyond the busiest eight are counted ("12 other ways in") and open as a full list, instead of one grey slice.
+- **Review the numbers:** rows in Most held, the repeaters table and the repeated-message groups now have a Messages button that opens the messages behind them.
+- **A changing number on the end of every post** no longer slips past the repeat holds when the Experimental repeat discount is on, for short and long messages.
+- **Known status:** a message that got through only by a shorter route than the held copies of a name no longer counts towards that name becoming known.
+- **Auto level:** only an answer on a message SpamGuard held or stopped can stop it tightening, whichever way the answer arrives.
+- **Made-up repeater adverts:** a repeater's advert only counts towards the map if its signature is genuine, so invented adverts can no longer make an innocent repeater look like the way spam came in.
+- **Blocks page figures:** the evidence-quality numbers have Show buttons for the messages behind them, plus the time to first catch and names held on more than one day.
+- **Front page:** four plain answers at the top, and a short "this release at a glance" on Health.
+- **Tests:** new checks for the above, a copy-floor learning guard, and airtime entry counts.
+
 ## v6.66.0
 
 Fixes from a red-team run and a week of real traffic, and a few small additions:

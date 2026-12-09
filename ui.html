@@ -402,6 +402,19 @@ body.advanced .stats.adv{display:grid}
 :root{--heat0:#1d8a8c;--heat1:#5fa36a;--heat2:#ad8817;--heat3:#d9731f;--heat4:#b8322a;--c-stop:#009096;--c-let:#c2610c;--c-flood:#6b4fc8;--c-fu:#2f6fb5;--c-fa:#b13a8a;--c-fd:#b3322e;--c-fw:#3d8a3d;--c-used:#9aa7b2;--nav:#e6ecf0;--nav-ink:#18232e;--nav-active:#d3e6e7}
 @media (prefers-color-scheme: dark){:root:not([data-theme=light]){--c-stop:#2ba3a6;--c-let:#cf7a32;--c-flood:#8f78e6;--c-fu:#5d9bd8;--c-fa:#d56ab0;--c-fd:#e0675f;--c-fw:#6dbb6d;--c-used:#5d6b77;--nav:#0f1820;--nav-ink:#cfd8df;--nav-active:#1d3438}}
 :root[data-theme=dark]{--c-stop:#2ba3a6;--c-let:#cf7a32;--c-flood:#8f78e6;--c-fu:#5d9bd8;--c-fa:#d56ab0;--c-fd:#e0675f;--c-fw:#6dbb6d;--c-used:#5d6b77;--nav:#0f1820;--nav-ink:#cfd8df;--nav-active:#1d3438}
+:root{--ak0:#6b4fc8;--ak1:#2f6fb5;--ak2:#b13a8a;--ak3:#009096;--ak4:#c2610c;--ak5:#a68a00;--ak6:#b3322e;--ak7:#3d8a3d;--ak8:#7a4a2a;--ak9:#6f8f1f;--ak10:#1b3a6b;--ak11:#d0507a;--ak12:#1f9fd0;--ak13:#6b7885;}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]){--ak0:#8f78e6;--ak1:#5d9bd8;--ak2:#d56ab0;--ak3:#2ba3a6;--ak4:#cf7a32;--ak5:#d9bf33;--ak6:#e0675f;--ak7:#6dbb6d;--ak8:#b98462;--ak9:#a3c44a;--ak10:#8aa6d8;--ak11:#f08aa8;--ak12:#55c3ee;--ak13:#8896a3;}}
+:root[data-theme=dark]{--ak0:#8f78e6;--ak1:#5d9bd8;--ak2:#d56ab0;--ak3:#2ba3a6;--ak4:#cf7a32;--ak5:#d9bf33;--ak6:#e0675f;--ak7:#6dbb6d;--ak8:#b98462;--ak9:#a3c44a;--ak10:#8aa6d8;--ak11:#f08aa8;--ak12:#55c3ee;--ak13:#8896a3;}
+.chart .ak0{fill:var(--ak0)} .chart .ak1{fill:var(--ak1)} .chart .ak2{fill:var(--ak2)} .chart .ak3{fill:var(--ak3)} .chart .ak4{fill:var(--ak4)} .chart .ak5{fill:var(--ak5)} .chart .ak6{fill:var(--ak6)} .chart .ak7{fill:var(--ak7)} .chart .ak8{fill:var(--ak8)} .chart .ak9{fill:var(--ak9)} .chart .ak10{fill:var(--ak10)} .chart .ak11{fill:var(--ak11)} .chart .ak12{fill:var(--ak12)} .chart .ak13{fill:var(--ak13)}
+.sw-ak0{background:var(--ak0)} .sw-ak1{background:var(--ak1)} .sw-ak2{background:var(--ak2)} .sw-ak3{background:var(--ak3)} .sw-ak4{background:var(--ak4)} .sw-ak5{background:var(--ak5)} .sw-ak6{background:var(--ak6)} .sw-ak7{background:var(--ak7)} .sw-ak8{background:var(--ak8)} .sw-ak9{background:var(--ak9)} .sw-ak10{background:var(--ak10)} .sw-ak11{background:var(--ak11)} .sw-ak12{background:var(--ak12)} .sw-ak13{background:var(--ak13)}
+.plain4{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:8px 0}.p4{border:1px solid var(--line);border-radius:8px;padding:10px 12px}.p4 dt{font-weight:700;margin:0 0 4px}.p4 dd{margin:0}.p4 a{color:var(--ink)}.p4-warn{border-left:4px solid var(--amber)}.p4-ok{border-left:4px solid var(--field)}
+.donut[data-dn]{cursor:default}
+.airfilt{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.fk{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--ink);font:inherit;cursor:pointer}
+.fk:hover{background:var(--signal-tint)} .fk[aria-pressed=false]{color:var(--soft);border-style:dashed} .fk[aria-pressed=false] .nm{text-decoration:line-through}
+.fk.preset{border-style:dashed} .fk.preset[aria-pressed=true]{border-style:solid;font-weight:700}
+.chart .hit[data-hr]{cursor:pointer}
+.hourbox{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0}
 .app{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
 .side{--ink:var(--nav-ink);--soft:color-mix(in srgb,var(--nav-ink) 88%,var(--nav));--panel:color-mix(in srgb,var(--nav-ink) 12%,var(--nav));--paper:var(--nav);position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--nav);color:var(--nav-ink);border-right:1px solid var(--line);padding:14px 10px 20px;display:flex;flex-direction:column;gap:2px}
 .side .brand{padding:4px 8px 14px;font-size:1.03125rem}
@@ -866,6 +879,10 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <p class="explain" id="protWhy" hidden></p>
   <dl class="prot-parts" id="protParts"></dl>
 </section>
+<section id="plainSec">
+  <h2>In plain words</h2>
+  <dl class="plain4" id="plain4"></dl>
+</section>
 <section id="kpiSec">
   <div class="health-head"><h2>Spam at a glance</h2><span class="explain" id="kpiSince"></span></div>
   <dl class="kpis" id="kpis"></dl>
@@ -1234,6 +1251,8 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 <div class="page" data-page="health"><section id="healthSec">
   <div class="health-head"><h2>Health</h2><span id="hPill"></span></div>
   <p class="explain" id="hLine"></p>
+  <h3>This release at a glance</h3>
+  <dl class="stats" id="hRelease"></dl>
   <ul class="hlist" id="hIssues"></ul>
   <dl class="stats" id="hStats"></dl>
   <dl class="stats adv" id="hStatsAdv"></dl>
@@ -1681,6 +1700,16 @@ function renderHealth(d){
       return `<li class="warn">${esc(x)}${cmd?`<div class="cmdbox"><code>${esc(cmd)}</code><button class="quiet" data-cmd="${esc(cmd)}" onclick="copyCmd(this)">Copy command</button></div>`:""}</li>`;}).join("")
     +(h.openhop_rulecheck_fix===false&&h.can_apply_fix?`<li class="warn">${btn("Apply openHop fix","/openhop_fix",{},"go")}</li>`:"");
   const st=(k,v)=>`<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  // One summary for a returning operator (6.67.0): processing, engines, saving, Experimental settings, warnings, history. Reading only.
+  { const pt=((d.protection||{}).parts||[]), by=n=>pt.find(p=>p.part===n)||{}, ex=d.experimental_on||[], warn=pt.filter(p=>p.state==="bad"||p.state==="warn").length+(h.problems||[]).length,
+      ql=d.quality||{}, since=(d.metrics||{}).since;
+    $("#hRelease").innerHTML=
+      st("Processing",by("check").state==="ok"?"Running":"Stopped")+
+      st("Engines",`${esc(by("mode").text||"–")}; FloodGuard ${esc((by("floodguard").text||"–").toLowerCase())}`)+
+      st("Saving what it learnt",h.save_ms!=null?`${fmtN(h.save_ms)} ms, last save fine`:"–")+
+      st("Experimental settings on",ex.length?`${ex.length}: ${esc(ex.join("; "))}`:"None")+
+      st("Warnings",warn?`${warn} to look at below and in Protection`:"None")+
+      st("History",ql.from==="memory"?"Incomplete: the evidence log is off, so reports only cover what is still in memory":since&&now-since<7*86400?"Counting since "+new Date(since*1000).toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+", so weekly figures are partial":"Complete for the last 7 days"); }
   const rules=h.rules_expected==null?"–":(h.rules_seen===h.rules_expected?`${h.rules_expected}, all in place`:`${h.rules_seen} of ${h.rules_expected}`);
   $("#hStats").innerHTML=
     st("openHop", h.openhop_ok?`answering${h.openhop_ms!=null?" ("+h.openhop_ms+" ms)":""}`:"not answering")+
@@ -1725,11 +1754,14 @@ function renderBlocks(d){
   $("#qualSec").hidden=!(ql.read>0);
   if(ql.read>0){
     const fam={hop:"Route blocks",route:"Route blocks",stem:"Route blocks",suffix:"Unknown repeaters",text:"Message text",words:"Word sets",links:"Links",lockdown:"Lockdown",ptype:"Flood holds",other:"Other"};
-    $("#qualList").innerHTML=`<dt>Messages read</dt><dd>${fmtN(ql.read)}, of which ${fmtN(ql.caught)} held or blocked</dd>
+    const pkb=(ids,title,label)=>ids&&ids.length?` <button type="button" class="quiet" data-msgs="${esc(JSON.stringify({packets:ids,title}))}">${label||"Show them"}</button>`:"", pk=ql.packets||{}, dl=ql.delay||{};
+    $("#qualList").innerHTML=`<dt>Messages read</dt><dd>${fmtN(ql.read)}, of which ${fmtN(ql.caught)} held or blocked${pkb(pk.caught,"Held or blocked this week","Show held")}</dd>
       <dt>You answered</dt><dd>${fmtN(qa.spam||0)} spam and ${fmtN(qa.not_spam||0)} not spam</dd>
-      <dt>Spam that got through</dt><dd>at least ${fmtN(ql.missed)}${ql.through_before_first_catch?`, ${fmtN(ql.through_before_first_catch)} of them before the first catch of that name`:""}</dd>
-      <dt>Genuine messages held</dt><dd>at least ${fmtN(ql.wrongly_held)}</dd>`;
-    $("#qualFam").innerHTML=(ql.families||[]).map(f=>`<li><div><div class="what">${esc(fam[f.kind]||String(f.kind).replace(/^./,c=>c.toUpperCase()))}</div><div class="why">Caught ${fmtN(f.caught)}. You said ${fmtN(f.spam)} ${f.spam===1?"was":"were"} spam and ${fmtN(f.genuine)} ${f.genuine===1?"was":"were"} not spam.</div></div></li>`).join("");
+      <dt>Spam that got through</dt><dd>at least ${fmtN(ql.missed)}${ql.through_before_first_catch?`, ${fmtN(ql.through_before_first_catch)} of them before the first catch of that name`:""}${pkb(pk.missed,"Spam you marked that got through")}</dd>
+      <dt>Genuine messages held</dt><dd>at least ${fmtN(ql.wrongly_held)}${pkb(pk.wrong,"Genuine messages that were held")}</dd>
+      ${dl.names?`<dt>Time to first catch</dt><dd>Middle ${dur(dl.median_s)}, longest ${dur(dl.longest_s)}, for ${fmtN(dl.names)} name${dl.names===1?"":"s"} you called spam, counted from when each was first heard here${dl.never_caught?`. ${fmtN(dl.never_caught)} never caught`:""}</dd>`:""}
+      ${ql.repeat_names?`<dt>Names held on more than one day</dt><dd>${fmtN(ql.repeat_names)}. A name is not a person: it only says the same name came back.</dd>`:""}`;
+    $("#qualFam").innerHTML=(ql.families||[]).map(f=>`<li><div><div class="what">${esc(fam[f.kind]||String(f.kind).replace(/^./,c=>c.toUpperCase()))}</div><div class="why">Caught ${fmtN(f.caught)}. You said ${fmtN(f.spam)} ${f.spam===1?"was":"were"} spam and ${fmtN(f.genuine)} ${f.genuine===1?"was":"were"} not spam.${pkb(f.genuine_packets,"Genuine messages held by "+(fam[f.kind]||f.kind).toLowerCase(),"Show the not spam")}</div></div></li>`).join("");
     $("#qualHint").textContent=(qn?"":"You have not answered any messages in this time, so nothing can be said about misses or wrong holds yet. ")+(ql.from==="memory"?"The evidence log is off, so this only covers what SpamGuard still holds in memory. ":"")+"These figures never change or switch off a rule on their own.";
   }
   const adv=document.body.classList.contains("advanced");
@@ -1835,11 +1867,12 @@ function renderReplayWatch(d){
 /* ---------- most held, last 7 days ---------- */
 function renderMostHeld(d){
   const list=((d.metrics||{}).most_held)||[];
-  const head=`<tr><th>Name</th><th class="num">Copies held</th><th class="num">Messages a day</th><th class="num">Days heard</th><th class="num">Held today</th></tr>`;
+  const head=`<tr><th>Name</th><th class="num">Copies held</th><th class="num">Messages a day</th><th class="num">Days heard</th><th class="num">Held today</th><th><span class="sr-only">Review</span></th></tr>`;
   $("#mostHeld").innerHTML=head+(list.length?list.map(r=>`<tr><td class="lead-cell">${esc(r.name)}${r.also&&r.also.length?`<div class="explain">also sent as ${esc(r.also.join(", "))}</div>`:""}</td>
     <td class="num" data-label="Copies held">${fmtN(r.held)}</td><td class="num" data-label="Messages a day">${fmtN(r.per_day)}</td>
-    <td class="num" data-label="Days heard">${r.days}</td><td class="num" data-label="Held today">${fmtN(r.today)}</td></tr>`).join("")
-    :`<tr><td colspan="5" class="empty">Nobody has had anything held in the last 7 days.</td></tr>`);
+    <td class="num" data-label="Days heard">${r.days}</td><td class="num" data-label="Held today">${fmtN(r.today)}</td>
+    <td class="act-cell"><button type="button" class="quiet" aria-label="Show the messages from ${esc(r.name)}" data-msgs="${esc(JSON.stringify({names:[r.name].concat(r.also||[]).slice(0,12),title:"From "+r.name+(r.also&&r.also.length?" and the names it also used":"")}))}">Messages</button></td></tr>`).join("")
+    :`<tr><td colspan="6" class="empty">Nobody has had anything held in the last 7 days.</td></tr>`);
 }
 
 /* ---------- recent messages ---------- */
@@ -1978,12 +2011,12 @@ function renderAdvanced(d){
   $("#hops").innerHTML=`<tr><th>Repeater</th><th class="num">Messages</th><th class="num">Names</th><th class="num">Made-up names</th><th class="num">New names</th><th class="num">Campaign names</th><th class="num">Caught</th><th></th></tr>`+
     (d.hops.map(h=>`<tr><td class="lead-cell"><span class="route">${esc(h.hop==="DIRECT"?"direct (no repeater)":h.hop)}</span>${h.blocked?"<span class='tag stop'>blocked</span>":""}${h.allowed?"<span class='tag ok'>never block</span>":""}${h.confidence==="ambiguous"?"<span class='tag plain' title='Several repeaters heard here share this code, so it needs more evidence before it is blocked'>shared code</span>":""}${h.signals.length&&!h.blocked&&!h.allowed&&h.hop!=="DIRECT"?"<span class='tag sus'>suspicious</span>":""}</td>
       <td class="num" data-label="Messages">${h.messages}</td><td class="num" data-label="Names">${h.senders}</td><td class="num" data-label="Made-up names">${h.random}</td><td class="num" data-label="New names">${h.new}</td><td class="num" data-label="Campaign names">${h.campaign}</td><td class="num" data-label="Caught">${h.caught}</td>
-      <td class="act-cell">${h.hop==="DIRECT"?"":(h.blocked?"":btn("Block","/block_hop",{hop:h.hop},"quiet"))+(h.allowed?btn("Allow blocking","/unallow_hop",{hop:h.hop},"quiet"):btn("Never block","/allow_hop",{hop:h.hop},"quiet"))}</td></tr>`).join("")
+      <td class="act-cell">${h.hop==="DIRECT"?"":`<button type="button" class="quiet" aria-label="Show the messages that came through ${esc(h.hop)}" data-msgs="${esc(JSON.stringify({codes:[h.hop],title:"Messages through code "+h.hop}))}">Messages</button>`+(h.blocked?"":btn("Block","/block_hop",{hop:h.hop},"quiet"))+(h.allowed?btn("Allow blocking","/unallow_hop",{hop:h.hop},"quiet"):btn("Never block","/allow_hop",{hop:h.hop},"quiet"))}</td></tr>`).join("")
      || `<tr><td colspan="8" class="empty">No messages in the last few minutes.</td></tr>`);
   renderLinks(d);
   $("#campaigns").innerHTML=`<tr><th>Example</th><th class="num">Names</th><th class="num">Messages</th><th class="num">Versions</th><th>Entered via</th><th></th></tr>`+
     (d.campaigns.map(c=>`<tr><td class="msg-text lead-cell">${esc(c.example)}</td><td class="num" data-label="Names">${c.senders}</td><td class="num" data-label="Messages">${c.count}</td><td class="num" data-label="Versions">${c.variants}</td>
-      <td class="route" data-label="Entered via">${esc(Object.entries(c.hops).map(([k,v])=>k+" ("+v+")").join(", "))}</td><td class="act-cell">${btn("Block text","/mark_spam",{text:c.example},"quiet")}</td></tr>`).join("")
+      <td class="route" data-label="Entered via">${esc(Object.entries(c.hops).map(([k,v])=>k+" ("+v+")").join(", "))}</td><td class="act-cell"><button type="button" class="quiet" aria-label="Show the messages in this group" data-msgs="${esc(JSON.stringify({q:String(c.example).slice(0,40),title:"Messages like this one"}))}">Messages</button>${btn("Block text","/mark_spam",{text:c.example},"quiet")}</td></tr>`).join("")
      || `<tr><td colspan="6" class="empty">No groups of repeated messages right now.</td></tr>`);
   const chips=(arr,path,field)=>arr.map(x=>`<span class="chip">${esc(x)}${btn("✕",path,{[field]:x})}</span>`).join("")||`<span class="explain">None</span>`;
   $("#trustHops").innerHTML=chips(d.allow.hops,"/unallow_hop","hop");
@@ -2213,6 +2246,7 @@ const QLOOK={stopped:["Stopped","var(--signal)"],held:["Stopped, may be real","v
 let Q={status:"review",auto:true,q:"",group:true,days:1,codes:[],names:[],packets:[],title:"",limit:100,sel:-1,inc:null,ticks:{},data:null,busy:false,t:0};
 function showMsgs(spec){
   Q.codes=spec.codes||[]; Q.names=spec.names||[]; Q.packets=spec.packets||[]; Q.title=spec.title||""; Q.status="all"; Q.auto=false; Q.days=7; Q.sel=-1; Q.ticks={};
+  Q.q=spec.q||""; $("#qFind").value=Q.q;   // 6.67.0: a table row can open the messages behind it by words too
   $("#qDays").value="7";
   if(location.hash.split("?")[0]!=="#/messages") location.hash="#/messages"; else qLoad();
 }
@@ -2720,15 +2754,26 @@ function renderFloodNav(d){
   const noise=jm.since&&jm.rise!=null?`<div class="callout"><span><strong>Interference on the radio.</strong> Noise is ${Math.round(jm.rise)} dB above normal, so this repeater hears only about ${jm.range}% as far as usual.</span>${lnk}</div>`:"";
   c.innerHTML=flood+noise;
 }
-const AIR_KIND={"channel messages":"k0","adverts":"k1","requests":"k2","anonymous requests":"k3","group data":"k4"};   // one colour per kind everywhere
+const AIR_KIND={"channel messages":"ak0","adverts":"ak1","requests":"ak2","anonymous requests":"ak3","group data":"ak4","direct messages":"ak5","path updates":"ak6","responses":"ak7","acknowledgements":"ak8","control":"ak9","traces":"ak10","multipart":"ak11","custom":"ak12"};   // one colour per kind everywhere (6.67.0: none left grey)
 let AIRV=null, AIRFG=null;   // which drill-down is open on FloodGuard's airtime section: null, {k:"kind"} or {e:"way in"}
-const AIRVAR={k0:"var(--c-flood)",k1:"var(--c-fu)",k2:"var(--c-fa)",k3:"var(--c-stop)",k4:"var(--c-let)",k5:"var(--c-used)",k6:"var(--c-fd)",k7:"var(--c-fw)"};
+const AIRVAR={}; for(let i=0;i<14;i++) AIRVAR["ak"+i]=`var(--ak${i})`;
+let AIRSL={}, AIRSHOW=null, AIRHOUR=null;   // donut slices for tapping; the kinds shown on the 24 hour chart (null = all); the hour opened there
 // Kinds without a colour of their own share three neutral ones, the same for a kind wherever it appears. Each is
 // still shown on its own (6.66.0, UTI Stage A): nothing is summed into "Other".
-const airKindCls=k=>{ if(AIR_KIND[k]) return AIR_KIND[k]; let h=0; for(const ch of String(k)) h=(h*31+ch.charCodeAt(0))>>>0; return ["k5","k6","k7"][h%3]; };
+const airKindCls=k=>AIR_KIND[k]||"ak13";   // a kind nobody has named yet shares the one slate colour, and is still shown and labelled on its own
+const AIR_PRESETS=[["All",null],["Messages",["channel messages","direct messages","group data"]],["Adverts",["adverts"]],["Requests",["requests","anonymous requests","responses"]],["Housekeeping",["path updates","acknowledgements","traces","control","multipart","custom"]]];
+function airFilt(w){ const all=(AIRFG&&AIRFG.breakdown&&AIRFG.breakdown.kinds||[]).map(x=>x.kind);
+  if(w&&w.preset!=null){ const p=AIR_PRESETS[w.preset][1]; AIRSHOW=p?new Set(p):null; } else if(w&&w.kind){ const cur=AIRSHOW?new Set(AIRSHOW):new Set(AIRHRS_KINDS); if(cur.has(w.kind)) cur.delete(w.kind); else cur.add(w.kind); AIRSHOW=(cur.size===0||cur.size>=AIRHRS_KINDS.length)?null:cur; }
+  AIRHOUR=null; if(AIRFG) renderAirBreakdown(AIRFG,true);
+  const f=w&&w.kind?document.querySelector(`[data-fk="${CSS.escape(w.kind)}"]`):w&&w.preset!=null?document.querySelector(`[data-fp="${w.preset}"]`):null; if(f) f.focus({preventScroll:true}); }
+let AIRHRS_KINDS=[];
+function airHour(t){ AIRHOUR=(AIRHOUR===t)?null:t; if(AIRFG) renderAirBreakdown(AIRFG,true); const f=$("#airHour"); if(f&&AIRHOUR!=null) f.scrollIntoView({block:"nearest"}); }
+function donutAt(ev,el){ const r=el.getBoundingClientRect(), dx=ev.clientX-(r.left+r.width/2), dy=ev.clientY-(r.top+r.height/2), rad=Math.hypot(dx,dy), R=r.width/2;
+  if(rad>R||rad<R*0.58) return null; let a=Math.atan2(dx,-dy)/(2*Math.PI)*100; if(a<0) a+=100; let c=0;
+  for(const x of (AIRSL[el.dataset.dn]||[])){ c+=x.share; if(a<c) return x; } return null; }
 function airGo(v){ AIRV=v; if(AIRFG) renderAirBreakdown(AIRFG,true); const s=$("#airKindSec"); if(s){ s.scrollIntoView({block:"start",behavior:reduceMotion()?"auto":"smooth"}); const f=s.querySelector("[data-airfocus]"); if(f) f.focus({preventScroll:true}); } }
-function airDonut(slices,mid,sub,aria){ let a=0; const g=slices.map((x,i)=>{ const s0=a; a+=x.share; const gap=i&&slices[i-1].c===x.c&&x.share>1?0.6:0; return (gap?`var(--line) ${s0}% ${s0+gap}%,`:"")+`${AIRVAR[x.c]} ${s0+gap}% ${a}%`; }).join(",");
-  return `<div class="donut" role="img" aria-label="${esc(aria)}" style="background:conic-gradient(${g}${a<100?`,var(--line) ${a}% 100%`:""})"><div><b>${esc(mid)}</b><span>${esc(sub)}</span></div></div>`; }
+function airDonut(slices,mid,sub,aria,dn){ AIRSL[dn]=slices; let a=0; const g=slices.map((x,i)=>{ const s0=a; a+=x.share; const gap=i&&slices[i-1].c===x.c&&x.share>1?0.6:0; return (gap?`var(--line) ${s0}% ${s0+gap}%,`:"")+`${AIRVAR[x.c]} ${s0+gap}% ${a}%`; }).join(",");
+  return `<div class="donut" data-dn="${dn}" role="img" aria-label="${esc(aria)}" style="background:conic-gradient(${g}${a<100?`,var(--line) ${a}% 100%`:""})"><div><b>${esc(mid)}</b><span>${esc(sub)}</span></div></div>`; }
 function airLegend(slices){ return `<div class="dleg">${slices.map(x=>x.go?`<button type="button" onclick='airGo(${JSON.stringify(x.go)})'><i class="sw sw-${x.c}" aria-hidden="true"></i><span class="nm">${x.html||esc(x.name)}</span><b>${x.share}%</b><span aria-hidden="true" class="chev">›</span></button>`:`<div class="row"><i class="sw sw-${x.c}" aria-hidden="true"></i><span class="nm">${x.html||esc(x.name)}</span><b>${x.share}%</b><span class="chev"></span></div>`).join("")}</div>`; }
 function airBars(rows,cls,mono){ return `<div class="hbars">${rows.map((r,i)=>`<button type="button" class="hbar" onclick='airGo(${JSON.stringify(r.go)})'><span class="${mono?"route":""}">${esc(r.name)}</span><span class="tr" aria-hidden="true"><i class="sw-${cls||r.c}" style="width:${Math.max(2,Math.round(100*r.share/(rows[0].share||1)))}%"></i></span><b>${r.share}%</b></button>`).join("")}</div>`; }
 // openHop's listen-before-talk readings: how often a send had to wait for a clear channel. Shown only.
@@ -2743,7 +2788,7 @@ function renderAirBreakdown(fg,force){
   if(!b||!b.packets){ el.innerHTML=`<p class="empty">Nothing heard in the last hour.</p>`; return; }
   const sec=x=>x>=60?`${(x/60).toFixed(1)} min`:`${x} s`, cd=x=>x==="direct"?"heard directly":`<span class="route">${esc(x)}</span>`;
   const cap=k=>k[0].toUpperCase()+k.slice(1);
-  const ecls=["k0","k1","k2","k3","k4"], ent=b.entry.slice(0,5).map((r,i)=>({...r,c:ecls[i]}));
+  const ecls=["ak0","ak1","ak2","ak3","ak4","ak5","ak6","ak7"], ent=b.entry.slice(0,8).map((r,i)=>({...r,c:ecls[i]})), nWays=b.entry_total||b.entry.length;
   const kc=airKindCls;
   const back=`<nav class="crumb" aria-label="Where you are"><button type="button" class="quietlink" onclick="airGo(null)">‹ All airtime</button></nav>`;
   const cwRow=r=>`<li><span class="what">${esc(cap(r.kind))} from ${r.anon?"key":"code"} <span class="route">${esc(r.from)}</span>${r.to_me?" to this repeater":r.to?` to <span class="route">${esc(r.to)}</span>`:""}</span><span class="why">every ${r.every} s, ${fmtN(r.packets)} times, via ${cd(r.entry)}. Often an app polling for telemetry.</span></li>`;
@@ -2766,6 +2811,12 @@ function renderAirBreakdown(fg,force){
     <h4>What it carried</h4>${airBars((en.mix||[]).map(m=>({name:cap(m.name),share:m.share,c:kc(m.name),go:{k:m.name}})))}
     ${cw.length?`<h4>Sent like clockwork</h4><ul class="rows">${cw.map(cwRow).join("")}</ul>${cwNote}`:""}
     ${hl.length?`<h4>Congestion holds</h4><ul class="rows">${hl.map(x=>`<li><span class="what">${esc(x.label)}${x.active?"<span class='tag would'>held now</span>":x.watch?"<span class='tag plain'>would hold</span>":""}</span><span class="why">${x.share}% of the airtime while the radio was ${x.busy}% busy, last ${ago(x.last)}</span></li>`).join("")}</ul>`:""}`;
+  } else if(AIRV&&AIRV.all){
+    h=`${back}
+    <h3 class="sub" tabindex="-1" data-airfocus>All ways in</h3><p class="explain">${fmtN(nWays)} repeater${nWays===1?"":"s"} carried the last hour's airtime${b.entry.length<nWays?`; the busiest ${b.entry.length} are listed`:""}. Tap one to see what it carried.</p>
+    ${airBars(b.entry.map((r,i)=>({name:r.hop==="direct"?"heard directly":r.hop,share:r.share,c:ecls[i]||"ak13",go:{e:r.hop}})),null,true)}
+    <details class="chart-data" open><summary>Show the numbers</summary><div class="scroll"><table><caption class="sr-only">Every way in</caption><tr><th scope="col">First repeater</th><th scope="col">Mostly</th><th scope="col" class="num">Packets</th><th scope="col" class="num">Airtime</th><th scope="col" class="num">Share</th></tr>
+    ${b.entry.map(r=>`<tr><td>${cd(r.hop)}</td><td>${esc(r.main)}</td><td class="num">${fmtN(r.packets)}</td><td class="num">${sec(r.airtime_s)}</td><td class="num">${r.share}%</td></tr>`).join("")}</table></div></details>`;
   } else {
     AIRV=null;
     // every kind on its own, named kinds first, then the rest by airtime (UTI Stage A)
@@ -2773,25 +2824,25 @@ function renderAirBreakdown(fg,force){
       .map(x=>({c:kc(x.kind),name:cap(x.kind),share:x.share,go:{k:x.kind}})).filter(x=>x.share>0);
     const tiny=b.kinds.filter(x=>x.packets&&!x.share).length;
     const es=ent.map(r=>({c:r.c,name:r.hop==="direct"?"heard directly":r.hop,html:`${r.hop==="direct"?"heard directly":`<span class="route">${esc(r.hop)}</span>`} <span class="explain">${esc(r.main)}</span>`,share:r.share,go:{e:r.hop}}));
-    const er=100-es.reduce((a,x)=>a+x.share,0); if(er>0&&b.entry.length>5) es.push({c:"k5",name:"Others",share:er,go:null});
+    const er=100-es.reduce((a,x)=>a+x.share,0), nRest=nWays-ent.length; if(nRest>0&&er>0) es.push({c:"ak13",name:`${nRest} other way${nRest===1?"":"s"} in`,share:er,go:{all:1}});
     const worth=[];
     const an=(b.anon||[])[0], antot=(b.kinds.find(x=>x.ptype===7)||{}).packets||0;
     if(an&&antot&&an.packets>=0.25*antot) worth.push({go:{k:"anonymous requests"},t:`<b>One device sent ${Math.round(100*an.packets/antot)}% of the anonymous requests</b> (key <span class="route">${esc(an.key)}</span>), via ${cd(an.entry)}.`});
     (b.clockwork||[]).slice(0,2).forEach(r=>worth.push({go:{k:r.kind},t:`<b>${r.anon?"Key":"Code"} <span class="route">${esc(r.from)}</span> sends ${esc(r.kind)} every ${r.every} s</b>${r.to_me?" to this repeater":""}, often an app reading telemetry.`}));
     h=`<p class="explain">${fmtN(b.packets)} packets, ${sec(b.airtime_s)} of airtime.${b.me?` ${fmtN(b.to_me)} request${b.to_me===1?"":"s"} addressed to this repeater's code.`:""} Tap a kind or a repeater for the detail.</p>${lbtLine(b)}
     <div class="drill2">
-      <div><h4>By kind of packet</h4><div class="dwrap">${airDonut(ks,sec(b.airtime_s).replace(" min","").replace(" s",""),b.airtime_s>=60?"minutes":"seconds","Airtime by kind: "+ks.map(x=>`${x.name} ${x.share}%`).join(", "))}${airLegend(ks)}</div>
+      <div><h4>By kind of packet</h4><div class="dwrap">${airDonut(ks,sec(b.airtime_s).replace(" min","").replace(" s",""),b.airtime_s>=60?"minutes":"seconds","Airtime by kind: "+ks.map(x=>`${x.name} ${x.share}%`).join(", "),"kind")}${airLegend(ks)}</div>
         <details class="chart-data"><summary>Show the numbers</summary><div class="scroll"><table><caption class="sr-only">Airtime by kind of packet</caption><tr><th scope="col">Kind</th><th scope="col" class="num">Packets</th><th scope="col" class="num">Airtime</th><th scope="col" class="num">Share</th></tr>
         ${b.kinds.map(x=>`<tr><td>${esc(cap(x.kind))}</td><td class="num">${fmtN(x.packets)}</td><td class="num">${sec(x.airtime_s)}</td><td class="num">${x.share}%</td></tr>`).join("")}</table></div></details>
         ${tiny?`<p class="explain">${tiny} kind${tiny===1?"":"s"} used under half a percent of the airtime, so ${tiny===1?"it is":"they are"} in the numbers but too small to draw.</p>`:""}
         <p class="explain">Shares are rounded, so they may not add up to exactly 100. A damaged packet whose kind can't be read counts in the total airtime but in no kind.</p></div>
-      <div><h4>By the repeater it came in through</h4><div class="dwrap">${airDonut(es,String(b.entry.length),b.entry.length===1?"way in":"ways in","Airtime by the repeater it came in through: "+es.map(x=>`${x.name} ${x.share}%`).join(", "))}${airLegend(es)}</div>
+      <div><h4>By the repeater it came in through</h4><div class="dwrap">${airDonut(es,String(nWays),nWays===1?"way in":"ways in","Airtime by the repeater it came in through: "+es.map(x=>`${x.name} ${x.share}%`).join(", "),"way")}${airLegend(es)}</div>
         <details class="chart-data"><summary>Show the numbers</summary><div class="scroll"><table><caption class="sr-only">Airtime by the repeater it came in through</caption><tr><th scope="col">First repeater</th><th scope="col">Mostly</th><th scope="col" class="num">Packets</th><th scope="col" class="num">Share</th></tr>
         ${b.entry.map(r=>`<tr><td>${cd(r.hop)}</td><td>${esc(r.main)}</td><td class="num">${fmtN(r.packets)}</td><td class="num">${r.share}%</td></tr>`).join("")}</table></div></details></div>
     </div>
     ${worth.length?`<h4>Worth a look</h4><div class="worth">${worth.map(w=>`<button type="button" onclick='airGo(${JSON.stringify(w.go)})'><span>${w.t}</span><span aria-hidden="true" class="chev">›</span></button>`).join("")}</div>`:""}
     ${b.radios&&b.radios.length?`<h4>By radio</h4><p class="explain">openHop says which of this repeater's radios heard each packet.</p><div class="scroll"><table><caption class="sr-only">Airtime by receiving radio</caption><tr><th scope="col">Radio</th><th scope="col" class="num">Packets</th><th scope="col" class="num">Airtime</th><th scope="col" class="num">Busy</th></tr>${b.radios.map(r=>`<tr><td>${esc(r.radio)}</td><td class="num">${fmtN(r.packets)}</td><td class="num">${sec(r.airtime_s)}</td><td class="num">${r.busy}%</td></tr>`).join("")}</table></div>`:""}
-    ${b.hours&&b.hours.length>1?`<h4>By kind, last 24 hours</h4><p class="explain">Seconds of airtime each hour.</p><div class="legend" id="airKindLegend"></div><div class="chart" id="chartAirKind" role="img"></div>`:""}
+    ${b.hours&&b.hours.length>1?`<h4>By kind, last 24 hours</h4><p class="explain">Seconds of airtime each hour. Choose which kinds to show, or tap a bar to see what that hour went on.</p><div id="airKindLegend"></div><div id="airHour" aria-live="polite"></div><div class="chart" id="chartAirKind" role="img"></div>`:""}
     ${b.holds&&b.holds.length?`<h4>Congestion holds${fg.source_holds==="watch"?" (watch only)":""}</h4><ul class="rows">${b.holds.map(x=>`<li><span class="what"><span class="route">${esc(x.hop)}</span> ${esc(x.label)}${x.active?"<span class='tag would'>held now</span>":x.watch?"<span class='tag plain'>would hold</span>":""}</span><span class="why">${x.share}% of the airtime while the radio was ${x.busy}% busy, last ${ago(x.last)}${x.times>1?`, ${x.times} times today`:""}</span></li>`).join("")}</ul>`:""}`;
   }
   el.innerHTML=h;
@@ -2808,13 +2859,22 @@ function renderAirBreakdown(fg,force){
   // every kind on its own (UTI Stage A): named kinds first, then the rest by airtime. A segment's key is its colour
   // plus its place, so kinds sharing a neutral colour stay separate bars, tips and table columns.
   const names=Object.keys(tot).filter(nn=>AIR_KIND[nn]).sort((a,c)=>tot[c]-tot[a]).concat(Object.keys(tot).filter(nn=>!AIR_KIND[nn]).sort((a,c)=>tot[c]-tot[a]));
-  const segs=names.map((kk,i)=>[`${airKindCls(kk)} kx${i}`,cap(kk),kk]);
-  $("#airKindLegend").innerHTML=segs.map(x=>`<span><i class="sw sw-${x[0].split(" ")[0]}"></i>${esc(x[1])}</span>`).join("");
-  const rows=[]; for(let t=now-23*3600;t<=now;t+=3600){ const kk=by[t]||{}, r={label:hhm(t),full:hhm(t)};
+  AIRHRS_KINDS=names.slice();
+  const shown=AIRSHOW?names.filter(nn=>AIRSHOW.has(nn)):names;
+  const segs=shown.map((kk,i)=>[`${airKindCls(kk)} kx${i}`,cap(kk),kk]);
+  const same=(a,b2)=>a.length===b2.size&&a.every(x=>b2.has(x));
+  $("#airKindLegend").innerHTML=`<div class="airfilt" role="group" aria-label="Quick choices">${AIR_PRESETS.map((pp,i)=>`<button type="button" class="fk preset" data-fp="${i}" aria-pressed="${pp[1]==null?!AIRSHOW:!!AIRSHOW&&same(pp[1],AIRSHOW)}" onclick="airFilt({preset:${i}})"><span class="nm">${pp[0]}</span></button>`).join("")}</div>
+    <div class="airfilt" role="group" aria-label="Kinds of packet to show">${names.map(nn=>`<button type="button" class="fk" data-fk="${esc(nn)}" aria-pressed="${!AIRSHOW||AIRSHOW.has(nn)}" onclick='airFilt({kind:${JSON.stringify(nn)}})'><i class="sw sw-${airKindCls(nn)}" aria-hidden="true"></i><span class="nm">${esc(cap(nn))}</span></button>`).join("")}</div>`;
+  const rows=[]; for(let t=now-23*3600;t<=now;t+=3600){ const kk=by[t]||{}, r={label:hhm(t),full:hhm(t),hr:t};
     segs.forEach(x=>r[x[0]]=Math.round(((kk[x[2]]||[0,0])[1])/1000));
     r.tip=`${hhm(t)}: `+segs.map(x=>`${x[1].toLowerCase()} ${r[x[0]]} s`).join(", "); rows.push(r); }
   columns(ch,rows,{every:6,col:"Hour",unit:"",segs:segs.map(x=>x[0]),cols:segs.map(x=>[x[0],x[1]," s"])});
   ch.setAttribute("aria-label","Seconds of airtime by kind of packet, each hour of the last 24 hours. The numbers are in the table below.");
+  const hb=$("#airHour");
+  if(hb){ const kk=AIRHOUR!=null?by[AIRHOUR]:null;
+    if(kk){ const tl=Object.values(kk).reduce((a,v)=>a+v[1],0)||1, rs=Object.entries(kk).filter(([,v])=>v[1]>0).sort((a,c)=>c[1][1]-a[1][1]);
+      hb.innerHTML=`<div class="hourbox"><h4 tabindex="-1">${esc(hhm(AIRHOUR))}: ${Math.round(tl/1000)} s of airtime</h4><p class="explain">Tap a kind for its detail.</p>${airBars(rs.map(([nm,v])=>({name:`${cap(nm)}, ${Math.round(v[1]/1000)} s, ${fmtN(v[0])} packets`,share:Math.round(100*v[1]/tl),c:airKindCls(nm),go:{k:nm}})))}<button type="button" class="quiet" onclick="airHour(${AIRHOUR})">Close</button></div>`; }
+    else hb.innerHTML=""; }
 }
 function renderLinks(d){
   const el=$("#linksBody"); if(!el) return; const gs=d.campaign_links||[], hid=d.links_hidden||[];
@@ -2925,6 +2985,15 @@ function renderOverview(d){
   renderMove(d);
   const m=d.metrics; if(!m) return; renderLeaks(m);
   const a=m.d1, w=m.d7;
+  // Four plain answers, worked out from what the page already has (6.67.0). Reading only.
+  { const fgm=m.floodguard||{}, sm=d.summary||{}, ql=d.quality||{}, prt=((d.protection||{}).parts||[]).filter(p=>p.state==="bad"||p.state==="warn"), mon=(d.mode||"")!=="protect";
+    const todo=(d.to_review||0)+(prt.length?prt.length:0);
+    const row=(q,state,txt,href)=>`<div class="p4 p4-${state}"><dt>${q}</dt><dd>${href?`<a href="${href}">${txt}</a>`:txt}</dd></div>`;
+    $("#plain4").innerHTML=
+      row("Are we under attack?",sm.attack_now||fgm.acting?"warn":"ok",sm.attack_now?"Yes, spam is arriving in a campaign right now."+(fgm.acting?" FloodGuard is also containing a flood.":""):fgm.acting?"A flood, and FloodGuard is containing it.":"No sign of one in the last hour.","#/blocks")+
+      row("Is it being handled?",mon?"warn":"ok",mon?`Monitor only: ${fmtN(a.c)} would have been stopped in 24 hours, nothing is blocked.`:`${fmtN(a.c)} spam stopped in 24 hours${a.x?`, ${fmtN(a.x)} looked like spam but got through`:""}.`,"#/messages?f=stopped")+
+      row("Is genuine traffic affected?",ql.wrongly_held?"warn":"ok",ql.read>0?(ql.wrongly_held?`At least ${fmtN(ql.wrongly_held)} genuine message${ql.wrongly_held===1?"":"s"} held this week, from your answers.`:"None you have told us about this week."):"Not known yet: answer a few messages to find out.","#/blocks")+
+      row("Is there anything for me to do?",todo?"warn":"ok",todo?`${d.to_review?`${fmtN(d.to_review)} message${d.to_review===1?"":"s"} to review`:""}${d.to_review&&prt.length?" and ":""}${prt.length?`${prt.length} thing${prt.length===1?"":"s"} to look at in Protection`:""}.`:"No, nothing is waiting.",d.to_review?"#/messages?f=review":""); }
   const tile=(t,v,sub,cls,go,href)=>`<div${cls?` class="${cls}"`:""}><dt>${t.replace(/ (h|days)\b/g,"&nbsp;$1")}</dt><dd>${go||href?`<a class="tile-go" href="${href||"#/messages?f="+go}" aria-label="${esc(v)} ${esc(t)}: show them">${v}</a>`:v}<small>${String(sub||"").replace(/ (h|days)\b/g,"&nbsp;$1")}</small></dd></div>`;
   $("#kpis").innerHTML=
     tile("Spam stopped, 24 h",fmtN(a.c),`${fmtN(w.c)} in 7 days`,"","stopped")+
@@ -3003,7 +3072,7 @@ function columns(el,rows,opt){
     const x0=L+i*band+(band-w)/2, on=segs.filter(k=>r[k]>0);
     let at=base;
     on.forEach((k,j)=>{ const h=base-y(r[k]); if(j) at-=2; g+=`<path class="${k}" d="${barPath(x0,at-h,w,h,j===on.length-1?4:0)}"/>`; at-=h; });
-    g+=`<rect class="hit" x="${L+i*band}" y="${T}" width="${band}" height="${base-T}" data-tip="${esc(r.tip)}"/>`;
+    g+=`<rect class="hit" x="${L+i*band}" y="${T}" width="${band}" height="${base-T}" data-tip="${esc(r.tip)}"${r.hr!=null?` data-hr="${r.hr}"`:""}/>`;
     if(i%opt.every===0) g+=`<text class="ax" x="${x0+w/2}" y="${H-3}" text-anchor="middle">${esc(r.label)}</text>`;
   });
   el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${g}</svg>`;
@@ -3051,8 +3120,15 @@ function drawBusy(el,m,fg,hh){
   el.setAttribute("aria-label",rows.some(r=>r.bz!=null)?`How busy the radio was, per hour, last 24 hours. Busiest: ${pk.bz}% at ${pk.full}.${fg.enabled?` FloodGuard steps in at ${fg.level}%.`:""} The numbers are in the table below.`:"How busy the radio was: not measured yet.");
   return rows.some(r=>r.bz!=null);
 }
+document.addEventListener("click",e=>{
+  const h=e.target.closest&&e.target.closest("#chartAirKind .hit[data-hr]"); if(h){ airHour(+h.dataset.hr); return; }
+  const d=e.target.closest&&e.target.closest(".donut[data-dn]"); if(d){ const x=donutAt(e,d); if(x&&x.go) airGo(x.go); }
+});
 document.addEventListener("mousemove",e=>{
-  const t=$("#tip"), h=e.target.closest&&e.target.closest(".hit");
+  const t=$("#tip"), dn=e.target.closest&&e.target.closest(".donut[data-dn]");
+  if(dn){ const x=donutAt(e,dn); dn.style.cursor=x&&x.go?"pointer":"default";
+    if(x){ t.textContent=`${x.name}: ${x.share}%${x.go?". Tap for the detail":""}`; t.style.left=e.clientX+"px"; t.style.top=(e.clientY-10)+"px"; t.style.position="fixed"; t.classList.add("show"); return; } }
+  const h=e.target.closest&&e.target.closest(".hit");
   if(!h){ t.classList.remove("show"); return; }
   t.textContent=h.dataset.tip; t.style.left=e.clientX+"px"; t.style.top=(e.clientY-10)+"px"; t.style.position="fixed"; t.classList.add("show");
 });

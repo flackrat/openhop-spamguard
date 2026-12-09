@@ -87,10 +87,44 @@ async def main():
                 check(await pg.locator("#airKindSec .donut").count()==2,f"{tag}: and back")
                 segs=await pg.eval_on_selector_all("#chartAirKind path","s=>[...new Set(s.map(x=>x.getAttribute('class')))].sort()")
                 cls={c for x in segs for c in x.split() if not c.startswith("kx")}
-                check({"k0","k1","k2","k3"}<=cls and len({x for x in segs})>=7,f"{tag}: the 24-hour chart has a bar per kind: {segs}")
-                leg=await pg.eval_on_selector_all("#airKindLegend span","s=>s.map(x=>x.textContent)")
+                check({"ak0","ak1","ak2","ak3"}<=cls and len({x for x in segs})>=7,f"{tag}: the 24-hour chart has a bar per kind: {segs}")
+                leg=await pg.eval_on_selector_all("#airKindLegend button[data-fk]","s=>s.map(x=>x.textContent.trim())")
                 # 6.66.0, UTI Stage A: every kind on its own, nothing summed into Other (7 kinds in the made-up day)
                 check(len(leg)==7 and not any(x.strip() in ("Other","Other kinds") for x in leg),f"{tag}: every kind in the 24-hour legend, no Other: {leg}")
+                # 6.67.0: nothing grey. Every kind has its own colour, the chips filter the chart, a bar opens its hour, a doughnut segment opens its kind
+                fills=await pg.eval_on_selector_all("#airKindLegend button[data-fk] i.sw","s=>s.map(x=>getComputedStyle(x).backgroundColor)")
+                check(len(fills)==7 and len(set(fills))==7,f"{tag}: each of the seven kinds has its own colour: {fills}")
+                await pg.locator("#airKindLegend .preset",has_text="Housekeeping").click(); await pg.wait_for_timeout(300)
+                hc=await pg.eval_on_selector_all("#chartAirKind path","s=>[...new Set(s.flatMap(x=>x.getAttribute('class').split(' ')))]")
+                check("ak0" not in hc and await pg.get_attribute("#airKindLegend .preset:has-text('Housekeeping')","aria-pressed")=="true",f"{tag}: Housekeeping hides channel messages: {hc}")
+                await pg.locator("#airKindLegend .preset",has_text="All").click(); await pg.wait_for_timeout(300)
+                await pg.locator("#airKindLegend button[data-fk='adverts']").click(); await pg.wait_for_timeout(300)
+                hc=await pg.eval_on_selector_all("#chartAirKind path","s=>[...new Set(s.flatMap(x=>x.getAttribute('class').split(' ')))]")
+                check("ak1" not in hc and "ak0" in hc and await pg.get_attribute("#airKindLegend button[data-fk='adverts']","aria-pressed")=="false",f"{tag}: one kind switched off on its own: {hc}")
+                await pg.locator("#airKindLegend .preset",has_text="All").click(); await pg.wait_for_timeout(300)
+                await pg.evaluate("document.querySelector('#chartAirKind .hit[data-hr]:nth-last-of-type(3)')||0")
+                await pg.evaluate("(()=>{const h=[...document.querySelectorAll('#chartAirKind .hit[data-hr]')]; h[h.length-2].dispatchEvent(new MouseEvent('click',{bubbles:true}))})()"); await pg.wait_for_timeout(300)
+                check(await pg.locator("#airHour .hourbox").count()==1 and await pg.locator("#airHour .hbar").count()>=1,f"{tag}: tapping a bar opens that hour with its kinds")
+                await pg.locator("#airHour .hourbox button.quiet").click(); await pg.wait_for_timeout(300)
+                check(await pg.locator("#airHour .hourbox").count()==0,f"{tag}: and it closes")
+                box=await pg.locator("#airKindSec .donut[data-dn=kind]").bounding_box()
+                import math
+                R=box["width"]/2; a=2*math.pi*0.01
+                await pg.evaluate("document.querySelector('#airKindSec .donut[data-dn=kind]').scrollIntoView({block:'center'})"); await pg.wait_for_timeout(200)
+                box=await pg.locator("#airKindSec .donut[data-dn=kind]").bounding_box()
+                await pg.mouse.click(box["x"]+R+R*0.8*math.sin(a),box["y"]+R-R*0.8*math.cos(a)); await pg.wait_for_timeout(500)
+                check("Came in through" in await pg.inner_text("#airKindSec") and await pg.locator("#airKindSec h3.sub").count()==1,f"{tag}: tapping a doughnut segment opens that kind")
+                await pg.locator("#airKindSec .crumb button").click(); await pg.wait_for_timeout(400)
+                # the rest of the ways in sit in one labelled slice that opens a full list
+                await pg.evaluate("""(()=>{const f=JSON.parse(JSON.stringify(AIRFG)); const e=f.breakdown.entry[0]; f.breakdown.entry=[]; let left=60;
+                  for(let i=0;i<12;i++){ const sh=i<8?5:Math.floor(20/4); f.breakdown.entry.push(Object.assign({},e,{hop:'E'+i,share:sh,main:'adverts',mix:[{name:'adverts',share:100}]})); }
+                  f.breakdown.entry_total=20; AIRV=null; renderAirBreakdown(f,true); })()"""); await pg.wait_for_timeout(300)
+                wl=await pg.eval_on_selector_all("#airKindSec .drill2 > div:nth-child(2) .dleg > *","s=>s.map(x=>x.textContent)")
+                check(any("12 other ways in" in x for x in wl) and not any(x.strip().startswith("Others") for x in wl),f"{tag}: the rest of the ways in are counted, not just called Others: {wl}")
+                await pg.locator("#airKindSec .dleg button",has_text="other ways in").click(); await pg.wait_for_timeout(400)
+                check("All ways in" in await pg.inner_text("#airKindSec") and await pg.locator("#airKindSec .hbar").count()==12,f"{tag}: and opens a list of every way in")
+                await pg.locator("#airKindSec .crumb button").click(); await pg.wait_for_timeout(300)
+                await pg.evaluate("renderAirBreakdown(AIRFG,true)")
                 dl=await pg.eval_on_selector_all("#airKindSec .drill2 > div:first-child .dleg > *","s=>s.map(x=>x.textContent)")
                 check(not any("Other kinds" in x for x in dl) and any("Type 12" in x for x in dl),f"{tag}: the hour's doughnut lists each kind, an unnamed one as its type, no Other kinds: {dl}")
                 await pg.locator("#airKindSec .dleg button",has_text="Type 12").first.click(); await pg.wait_for_timeout(400)
@@ -108,6 +142,13 @@ async def main():
                 if SHOTS and await pg.is_visible("#ohAdvSec"): await pg.locator("#ohAdvSec").screenshot(path=f"{SHOTS}/floodguard-advertlimit-{tag}.png")
                 # People
                 await pg.goto("http://127.0.0.1:18193/#/people"); await pg.wait_for_timeout(1500)
+                # 6.67.0: a row in Most held opens the messages behind it
+                mh=pg.locator("#mostHeld button[data-msgs]")
+                check(await pg.locator("#mostHeld td.lead-cell").count()==await mh.count(),f"{tag}: every Most held row has a Messages button")
+                if await mh.count():
+                    await mh.first.click(); await pg.wait_for_timeout(1500)
+                    check("#/messages" in pg.url and "From" in await pg.inner_text("#qFilters"),f"{tag}: it opens Messages filtered to that name: {pg.url}")
+                    await pg.goto("http://127.0.0.1:18193/#/people"); await pg.wait_for_timeout(1500)
                 await pg.click("#pplMoreChips summary"); await pg.wait_for_timeout(200)
                 chip=pg.locator("#pplChips button",has_text="Changes name")
                 check(await chip.count()==1,f"{tag}: Changes name filter offered")
