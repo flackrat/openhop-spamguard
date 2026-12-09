@@ -9,7 +9,7 @@ def check(c, msg):
     global ok, fail
     if c: ok += 1
     else: fail += 1; print("FAIL", msg)
-T = time.time()
+T = (int(time.time() // 86400) - 1) * 86400 + 43200   # midday yesterday (UTC), so the test does not depend on the time of day
 m = mock(); g = guard(m, floodguard=False)
 def row(sender, text, ago, caught=None, kind=None, packet=None):
     return {"sender": sender, "text": text, "ts": T - ago, "packet": packet, "caught_by": caught, "caught_kind": kind, "own": False}
