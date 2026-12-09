@@ -75,6 +75,8 @@ async def main():
         await pg.goto(U+"floodguard"); await pg.wait_for_timeout(1500)
         await pg.evaluate("""()=>{ const s=document.querySelector('.page.on section'); const p=document.createElement('p'); p.className='explain'; p.id='alT';
           p.innerHTML='Turn it on in Settings, or look on the Health page. It shows on the map and in Protection. Also in Messages.<button type=button id=alB>See it in Settings</button>'; s.appendChild(p); }""")
+        try: await pg.wait_for_selector("#alT a.autolink",state="attached",timeout=15000)   # a slow runner takes longer than a fixed pause
+        except Exception: pass
         await pg.wait_for_timeout(900)
         got=await pg.eval_on_selector_all("#alT a.autolink","a=>a.map(x=>x.textContent+'>'+x.getAttribute('href'))")
         check(got==["Settings>#/settings","Health>#/health","map>#/sources","Protection>#/","Messages>#/messages"],f"named pages are linked: {got}")
