@@ -9,7 +9,7 @@ def check(c,m):
     global ok,bad
     if c: ok+=1
     else: bad+=1; print("FAIL:",m)
-def advert(priv,pub,name,sign=True,lat=51.5,lon=-0.1):
+def advert(priv,pub,name,sign=True,lat=40.1,lon=-96.2):
     ts=struct.pack("<I",int(time.time()))
     app=bytes([0x92])+struct.pack("<ii",int(lat*1e6),int(lon*1e6))+name.encode()+b"\0"
     sig=eddsa.new(priv,"rfc8032").sign(pub+ts+app) if sign else os.urandom(64)
