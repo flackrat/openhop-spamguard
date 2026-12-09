@@ -1,5 +1,4 @@
-# Four assurance tests that change no behaviour (6.68.0): restart relief, strict-label replay matrix,
-# airtime versus volume, and combined deception. All names and messages are made up.
+# Assurance tests that change no behaviour (6.68.0). All names and messages are made up.
 import sys, os, json, logging, time, tempfile
 from harness import *
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -62,7 +61,7 @@ check(pk_s==pk_l==50 and pk_f==200,f"packet counts are as sent ({pk_s}, {pk_l}, 
 check(ar_l>2*ar_s,f"the same count of longer packets takes much more airtime ({ar_s} ms against {ar_l} ms)")
 check(abs(ar_f/ar_s-4)<0.3,f"four times the short packets takes about four times the airtime ({ar_f/ar_s:.2f})")
 
-# 4. Combined deception: a disguised flood from many names does not teach SpamGuard that the flood is genuine
+# 4. Many names sending one message do not become known by doing so
 m=mock(); g=guard(m,floodguard=False,known_min_msgs=500,known_min_minutes=100000); g.apply_settings({"mode":"protect"}); g.last_sync=0; g.sync_pending=True; g.poll_once()
 BASE="Free tokens for everyone who joins the new mesh group today, claim yours now before they run out"
 import random; random.seed(5)

@@ -25,7 +25,7 @@ An assurance and page release. FloodGuard is unchanged (1.7.5).
 - **Chart filters everywhere:** every chart with more than one series has chips to hide a series, struck through, as on the 24 hour FloodGuard chart. A spoken note says what is hidden, an empty chart says so, and each airtime hour can be opened from the keyboard or by tapping anywhere on the chart.
 - **On a phone:** headline first, detail one tap away. Long notes are trimmed with More, Help folds into headings, "Protection right now" and "How well it is working" fold behind a short headline, and Blocks shows five at a time.
 - **Replay** names the rule that held each message.
-- **Tests:** red-team seeds 11 and 23 are pinned as a known weakness, plus restart relief, strict-label replay, airtime versus volume and combined deception.
+- **Tests:** more checks added to the suite.
 
 ## v6.67.0
 
