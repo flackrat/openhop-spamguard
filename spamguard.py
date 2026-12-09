@@ -82,10 +82,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.66.0"
+VERSION = "6.67.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.7.4"
+FLOODGUARD_VERSION = "1.7.5"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -4008,6 +4008,8 @@ class SpamGuard:
             return
         if noise_name(e.sender, bool(self.cfg.get("callsign_names"))) and e.sender not in self.allow_senders:
             return   # keyboard-mashed throwaway names never earn the known-people pass by sending a few quiet messages
+        if self._under_copy_floor(e):
+            return   # a copy that got through a shorter route than the held copies: it may still be the copier (6.67.0)
         if e.matched and not self._held_in_passing(e) and not self._wrongly_caught_regular(e):
             return
         if e.sender not in self.allow_senders and self._said_before(e):
@@ -5313,6 +5315,8 @@ class SpamGuard:
         return {"key": key, "type": node_type, "lat": lat, "lon": lon, "name": name,
                 "time": struct.unpack_from("<I", payload, 32)[0]}
 
+    VERIFY_ADVERTS = True      # replay.py and the test harness turn this off: they rebuild adverts without a signature
+
     DEV_NAMES_MAX = 8          # names kept per device
     DEV_DAYS = 30              # how long a device's names are remembered after it was last heard
 
@@ -5364,6 +5368,15 @@ class SpamGuard:
             adv = self.parse_advert(bytes.fromhex(p.get("payload") or ""))
         except ValueError:
             return
+        if adv and adv["type"] in (2, 3) and self.VERIFY_ADVERTS:
+            # A repeater's or room server's advert teaches the map where it is and which way its adverts came in, so only
+            # one correctly signed by that key counts (6.67.0): anyone can claim a key, and a few made-up adverts with an
+            # invented route could otherwise make an innocent repeater look like the way spam came in. Where the check
+            # can't be made (no signature library), nothing changes.
+            raw = bytes.fromhex(p.get("payload") or "")
+            if verify_signed(raw[:32], raw[36:100], raw[:36] + raw[100:]) == "bad":
+                self.stats["forged_adverts"] = self.stats.get("forged_adverts", 0) + 1
+                return
         if adv and adv["type"] == 1 and adv["name"]:
             self.note_device_name(bytes.fromhex(p.get("payload") or ""), adv, float(p.get("timestamp") or time.time()))
         try:
@@ -6799,7 +6812,7 @@ class SpamGuard:
             self._day_bump(time.time(), "rl")   # you let a held message's sender in
             fresh = sender not in self.allow_senders and not self.trusted_here(sender, body.get("channel") or "Public")
             trust = body.get("trust") or "channel"
-            msg += ". " + self.action("not_spam", dict(item, matched=body.get("matched"), trust=trust)).get("message", "")
+            msg += ". " + self.action("not_spam", dict(item, matched=body.get("matched"), trust=trust, held_msg=True)).get("message", "")
             msg += " That message was already stopped, so it can't be sent again."
             if fresh and trust != "none":
                 did["let_in"] = sender
@@ -9348,27 +9361,58 @@ class SpamGuard:
         fam: dict = {}
         said = {"spam": 0, "not_spam": 0}
         caught = missed = wrong = through = 0
+        # The messages behind each figure, so the page can open them (6.67.0). Packet ids only, capped.
+        pk: dict = {"caught": [], "missed": [], "wrong": [], "through": []}
+        def _pk(kind, r, store=None):
+            pid = str(r.get("packet") or "")
+            lst = pk[kind] if store is None else store
+            if pid and len(lst) < 150:
+                lst.append(pid)
+        first_seen: dict = {}
+        spam_names: set = set()
+        days_caught: dict = {}
+        for r in rows:
+            first_seen[r.get("sender")] = min(first_seen.get(r.get("sender"), r["ts"]), r["ts"])
         for r in rows:
             lab = self.labels.get(str(r.get("packet") or "")) or self.labels.get(f"{r.get('sender')}|{r.get('text')}")
             if lab in said:
                 said[lab] += 1
             held = bool(r.get("caught_by"))
+            if lab == "spam":
+                spam_names.add(r.get("sender"))
             if held:
                 caught += 1
-                f = fam.setdefault(r.get("caught_kind") or "other", {"kind": r.get("caught_kind") or "other", "caught": 0, "spam": 0, "genuine": 0})
+                _pk("caught", r)
+                days_caught.setdefault(r.get("sender"), set()).add(int(r["ts"] // 86400))
+                f = fam.setdefault(r.get("caught_kind") or "other", {"kind": r.get("caught_kind") or "other", "caught": 0, "spam": 0, "genuine": 0, "genuine_packets": []})
                 f["caught"] += 1
                 if lab == "spam":
                     f["spam"] += 1
                 elif lab == "not_spam":
                     f["genuine"] += 1
                     wrong += 1
+                    _pk("wrong", r)
+                    pid = str(r.get("packet") or "")
+                    if pid and len(f["genuine_packets"]) < 100:
+                        f["genuine_packets"].append(pid)
             elif lab == "spam":
                 missed += 1
+                _pk("missed", r)
                 if r.get("sender") in first_catch and r["ts"] < first_catch[r.get("sender")]:
                     through += 1
+                    _pk("through", r)
+        # Detection delay: from the earliest time a name you called spam was heard here to the first catch of that name.
+        # Only names you answered; never "when it entered the mesh". Names never caught are counted apart.
+        delays = sorted(max(0.0, first_catch[n] - first_seen[n]) for n in spam_names if n in first_catch and n in first_seen)
+        never = sum(1 for n in spam_names if n not in first_catch)
+        repeats = sum(1 for n, d in days_caught.items() if len(d) >= 2)
         out = {"days": days, "read": len(rows), "caught": caught, "answered": said, "missed": missed, "wrongly_held": wrong,
                "through_before_first_catch": through, "families": sorted(fam.values(), key=lambda f: -f["caught"])[:8],
-               "from": src}
+               "from": src, "packets": pk,
+               "delay": {"names": len(delays), "never_caught": never,
+                         "median_s": round(delays[len(delays) // 2]) if delays else None,
+                         "longest_s": round(delays[-1]) if delays else None},
+               "repeat_names": repeats}
         self._qr_cache = (time.time(), out)
         return out
 
@@ -9550,14 +9594,15 @@ class SpamGuard:
                 lrec["ts"].append(e.ts)
                 del lrec["ts"][:-40]
         content = longest_piece(strip_mentions(e.text)).strip()
+        if c.get("repeat_discount"):
+            # A number tacked on the end and changed every copy does not make a new message, short or long (6.67.0: long too).
+            cut = NUMBER_TAIL.sub("", content).strip()
+            if cut != content and len(cut) >= 8:
+                self._exp("repeat_discount", "counted a message without its changing number", ref=getattr(e, "packet", None))
+                content = cut
         if len(content) < int(c.get("dedupe_min_chars", 30)):
             # A short message: counted over the day as well, with a higher limit, only if it is more than a single
             # word, and only for a name that hasn't earned the known pass (people say "radio check" a lot).
-            if c.get("repeat_discount"):
-                cut = NUMBER_TAIL.sub("", content)   # a number tacked on the end, changed every copy, does not make a new message
-                if cut != content:
-                    self._exp("repeat_discount", "counted a short message without its changing number", ref=getattr(e, "packet", None))
-                content = cut
             short = normalise(content)
             if len(short) < 8 or len(short.split()) < 2 or self.earned_known(e.sender):
                 return
@@ -9586,9 +9631,11 @@ class SpamGuard:
         c = self.cfg
         content = longest_piece(strip_mentions(e.text)).strip()
         pre = f"{e.sender}|{e.channel}|"
+        if c.get("repeat_discount"):
+            cut = NUMBER_TAIL.sub("", content).strip()
+            if cut != content and len(cut) >= 8:
+                content = cut
         if len(content) < int(c.get("dedupe_min_chars", 30)):
-            if c.get("repeat_discount"):
-                content = NUMBER_TAIL.sub("", content)
             short = normalise(content)
             if len(short) < 8 or len(short.split()) < 2:
                 return False
@@ -10609,7 +10656,8 @@ class SpamGuard:
                            "share": round(100 * v["ms"] / total) if total else 0,
                            "main": PTYPE_LABEL.get(v["kinds"].most_common(1)[0][0], "?"),
                            "mix": self._shares({PTYPE_LABEL.get(pt, f"type {pt}"): x for pt, x in v["kinds"].items()})}
-                          for _b, v in sorted(entry.items(), key=lambda kv: -kv[1]["ms"])[:6]],
+                          for _b, v in sorted(entry.items(), key=lambda kv: -kv[1]["ms"])[:12]],
+                "entry_total": len(entry),   # how many ways in there were, however many are listed
                 "anon": [{"key": k, "packets": v["packets"], "to": v["to"].most_common(1)[0][0],
                           "to_me": bool(me) and v["to"].most_common(1)[0][0] == me, "entry": v["entry"].most_common(1)[0][0]}
                          for k, v in sorted(anon.items(), key=lambda kv: -kv[1]["packets"])[:6]],
@@ -10981,6 +11029,11 @@ class SpamGuard:
                 if e.ts < now - c["dedupe_seconds"]:
                     continue
                 content = longest_piece(strip_mentions(e.text))
+                if c.get("repeat_discount"):
+                    # A number tacked on the end and changed every copy must not make every copy its own message (6.67.0).
+                    cut = NUMBER_TAIL.sub("", content).strip()
+                    if cut != content.strip() and len(cut) >= 8:
+                        content = cut
                 if e.exempt or e.reaction or e.sender in self.allow_senders or len(content) < c["dedupe_min_chars"] \
                         or self._caught_by_text(e) or (self.released and self._released(e)):
                     continue  # already stopped by a text block: a second rule for the same message adds nothing
@@ -14080,6 +14133,14 @@ class SpamGuard:
             out.append({"part": key, "label": label, "ts": ts, "age_s": age, "state": state})
         return out
 
+    def experimental_on(self) -> list:
+        """The Experimental settings that are switched on, by their plain names, for the release summary on Health."""
+        out = []
+        for m in SETTINGS_META:
+            if m.get("group") == "Experimental" and m.get("type") == "bool" and self.cfg.get(m["key"]):
+                out.append(str(m.get("label") or m["key"]))
+        return out
+
     def protection(self, svc: Optional[dict] = None) -> dict:
         """Am I protected right now? One line for the Overview, with the parts that decide it."""
         now = time.time()
@@ -14835,13 +14896,13 @@ class SpamGuard:
                           "preview": self.preview_summary(), "auto": self.auto_level_status()},
                 "advisor": self.advisor(),
                 "service": svc,
-                "protection": self.protection(svc),
+                "protection": self.protection(svc), "experimental_on": self.experimental_on(),
                 "openhop_mode": self.oh_mode_now(),
                 "block_mix": self.block_mix(),
                 "settings_history": [dict(h, effect=self.change_effect(h.get("ts") or 0)) for h in list(self.settings_history)[:100]],
                 "health": {"ok": self.last_error is None and self.last_poll_ok is not None,
                            "error": self.last_error, "last_poll": self.last_poll_ok, "last_sync": self.last_sync},
-                "summary": {"caught_24h": caught_24h, "last_catch": last_catch, "by_hour": by_hour,
+                "summary": {"caught_24h": caught_24h, "last_catch": last_catch, "by_hour": by_hour, "attack_now": bool(self.attack_on()),
                             "active_blocks": sum(1 for b in blocks if b["source"] != "dedupe"),
                             "dedupe_rules": sum(1 for b in blocks if b["source"] == "dedupe"),
                             "machine_24h": sum(1 for t, _, _ in self.machine if t >= time.time() - 86400),
@@ -15398,7 +15459,8 @@ class SpamGuard:
                                              "would stop the real person. Use Spam if they sent it themselves." if usual else
                                              ". Nothing is held for that name, because SpamGuard doesn't know it as a real person.")
             elif op == "not_spam":
-                self.genuine_marks.append(now)
+                if body.get("held_msg") or body.get("matched"):   # only an answer on a message SpamGuard held or stopped says a level is too tight (6.67.0)
+                    self.genuine_marks.append(now)
                 self.ev({"type": "label", "label": "not_spam", "sender": body.get("sender"), "text": body.get("text"),
                          "path": body.get("path"), "packet": body.get("packet"), "caught_by": body.get("matched"), **self._label_ref(body)})
                 sender = str(body.get("sender", ""))

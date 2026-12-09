@@ -26,6 +26,8 @@ check(g.auto_protect_status() is None,"nothing more to do once in Protect")
 m,g=fresh(); g.monitor_since=now-25*3600
 for i in range(12): g.catches.append(now-3600+i)
 g.action("not_spam",{"sender":"Canal Boat Ted","text":"hello"})
+check(not (g.auto_protect_status() or {}).get("waiting"),"a fine mark on a message that was never held does not make it wait (6.67.0)")
+g.action("not_spam",{"sender":"Canal Boat Ted","text":"hello","held_msg":True})
 s=g.auto_protect_status(); check(s["waiting"] and "genuine" in s["waiting"],"waits when you marked something genuine")
 g._auto_checked=0; g._maybe_auto_protect(); check(g.cfg["mode"]=="monitor","stays in Monitor")
 # too many held

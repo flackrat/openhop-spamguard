@@ -92,7 +92,8 @@ def guard(m, **over):
          "text_sense":False, "text_sense_log_only":True,
          # On by default from 6.58.0; testrelease658.py checks the new defaults.
          "punct_names":False, "newcomer_quiet":False, "renew_holds":False}
-    cfg.update(over); return sg.SpamGuard(cfg)
+    verify=over.pop("verify_adverts", False)   # tests build adverts without a real signature unless they ask for the check
+    cfg.update(over); g=sg.SpamGuard(cfg); g.VERIFY_ADVERTS=verify; return g
 def mock():
     PORT[0]+=1; return Mock(0)
 def rname(n=8, lower=False):
