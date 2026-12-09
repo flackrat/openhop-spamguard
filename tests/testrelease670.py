@@ -36,6 +36,15 @@ check(q["repeat_names"] == 1, "one name held on more than one day: %s" % q["repe
 g2 = guard(mock(), floodguard=False); g2._q_rows = lambda days: ([row("A B", "hi", 100, "k", "text", "z1")], "log"); g2.labels = {}
 q2 = g2.quality_report(7)
 check(q2["delay"]["names"] == 0 and q2["delay"]["median_s"] is None, "no answers, no delay figure: %s" % q2["delay"])
+# 6.68.0: a genuine message held and marked Not spam is not the first catch of a name later called spam
+g3 = guard(mock(), floodguard=False); T3 = T
+rows3 = [row("Mix Up", "hello there", 7200, "k1", "text", "m1"),      # genuine, held by mistake, marked Not spam
+         row("Mix Up", "cheap pills now", 3600, None, None, "m2"),    # spam, got through
+         row("Mix Up", "cheap pills again", 600, "k1", "text", "m3")] # spam, first real catch
+g3._q_rows = lambda days: (rows3, "log"); g3.labels = {"m1": "not_spam", "m2": "spam", "m3": "spam"}
+q3 = g3.quality_report(7)
+check(q3["delay"]["names"] == 1 and q3["delay"]["longest_s"] == 6600, "delay runs to the first real catch, not the mistaken hold: %s" % q3["delay"])
+check(q3["through_before_first_catch"] == 1, "and the spam that got through before it is counted: %s" % q3["through_before_first_catch"])
 # the summary says whether an attack is on
 g._add_block("k9", "text", "buy now please", "t", "campaign", channel="Public", ttl=3600)
 check(g.status()["summary"]["attack_now"] is True, "a campaign block in place means an attack is on")
@@ -46,5 +55,11 @@ check(any("repeat" in x.lower() for x in g.experimental_on()), "an Experimental 
 g.cfg["repeat_discount"] = False
 check(not any("repeat" in x.lower() for x in g.experimental_on()), "and not when it is off")
 check("experimental_on" in g.status(), "the status carries the list")
+ac = g.status().get("advert_check") or {}
+check("on" in ac and "ignored" in ac, "the status says whether advert signatures are checked: %s" % ac)
+g.VERIFY_ADVERTS = True
+check(g.status()["advert_check"]["on"] == (sg._eddsa is not None), "on when the library is there")
+g.VERIFY_ADVERTS = False
+check(g.status()["advert_check"]["on"] is False, "off when the check is switched off")
 print(f"{ok} passed, {fail} failed")
 import sys; sys.exit(1 if fail else 0)

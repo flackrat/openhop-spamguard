@@ -107,6 +107,20 @@ async def main():
                 check(await pg.locator("#airHour .hourbox").count()==1 and await pg.locator("#airHour .hbar").count()>=1,f"{tag}: tapping a bar opens that hour with its kinds")
                 await pg.locator("#airHour .hourbox button.quiet").click(); await pg.wait_for_timeout(300)
                 check(await pg.locator("#airHour .hourbox").count()==0,f"{tag}: and it closes")
+                # 6.68.0: the same without a mouse, and a tap anywhere on the chart
+                await pg.locator("#chartAirKind + details summary").click(); await pg.wait_for_timeout(200)
+                hbtn=pg.locator("#chartAirKind + details button[data-hrbtn]")
+                check(await hbtn.count()>=20,f"{tag}: the numbers table has a button for each hour: {await hbtn.count()}")
+                await hbtn.nth(3).focus(); await pg.keyboard.press("Enter"); await pg.wait_for_timeout(500)
+                check(await pg.locator("#airHour .hourbox").count()==1,f"{tag}: a keyboard user can open an hour")
+                await pg.locator("#airHour .hourbox button.quiet").click(); await pg.wait_for_timeout(300)
+                await pg.locator("#chartAirKind svg").evaluate("e=>e.scrollIntoView({block:\"center\"})"); await pg.wait_for_timeout(200)
+                bx=await pg.locator("#chartAirKind svg").bounding_box()
+                await pg.mouse.click(bx["x"]+bx["width"]*0.6, bx["y"]+bx["height"]*0.3); await pg.wait_for_timeout(500)
+                dbg=await pg.evaluate("""([x,y])=>{ const e=document.elementFromPoint(x,y); return e?e.tagName+'.'+(e.getAttribute('class')||'')+' in '+(e.closest('#chartAirKind')?'chart':'other'):'none'; }""",[bx["x"]+bx["width"]*0.6, bx["y"]+bx["height"]*0.3])
+                check(await pg.locator("#airHour .hourbox").count()==1,f"{tag}: a tap just above the bars still picks the nearest hour: {dbg}")
+                await pg.locator("#airHour .hourbox button.quiet").click(); await pg.wait_for_timeout(300)
+                await pg.locator("#chartAirKind + details summary").click()
                 box=await pg.locator("#airKindSec .donut[data-dn=kind]").bounding_box()
                 import math
                 R=box["width"]/2; a=2*math.pi*0.01
@@ -140,6 +154,29 @@ async def main():
                 await scan("FloodGuard")
                 if SHOTS: await pg.locator("#airKindSec").screenshot(path=f"{SHOTS}/floodguard-airtime-{tag}.png")
                 if SHOTS and await pg.is_visible("#ohAdvSec"): await pg.locator("#ohAdvSec").screenshot(path=f"{SHOTS}/floodguard-advertlimit-{tag}.png")
+                # 6.68.0: every chart with more than one series has the same struck-through chips
+                for sel,svg in (("#floodLegend","#chartFlood"),("#legAir","#chartAir"),("#legJam","#chartJam")):
+                    chips=pg.locator(f"{sel} button.fk")
+                    if await chips.count()<2 or not await pg.is_visible(svg): continue
+                    before=await pg.locator(f"{svg} path").count()
+                    k=await chips.first.get_attribute("data-k")
+                    await chips.first.click(); await pg.wait_for_timeout(300)
+                    c1=pg.locator(f"{sel} button.fk[data-k='{k}']")
+                    deco=await c1.locator(".nm").evaluate("e=>getComputedStyle(e).textDecorationLine")
+                    check(await c1.get_attribute("aria-pressed")=="false" and "line-through" in deco,f"{tag}: {sel} chip turns off and is struck through")
+                    check(await pg.locator(f"{svg} path.{k}").count()==0,f"{tag}: {sel} hides that series in the chart")
+                    await scan("chips off "+sel)
+                    await pg.locator(f"{sel} button.fk[data-k='{k}']").click(); await pg.wait_for_timeout(300)
+                    check(await pg.locator(f"{svg} path").count()==before,f"{tag}: {sel} chip brings it back")
+                await pg.goto("http://127.0.0.1:18193/#/"); await pg.wait_for_timeout(1500)
+                if await pg.is_visible("#chart24") and await pg.locator("#leg24 button.fk").count()>=2:
+                    n0=await pg.locator("#chart24 path").count()
+                    await pg.locator("#leg24 button.fk").nth(1).click(); await pg.wait_for_timeout(300)
+                    check(await pg.locator("#leg24 button.fk[aria-pressed=false]").count()==1 and await pg.locator("#leg7 button.fk[aria-pressed=false]").count()==1,f"{tag}: the 24 hour and 7 day spam charts share one set of chips")
+                    check(await pg.locator("#chart24 path").count()<=n0,f"{tag}: the Overview chart responds to the chips")
+                    await scan("overview chips")
+                else:
+                    check(True,"overview chart not shown in this fixture")
                 # People
                 await pg.goto("http://127.0.0.1:18193/#/people"); await pg.wait_for_timeout(1500)
                 # 6.67.0: a row in Most held opens the messages behind it

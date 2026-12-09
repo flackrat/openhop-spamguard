@@ -60,6 +60,8 @@ async def main():
         rows=await pg.text_content("#heldSumGrid")   # 6.49: a doughnut with a legend of why, each with its number as text
         check("Spam campaigns" in rows and "293" in rows and "Flood control" in rows and "86" in rows and "Route blocks" in rows, "the split, with numbers as text")
         check(await pg.locator("#heldSumSec .donut").count()==1, "shown as a doughnut")
+        bg=await pg.eval_on_selector("#heldSumSec .donut","e=>getComputedStyle(e).backgroundImage")
+        check("conic-gradient" in bg and "undefined" not in bg, "and the doughnut really draws (a valid gradient): "+bg[:80])
         check(await pg.get_attribute("#heldSumSec .donut","aria-label") and "Spam campaigns 293" in await pg.get_attribute("#heldSumSec .donut","aria-label"), "the doughnut is described, and the numbers are the text")
         check("not counted as right or wrong" in (await pg.text_content("#heldSumNote")), "it says what the share does not mean")
         await pg.click("#heldTabMonth"); await pg.wait_for_timeout(300)
