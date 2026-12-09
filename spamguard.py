@@ -82,7 +82,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.68.0"
+VERSION = "6.69.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.5"
@@ -9369,6 +9369,16 @@ class SpamGuard:
             lst = pk[kind] if store is None else store
             if pid and len(lst) < 150:
                 lst.append(pid)
+        # First enforcement: the first copy openHop really dropped (not only one SpamGuard flagged), and names whose
+        # holds you later cleared as genuine (6.69.0). Neither changes the first-catch figure above.
+        first_drop: dict = {}
+        released: set = set()
+        for r in rows:
+            lab0 = self.labels.get(str(r.get("packet") or "")) or self.labels.get(f"{r.get('sender')}|{r.get('text')}")
+            if r.get("caught_by") and lab0 == "not_spam":
+                released.add(r.get("sender"))
+            elif r.get("caught_by") and r.get("openhop_policy_dropped"):
+                first_drop[r.get("sender")] = min(first_drop.get(r.get("sender"), r["ts"]), r["ts"])
         first_seen: dict = {}
         spam_names: set = set()
         days_caught: dict = {}
@@ -9406,13 +9416,18 @@ class SpamGuard:
         # Only names you answered; never "when it entered the mesh". Names never caught are counted apart.
         delays = sorted(max(0.0, first_catch[n] - first_seen[n]) for n in spam_names if n in first_catch and n in first_seen)
         never = sum(1 for n in spam_names if n not in first_catch)
+        drops = sorted(max(0.0, first_drop[n] - first_seen[n]) for n in spam_names if n in first_drop and n in first_seen)
         repeats = sum(1 for n, d in days_caught.items() if len(d) >= 2)
         out = {"days": days, "read": len(rows), "caught": caught, "answered": said, "missed": missed, "wrongly_held": wrong,
                "through_before_first_catch": through, "families": sorted(fam.values(), key=lambda f: -f["caught"])[:8],
                "from": src, "packets": pk,
                "delay": {"names": len(delays), "never_caught": never,
                          "median_s": round(delays[len(delays) // 2]) if delays else None,
-                         "longest_s": round(delays[-1]) if delays else None},
+                         "longest_s": round(delays[-1]) if delays else None,
+                         "enforced_names": len(drops),
+                         "enforced_median_s": round(drops[len(drops) // 2]) if drops else None,
+                         "enforced_longest_s": round(drops[-1]) if drops else None,
+                         "released_names": len(released)},
                "repeat_names": repeats}
         self._qr_cache = (time.time(), out)
         return out
@@ -14898,7 +14913,9 @@ class SpamGuard:
                 "advisor": self.advisor(),
                 "service": svc,
                 "protection": self.protection(svc), "experimental_on": self.experimental_on(),
-                "advert_check": {"on": bool(self.VERIFY_ADVERTS and _eddsa is not None), "ignored": int(self.stats.get("forged_adverts", 0))},
+                "advert_check": {"on": bool(self.VERIFY_ADVERTS and _eddsa is not None),
+                                 "state": ("off" if not self.VERIFY_ADVERTS else "unavailable" if _eddsa is None else "on"),
+                                 "ignored": int(self.stats.get("forged_adverts", 0))},
                 "openhop_mode": self.oh_mode_now(),
                 "block_mix": self.block_mix(),
                 "settings_history": [dict(h, effect=self.change_effect(h.get("ts") or 0)) for h in list(self.settings_history)[:100]],

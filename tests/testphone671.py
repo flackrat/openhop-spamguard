@@ -73,13 +73,26 @@ async def main():
         await scan("floodguard")
         # named pages become links, and text that is already a link, a button or a heading is left alone
         await pg.goto(U+"floodguard"); await pg.wait_for_timeout(1500)
-        await pg.evaluate("""()=>{ const s=document.querySelector('.page.on section'); const p=document.createElement('p'); p.className='explain'; p.id='alT';
+        await pg.evaluate("""()=>{ const s=document.querySelector('.page.on'); const p=document.createElement('p'); p.className='explain'; p.id='alT';
           p.innerHTML='Turn it on in Settings, or look on the Health page. It shows on the map and in Protection. Also in Messages.<button type=button id=alB>See it in Settings</button>'; s.appendChild(p); }""")
         try: await pg.wait_for_selector("#alT a.autolink",state="attached",timeout=15000)   # a slow runner takes longer than a fixed pause
         except Exception: pass
         await pg.wait_for_timeout(900)
         got=await pg.eval_on_selector_all("#alT a.autolink","a=>a.map(x=>x.textContent+'>'+x.getAttribute('href'))")
         check(got==["Settings>#/settings","Health>#/health","map>#/sources","Protection>#/","Messages>#/messages"],f"named pages are linked: {got}")
+        lab=await pg.evaluate("(S.meta.map(m=>m.label).filter(l=>l.length>=14&&l.length<=80&&!/[^\\w ,'-]/.test(l))[0])")
+        await pg.evaluate("l=>{ const p=document.createElement('p'); p.className='explain'; p.id='alS'; p.textContent='Turn on '+l+' to try it.'; document.querySelector('.page.on').appendChild(p); }",lab)
+        try: await pg.wait_for_selector("#alS a.autolink",state="attached",timeout=15000)
+        except Exception: pass
+        got2=await pg.eval_on_selector_all("#alS a.autolink","a=>a.map(x=>x.textContent)")
+        check(len(got2)==1 and got2[0].lower()==lab.lower(),f"a setting's name in text is a link: {got2} for {lab}")
+        await pg.locator("#alS a").click(); await pg.wait_for_timeout(700)
+        check("#/settings" in pg.url and (await pg.input_value("#setFind")).lower()==lab.lower(),"and it opens Settings searched for that setting")
+        await pg.goto(U+"floodguard"); await pg.wait_for_timeout(1500)
+        await pg.evaluate("()=>{ document.querySelectorAll('#alT,#alS').forEach(x=>x.remove()); const s=document.querySelector('.page.on'); const p=document.createElement('p'); p.className='explain'; p.id='alT'; p.innerHTML='Turn it on in Settings, or look on the Health page. It shows on the map and in Protection. Also in Messages.<button type=button id=alB>See it in Settings</button>'; s.appendChild(p); }")
+        try: await pg.wait_for_selector("#alT a.autolink",state="attached",timeout=15000)
+        except Exception: pass
+        await pg.wait_for_timeout(800)
         check(await pg.locator("#alB a").count()==0,"a button's own text is not turned into a link")
         n1=await pg.locator("#alT a").count(); await pg.wait_for_timeout(700)
         check(await pg.locator("#alT a").count()==n1,"running again adds nothing")
