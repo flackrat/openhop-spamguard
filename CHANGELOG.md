@@ -15,6 +15,18 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.68.0
+
+An assurance and page release. FloodGuard is unchanged (1.7.5).
+
+- **Time to first catch** no longer counts a held message you marked Not spam as the first catch of a name that was later spam.
+- **Health** says whether repeater advert signatures can be checked, and how many forged adverts were ignored. The Experimental settings on list is clickable, and page names in plain text link to their pages.
+- **Held messages pie chart** draws again (6.67.0 left it without colours).
+- **Chart filters everywhere:** every chart with more than one series has chips to hide a series, struck through, as on the 24 hour FloodGuard chart. A spoken note says what is hidden, an empty chart says so, and each airtime hour can be opened from the keyboard or by tapping anywhere on the chart.
+- **On a phone:** headline first, detail one tap away. Long notes are trimmed with More, Help folds into headings, "Protection right now" and "How well it is working" fold behind a short headline, and Blocks shows five at a time.
+- **Replay** names the rule that held each message.
+- **Tests:** red-team seeds 11 and 23 are pinned as a known weakness, plus restart relief, strict-label replay, airtime versus volume and combined deception.
+
 ## v6.67.0
 
 A bigger round of page work and some small fixes. FloodGuard is now 1.7.5.

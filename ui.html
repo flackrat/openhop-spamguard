@@ -340,6 +340,9 @@ dialog#rulesDlg::backdrop{background:rgba(0,0,0,.45)}
 .stats div{min-width:0}
 .stats dt{font-size:0.78125rem;color:var(--soft)}
 .stats dd{margin:1px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
+.stats .wide{grid-column:1/-1}.exlist{margin-top:2px}.exlist summary{cursor:pointer;color:var(--signal);font-size:.8125rem;font-weight:600;min-height:32px;display:flex;align-items:center}
+.exlist ul{margin:2px 0 0;padding-left:1.1em;font-weight:400;font-size:.875rem}.exlist li{margin:2px 0}
+
 .stats.adv{display:none}
 .kpis .adv-tile{display:none}
 body.advanced .kpis .adv-tile{display:block}
@@ -391,6 +394,24 @@ body.advanced .stats.adv{display:grid}
   details > summary{padding:12px 0}
   .callout .quietlink,.kpis a{padding:12px 4px;margin:-12px -4px}
   #toast{bottom:12px;width:calc(100% - 24px);text-align:center}
+}
+
+/* 6.67.1 phone pass: headline first, detail one tap away */
+details.mfold>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:600;color:var(--ink);font-size:.9375rem}
+details.mfold{border-top:1px solid var(--line);margin-top:8px}
+details.mfold.plain{border-top:0;margin-top:0}
+details.mfold>summary{list-style:none}details.mfold>summary::-webkit-details-marker{display:none}
+details.mfold>summary::after{content:"+";margin-left:auto;font-size:1.25rem;color:var(--soft)}details.mfold[open]>summary::after{content:"\2212"}
+.qhead{margin:2px 0 8px;font-size:.9375rem}.qhead b{font-size:1.15rem}
+.more-btn{display:none;background:none;border:0;padding:0 0 4px;min-height:32px;color:var(--signal);font:inherit;font-size:.8125rem;font-weight:600;cursor:pointer;text-decoration:underline}
+@media (max-width:640px){
+  .trim{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .more-btn.on{display:block}
+  .rows li:has(>.blk-change){display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 8px}
+  .rows li:has(>.blk-change)>div:first-child{flex:1 0 100%}
+  .rows li:has(>.blk-change)>.acts{flex:0 0 auto}
+  .rows li:has(>.blk-change)>.blk-change{flex:0 0 auto}
+  .rows li:has(>.blk-change)>.blk-change[open]{flex:1 0 100%}
 }
 @media (pointer:coarse){
   button{min-height:38px}
@@ -465,7 +486,7 @@ body.advanced .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
   .page[data-page=overview].on{display:flex;flex-direction:column}
   .page[data-page=overview] > *{order:3}
   .page[data-page=overview] > .hero,.page[data-page=overview] > [id$=Callout],.page[data-page=overview] > #chHint{order:0}
-  .page[data-page=overview] > #protSec,.page[data-page=overview] > #kpiSec{order:1}
+  .page[data-page=overview] > #protSec,.page[data-page=overview] > #plainSec,.page[data-page=overview] > #kpiSec{order:1}
   .page[data-page=overview] > .controls{order:2;grid-template-columns:minmax(0,1fr);gap:10px}
   .page[data-page=overview] .controls #lvlSec{order:-1}
   .page[data-page=overview] > section,.page[data-page=overview] .controls section{padding:12px 14px}
@@ -877,7 +898,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 <section id="protSec" hidden>
   <div class="health-head"><h2>Protection right now</h2><span id="protPill"></span></div>
   <p class="explain" id="protWhy" hidden></p>
-  <dl class="prot-parts" id="protParts"></dl>
+  <details class="mfold" id="protMore"><summary>What each part is doing</summary><dl class="prot-parts" id="protParts"></dl></details>
 </section>
 <section id="plainSec">
   <h2>In plain words</h2>
@@ -965,10 +986,12 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </section>
 <section id="qualSec" hidden>
   <h2>How well it is working</h2>
+  <p class="qhead" id="qualHead"></p>
+  <details class="mfold" id="qualMore"><summary>The figures and what they mean</summary>
   <p class="lead">The last seven days, measured only on messages you answered. Each figure is a floor: the real number of misses or wrong holds is at least this many, because you have not answered everything.</p>
   <dl class="q-dl" id="qualList"></dl>
   <ul class="rows" id="qualFam"></ul>
-  <p class="explain" id="qualHint"></p>
+  <p class="explain" id="qualHint"></p></details>
 </section>
 <section id="lockSec">
   <div class="health-head"><h2>Emergency: lockdown</h2><span id="lPill"></span></div>
@@ -1098,7 +1121,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 <section id="airWeekSec" hidden>
   <h2>Airtime, last 7 days</h2>
   <p class="lead">Minutes a day this repeater's radio spent on traffic, and the airtime it would also have spent passing on the spam and flood packets that were stopped.</p>
-  <div class="legend"><span><i class="sw sw-u"></i>Airtime used</span><span><i class="sw sw-c"></i>Saved by stopping spam</span><span><i class="sw sw-f"></i>Saved by FloodGuard</span></div>
+  <div class="legend" id="legAir"></div>
   <div class="chart short" id="chartAir" role="img"></div>
 </section>
 <section id="airKindSec">
@@ -1119,7 +1142,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 <section id="jamSec">
   <div class="health-head"><h2>Interference on the channel</h2><span id="jamTag"></span></div>
   <p class="lead" id="jamLead"></p>
-  <div class="legend"><span><i class="sw sw-c"></i>Noise above normal</span><span><i class="sw sw-x"></i>During interference</span></div>
+  <div class="legend" id="legJam"></div>
   <div class="chart short" id="chartJam" role="img"></div>
   <div id="jamEps"></div>
 </section>
@@ -1538,7 +1561,7 @@ function lvlOwnAt(d,p){ const lv=lvlValues(d,p), mine=(d.level&&d.level.mine)||{
 function openSettings(q){
   const a=$("#advToggle"); if(!a.checked){ a.checked=true; a.onchange(); }
   location.hash="#/settings";
-  setTimeout(()=>{ const f=$("#setFind"); if(f&&q){ f.value=q; f.dispatchEvent(new Event("input")); } const t=$("#lvlExact"); if(t) t.scrollIntoView({block:"start"}); },60);
+  setTimeout(()=>{ const f=$("#setFind"); if(f&&q){ f.value=q; f.dispatchEvent(new Event("input")); } const t=q?f:$("#lvlExact"); if(t) t.scrollIntoView({block:"start"}); },60);
   return false;
 }
 function renderLevel(d){
@@ -1706,10 +1729,11 @@ function renderHealth(d){
     $("#hRelease").innerHTML=
       st("Processing",by("check").state==="ok"?"Running":"Stopped")+
       st("Engines",`${esc(by("mode").text||"–")}; FloodGuard ${esc((by("floodguard").text||"–").toLowerCase())}`)+
+      st("Repeater adverts",(d.advert_check||{}).on?`Signatures checked${(d.advert_check||{}).ignored?`, ${fmtN(d.advert_check.ignored)} forged ignored`:""}`:"Signatures can't be checked here, so adverts are taken as sent")+
       st("Saving what it learnt",h.save_ms!=null?`${fmtN(h.save_ms)} ms, last save fine`:"–")+
-      st("Experimental settings on",ex.length?`${ex.length}: ${esc(ex.join("; "))}`:"None")+
-      st("Warnings",warn?`${warn} to look at below and in Protection`:"None")+
-      st("History",ql.from==="memory"?"Incomplete: the evidence log is off, so reports only cover what is still in memory":since&&now-since<7*86400?"Counting since "+new Date(since*1000).toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+", so weekly figures are partial":"Complete for the last 7 days"); }
+      (ex.length?`<div class="wide"><dt>Experimental settings on</dt><dd>${ex.length}<details class="exlist"><summary>Show which</summary><ul>${ex.map(x=>`<li><a href="#/settings" class="quietlink" onclick="return openSettings(${esc(JSON.stringify(x))})" aria-label="Change setting: ${esc(x)}">${esc(x)}</a></li>`).join("")}</ul></details></dd></div>`:st("Experimental settings on","None"))+
+      st("Warnings",warn?`<a href="#/" class="quietlink">${warn} to look at</a> (below and in Protection)`:"None")+
+      st("History",ql.from==="memory"?`<a href="#/evidence" class="quietlink">Incomplete</a>: the evidence log is off, so reports only cover what is still in memory`:since&&now-since<7*86400?"Counting since "+new Date(since*1000).toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+", so weekly figures are partial":"Complete for the last 7 days"); }
   const rules=h.rules_expected==null?"–":(h.rules_seen===h.rules_expected?`${h.rules_expected}, all in place`:`${h.rules_seen} of ${h.rules_expected}`);
   $("#hStats").innerHTML=
     st("openHop", h.openhop_ok?`answering${h.openhop_ms!=null?" ("+h.openhop_ms+" ms)":""}`:"not answering")+
@@ -1755,6 +1779,7 @@ function renderBlocks(d){
   if(ql.read>0){
     const fam={hop:"Route blocks",route:"Route blocks",stem:"Route blocks",suffix:"Unknown repeaters",text:"Message text",words:"Word sets",links:"Links",lockdown:"Lockdown",ptype:"Flood holds",other:"Other"};
     const pkb=(ids,title,label)=>ids&&ids.length?` <button type="button" class="quiet" data-msgs="${esc(JSON.stringify({packets:ids,title}))}">${label||"Show them"}</button>`:"", pk=ql.packets||{}, dl=ql.delay||{};
+    $("#qualHead").innerHTML=`<b>${fmtN(ql.caught)}</b> of ${fmtN(ql.read)} messages held or blocked`+(qn?`. Of the ${fmtN(qn)} you answered: ${fmtN(ql.missed||0)} spam got through at least, ${fmtN(ql.wrongly_held||0)} genuine held at least.`:". You have not answered any yet.");
     $("#qualList").innerHTML=`<dt>Messages read</dt><dd>${fmtN(ql.read)}, of which ${fmtN(ql.caught)} held or blocked${pkb(pk.caught,"Held or blocked this week","Show held")}</dd>
       <dt>You answered</dt><dd>${fmtN(qa.spam||0)} spam and ${fmtN(qa.not_spam||0)} not spam</dd>
       <dt>Spam that got through</dt><dd>at least ${fmtN(ql.missed)}${ql.through_before_first_catch?`, ${fmtN(ql.through_before_first_catch)} of them before the first catch of that name`:""}${pkb(pk.missed,"Spam you marked that got through")}</dd>
@@ -1826,7 +1851,7 @@ function renderBlocks(d){
     fg.unscoped?fgRow(`Flood packets with no region, from ${fg.unscoped} or more hops away`,"A fixed hop limit while FloodGuard is on, like MeshCore's flood.max.unscoped."):"",
     fg.advert?fgRow(`Adverts from ${fg.advert} or more hops away`,"A fixed hop limit while FloodGuard is on, like MeshCore's flood.max.advert."):""].filter(Boolean);
   items.unshift(...fgItems);
-  fold("blocks","blocksFold",items,`<li><p class="empty">Nothing is blocked. SpamGuard will add blocks here when spam turns up.</p></li>`);
+  fold("blocks","blocksFold",items,`<li><p class="empty">Nothing is blocked. SpamGuard will add blocks here when spam turns up.</p></li>`,matchMedia("(max-width:640px)").matches?5:10);
   const ded=d.summary.dedupe_rules;
   const wasOpen=!!document.querySelector("#blocksMore details[open]");
   $("#blocksMore").innerHTML=!adv?(ded?esc(`Plus ${ded} short-lived duplicate block${ded===1?"":"s"}, each stopping a repeat of a message seen in the last few minutes.`):"")
@@ -2719,7 +2744,7 @@ function renderJam(d){
       tip:r.nf==null?`${hh(r.t)}: not measured`:`${hh(r.t)}: noise ${Math.round(r.nf)} dBm${base!=null?`, ${up} dB above normal`:""}${r.ie?" (interference)":""}`}; });
   if(PAGE==="floodguard"){
     columns($("#chartJam"),rows.map(r=>({...r,x:r.f,f:0,up:r.c+r.f})),{every:6,col:"Hour",unit:" dB",segs:["c","x"],level:j.enabled&&base!=null?j.level:0,
-      cols:[["up","dB above normal"],["db","Noise (dBm)"]]});
+      cols:[["up","dB above normal"],["db","Noise (dBm)"]],legend:"#legJam",fkey:"jam",names:{c:"Noise above normal",x:"During interference"}});
     $("#chartJam").setAttribute("aria-label",`Noise on the channel above this site's normal, per hour, last 24 hours. The numbers are in the table below.`);
   }
   const eps=j.episodes||[];
@@ -2757,6 +2782,8 @@ function renderFloodNav(d){
 const AIR_KIND={"channel messages":"ak0","adverts":"ak1","requests":"ak2","anonymous requests":"ak3","group data":"ak4","direct messages":"ak5","path updates":"ak6","responses":"ak7","acknowledgements":"ak8","control":"ak9","traces":"ak10","multipart":"ak11","custom":"ak12"};   // one colour per kind everywhere (6.67.0: none left grey)
 let AIRV=null, AIRFG=null;   // which drill-down is open on FloodGuard's airtime section: null, {k:"kind"} or {e:"way in"}
 const AIRVAR={}; for(let i=0;i<14;i++) AIRVAR["ak"+i]=`var(--ak${i})`;
+// the older class names (Held messages summary and others) keep their colours
+["flood","fu","fa","stop","let","used","fd","fw"].forEach((v,i)=>{ AIRVAR["k"+i]=`var(--c-${v})`; });
 let AIRSL={}, AIRSHOW=null, AIRHOUR=null;   // donut slices for tapping; the kinds shown on the 24 hour chart (null = all); the hour opened there
 // Kinds without a colour of their own share three neutral ones, the same for a kind wherever it appears. Each is
 // still shown on its own (6.66.0, UTI Stage A): nothing is summed into "Other".
@@ -2868,7 +2895,7 @@ function renderAirBreakdown(fg,force){
   const rows=[]; for(let t=now-23*3600;t<=now;t+=3600){ const kk=by[t]||{}, r={label:hhm(t),full:hhm(t),hr:t};
     segs.forEach(x=>r[x[0]]=Math.round(((kk[x[2]]||[0,0])[1])/1000));
     r.tip=`${hhm(t)}: `+segs.map(x=>`${x[1].toLowerCase()} ${r[x[0]]} s`).join(", "); rows.push(r); }
-  columns(ch,rows,{every:6,col:"Hour",unit:"",segs:segs.map(x=>x[0]),cols:segs.map(x=>[x[0],x[1]," s"])});
+  columns(ch,rows,{every:6,col:"Hour",unit:"",segs:segs.map(x=>x[0]),cols:segs.map(x=>[x[0],x[1]," s"]),hrBtn:true});
   ch.setAttribute("aria-label","Seconds of airtime by kind of packet, each hour of the last 24 hours. The numbers are in the table below.");
   const hb=$("#airHour");
   if(hb){ const kk=AIRHOUR!=null?by[AIRHOUR]:null;
@@ -2900,7 +2927,7 @@ function renderAirWeek(d){ const m=d.metrics; if(!m||PAGE!=="floodguard") return
     const mn=v=>Math.round((v||0)/6000)/10;
     columns($("#chartAir"),m.daily.map(r=>({u:mn(r.ar),c:mn(r.sa),f:mn(r.fs),label:new Date(r.t*1000).toLocaleDateString([],{weekday:"short"}),full:day(r.t),
       tip:`${day(r.t)}: ${mn(r.ar)} min used, ${mn(r.sa)} min saved by stopping spam, ${mn(r.fs)} min saved by FloodGuard`})),
-      {every:1,col:"Day",unit:"",segs:["u","c","f"],cols:[["u","Airtime used (min)"],["c","Saved by stopping spam (min)"],["f","Saved by FloodGuard (min)"]]});
+      {every:1,col:"Day",unit:"",segs:["u","c","f"],cols:[["u","Airtime used (min)"],["c","Saved by stopping spam (min)"],["f","Saved by FloodGuard (min)"]],legend:"#legAir",fkey:"airweek",names:{u:"Airtime used",c:"Saved by stopping spam",f:"Saved by FloodGuard"}});
     const t=k=>Math.round(m.daily.reduce((a,r)=>a+mn(r[k]),0)*10)/10;
     $("#chartAir").setAttribute("aria-label",`Airtime per day, last 7 days: ${t("ar")} minutes used, ${t("sa")} minutes saved by stopping spam, ${t("fs")} minutes saved by FloodGuard. The numbers are in the table below.`);
   }
@@ -2972,10 +2999,10 @@ function renderFloodPage(d){
   let kinds=KINDS.filter(k=>m.hourly.some(r=>kv(r)[k[0]]>0));
   $("#fgStopNone").hidden=kinds.length>0; $("#fgStopWrap").hidden=!kinds.length;
   if(!kinds.length) kinds=[KINDS[0]];
-  $("#floodLegend").innerHTML=kinds.map(k=>`<span><i class="sw sw-${k[0]}"></i>${esc(k[1])}</span>`).join("");
   const fRows=m.hourly.map(r=>{ const v=kv(r), parts=kinds.filter(k=>v[k[0]]>0).map(k=>`${v[k[0]]} ${k[1].split(" (")[0].toLowerCase()}`);
     return {...v,label:hh(r.t),full:hh(r.t),tip:`${hh(r.t)}: ${parts.length?parts.join(", "):"nothing stopped"}`}; });
-  columns($("#chartFlood"),fRows,{every:6,col:"Hour",segs:kinds.map(k=>k[0]),cols:kinds.map(k=>[k[0],k[1].split(" (")[0]])});
+  columns($("#chartFlood"),fRows,{every:6,col:"Hour",segs:kinds.map(k=>k[0]),cols:kinds.map(k=>[k[0],k[1].split(" (")[0]]),legend:"#floodLegend",fkey:"floodkinds",
+    names:Object.fromEntries(kinds.map(k=>[k[0],k[0]==="fo"?"Older hours, not broken down":k[1].split(" (")[0]])),long:Object.fromEntries(kinds.map(k=>[k[0],k[1]]))});
   const tot24=kinds.filter(k=>k[0]!=="x").reduce((n,k)=>n+fRows.reduce((a,r)=>a+r[k[0]],0),0);
   $("#chartFlood").setAttribute("aria-label",`What FloodGuard stopped per hour, last 24 hours: ${tot24} packets in total. The numbers are in the table below.`);
   $("#busyLead").textContent=fg.enabled?`The dashed line is where FloodGuard steps in (${fg.level}%).`:"Measured whether FloodGuard is on or not.";
@@ -3026,10 +3053,12 @@ function renderOverview(d){
   $("#h24").textContent=view==="floods"?"Flood packets, last 24 hours":view==="both"?"Spam and floods, last 24 hours":"Spam, last 24 hours";
   const leg=view==="floods"?sw("f","Stopped by FloodGuard")+sw("x","Over the limit but let through (while learning, in Monitor, or before the limit started)")
     :sw("c","Spam stopped")+sw("x","Looked like spam but not blocked (no block in place yet, or Monitor mode)")+(view==="both"?sw("f","Flood packets stopped by FloodGuard"):"");
-  $("#leg24").innerHTML=leg; $("#leg7").innerHTML=leg.replace(/ \([^)]*\)/g,"");
-  const cols=view==="floods"?[["f","Flood packets stopped"],["x","Let through"]]:null, segs=view==="floods"?["f","x"]:null;
-  columns($("#chart24"),g.hourly.map(r=>({...pick(r,hh(r.t)),label:hh(r.t),full:hh(r.t)})),{every:6,col:"Hour",cols,segs});
-  columns($("#chart7"),g.daily.map(r=>({...pick(r,day(r.t)),label:new Date(r.t*1000).toLocaleDateString([],{weekday:"short"}),full:day(r.t)})),{every:1,col:"Day",cols,segs});
+  const cols=view==="floods"?[["f","Flood packets stopped"],["x","Let through"]]:null, segs=view==="floods"?["f","x"]:view==="both"?["c","x","f"]:["c","x"];
+  const names=view==="floods"?{f:"Stopped by FloodGuard",x:"Let through"}:{c:"Spam stopped",x:"Not blocked",f:"Flood packets stopped"};
+  const long=view==="floods"?{f:"Stopped by FloodGuard",x:"Over the limit but let through (while learning, in Monitor, or before the limit started)"}
+    :{c:"Spam stopped",x:"Looked like spam but not blocked (no block in place yet, or Monitor mode)",f:"Flood packets stopped by FloodGuard"};
+  columns($("#chart24"),g.hourly.map(r=>({...pick(r,hh(r.t)),label:hh(r.t),full:hh(r.t)})),{every:6,col:"Hour",cols,segs,legend:"#leg24",fkey:"spam-"+view,names,long});
+  columns($("#chart7"),g.daily.map(r=>({...pick(r,day(r.t)),label:new Date(r.t*1000).toLocaleDateString([],{weekday:"short"}),full:day(r.t)})),{every:1,col:"Day",cols,segs,legend:"#leg7",fkey:"spam-"+view,names,long});
 
   columns($("#chartHour"),g.by_hour.map((v,i)=>({c:v,x:0,label:String(i).padStart(2,"0"),full:`${String(i).padStart(2,"0")}:00 to ${String(i).padStart(2,"0")}:59`,tip:`${String(i).padStart(2,"0")}:00–${String(i).padStart(2,"0")}:59: ${v} spam`})),{every:6,col:"Time of day"});
   const f1=m.d1.fc||0, f7=m.d7.fc||0, fl=view==="both"?` FloodGuard stopped ${f1} flood packets in 24 hours, ${f7} in 7 days.`:"";
@@ -3060,8 +3089,27 @@ function srcRows(list,actions){
 /* ---------- column charts (stacked: stopped + let through, and FloodGuard's flood packets) ---------- */
 function niceMax(v){ if(v<=4) return 4; const p=Math.pow(10,Math.floor(Math.log10(v))); for(const k of [1,2,2.5,5,10]) if(k*p>=v) return k*p; return 10*p; }
 function barPath(x,y,w,h,r){ if(h<=0) return ""; r=Math.min(r,h,w/2); return `M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`; }
+// Charts with more than one series get the same chips as the 24 hour airtime chart: tap a name to hide that series (struck through),
+// tap again to bring it back. One set per chart group, and the table of numbers follows the chips.
+const CHF={}, CHFREG={};
+function chartChips(el,rows,opt,all){
+  const key=opt.fkey||opt.legend; (CHFREG[key]=CHFREG[key]||new Map()).set(el,[rows,opt]);
+  const hid=CHF[key]=CHF[key]||new Set(), box=document.querySelector(opt.legend); if(!box) return;
+  box.classList.add("fchips");
+  box.innerHTML=all.length<2?"":all.map(k=>`<button type="button" class="fk" data-fkey="${esc(key)}" data-k="${esc(k)}" aria-pressed="${!hid.has(k)}" title="${esc((opt.long||{})[k]||opt.names[k]||k)}"><i class="sw sw-${esc(k)}" aria-hidden="true"></i><span class="nm">${esc(opt.names[k]||k)}</span></button>`).join("");
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest&&e.target.closest("button.fk[data-fkey]"); if(!b) return;
+  const key=b.dataset.fkey, k=b.dataset.k, hid=CHF[key]||(CHF[key]=new Set()), reg=CHFREG[key]; if(!reg) return;
+  const [rows0,opt0]=[...reg.values()][0], all=opt0.segs||["c","x","f"];
+  if(hid.has(k)) hid.delete(k); else if(all.filter(x=>!hid.has(x)).length>1) hid.add(k); else return;   // always leave one showing
+  reg.forEach(([rows,opt],el)=>{ if(el.isConnected) columns(el,rows,opt); });
+  const nb=document.querySelector(`button.fk[data-fkey="${CSS.escape(key)}"][data-k="${CSS.escape(k)}"]`); if(nb) nb.focus();
+});
 function columns(el,rows,opt){
-  const W=el.clientWidth||600, H=el.clientHeight||140, L=30, B=18, T=8, base=H-B, segs=opt.segs||["c","x","f"];
+  const W=el.clientWidth||600, H=el.clientHeight||140, L=30, B=18, T=8, base=H-B, allSegs=opt.segs||["c","x","f"];
+  if(opt.legend&&opt.names) chartChips(el,rows,opt,allSegs);
+  const hidSet=opt.legend&&opt.names?(CHF[opt.fkey||opt.legend]||new Set()):new Set(), segs=allSegs.filter(k=>!hidSet.has(k));
   const top=niceMax(Math.max(1,opt.level||0,...rows.map(r=>segs.reduce((t,k)=>t+(r[k]||0),0))));
   const band=(W-L)/rows.length, w=Math.max(2,Math.min(24,band*0.66));
   const y=v=>base-(v/top)*(base-T), u=opt.unit||"";
@@ -3075,14 +3123,18 @@ function columns(el,rows,opt){
     g+=`<rect class="hit" x="${L+i*band}" y="${T}" width="${band}" height="${base-T}" data-tip="${esc(r.tip)}"${r.hr!=null?` data-hr="${r.hr}"`:""}/>`;
     if(i%opt.every===0) g+=`<text class="ax" x="${x0+w/2}" y="${H-3}" text-anchor="middle">${esc(r.label)}</text>`;
   });
+  if(!rows.some(r=>segs.some(k=>r[k]>0))) g+=`<text class="ax" x="${(W+L)/2}" y="${H/2}" text-anchor="middle">Nothing to show for ${hidSet.size?"what is switched on":"this period"}</text>`;
   el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${g}</svg>`;
+  if(opt.legend&&opt.names){ const bx=document.querySelector(opt.legend); if(bx){ let n=bx.querySelector(".fnote"); if(!n){ n=document.createElement("span"); n.className="sr-only fnote"; n.setAttribute("role","status"); bx.appendChild(n); }
+    n.textContent=hidSet.size?`Showing ${segs.map(k=>opt.names[k]||k).join(", ")}. Hidden: ${allSegs.filter(k=>hidSet.has(k)).map(k=>opt.names[k]||k).join(", ")}.`:""; } }
   // the same numbers as a table, for keyboard and screen reader users (and anyone who prefers figures)
   let d=el.nextElementSibling;
   if(!d||!d.classList.contains("chart-data")){ d=document.createElement("details"); d.className="chart-data"; d.innerHTML="<summary>Show the numbers</summary><div class='scroll'></div>"; el.after(d); }
   const hasX=rows.some(r=>r.x), hasF=rows.some(r=>r.f);
-  const cols=opt.cols||[["c",hasX?"Stopped":"Spam"]].concat(hasX?[["x","Let through"]]:[]).concat(hasF?[["f","Flood packets stopped"]]:[]);
+  const cols0=opt.cols||[["c",hasX?"Stopped":"Spam"]].concat(hasX?[["x","Let through"]]:[]).concat(hasF?[["f","Flood packets stopped"]]:[]);
+  const cols=cols0.filter(c=>!hidSet.has(c[0])||!allSegs.includes(c[0]));
   d.querySelector("div").innerHTML=`<table><tr><th scope="col">${esc(opt.col||"When")}</th>${cols.map(c=>`<th scope="col" class="num">${esc(c[1])}</th>`).join("")}</tr>`+
-    rows.map(r=>`<tr><td>${esc(r.full||r.label)}</td>${cols.map(c=>`<td class="num">${r[c[0]]==null?"–":r[c[0]]+(c[2]||"")}</td>`).join("")}</tr>`).join("")+"</table>";
+    rows.map(r=>`<tr><td>${opt.hrBtn&&r.hr!=null?`<button type="button" class="quiet" data-hrbtn="${r.hr}" aria-label="What ${esc(r.full||r.label)} went on">${esc(r.full||r.label)}</button>`:esc(r.full||r.label)}</td>${cols.map(c=>`<td class="num">${r[c[0]]==null?"–":r[c[0]]+(c[2]||"")}</td>`).join("")}</tr>`).join("")+"</table>";
 }
 /* ---------- line charts (one or two lines, gaps where nothing was measured) ---------- */
 function lines(el,rows,opt){
@@ -3121,7 +3173,11 @@ function drawBusy(el,m,fg,hh){
   return rows.some(r=>r.bz!=null);
 }
 document.addEventListener("click",e=>{
-  const h=e.target.closest&&e.target.closest("#chartAirKind .hit[data-hr]"); if(h){ airHour(+h.dataset.hr); return; }
+  const hb=e.target.closest&&e.target.closest("button[data-hrbtn]"); if(hb){ airHour(+hb.dataset.hrbtn); return; }
+  let h=e.target.closest&&e.target.closest("#chartAirKind .hit[data-hr]");
+  if(!h&&e.target.closest&&e.target.closest("#chartAirKind svg")){   // a tap anywhere on the chart picks the nearest hour: bars are narrow on a phone
+    let bd=1e9; document.querySelectorAll("#chartAirKind .hit[data-hr]").forEach(r=>{ const b=r.getBoundingClientRect(), d=Math.abs(e.clientX-(b.left+b.width/2)); if(d<bd){ bd=d; h=r; } }); }
+  if(h){ airHour(+h.dataset.hr); return; }
   const d=e.target.closest&&e.target.closest(".donut[data-dn]"); if(d){ const x=donutAt(e,d); if(x&&x.go) airGo(x.go); }
 });
 document.addEventListener("mousemove",e=>{
@@ -3413,6 +3469,83 @@ document.querySelectorAll("[data-opt]").forEach(g=>g.addEventListener("click",e=
 optApply();
 
 route(); load(true); setInterval(load,8000);
+
+/* ---------- phone pass (6.67.1): folds, Help as an accordion, long notes trimmed to two lines with More ---------- */
+const PH=matchMedia("(max-width:640px)");
+(function(){
+  // Help: each heading and the text under it becomes a fold, closed on a phone
+  document.querySelectorAll(".page[data-page=help] section.howto").forEach(sec=>{
+    const kids=[...sec.children], head=kids.find(k=>k.tagName==="H2"); let cur=null, intro=true;
+    kids.forEach(k=>{
+      if(k===head) return;
+      if(k.tagName==="H3"){ const d=document.createElement("details"); d.className="mfold"; if(k.id) d.id=k.id; const sm=document.createElement("summary"); sm.textContent=k.textContent; d.appendChild(sm); sec.insertBefore(d,k); k.remove(); cur=d; intro=false; }
+      else if(cur) cur.appendChild(k);
+      else if(!intro) {} });
+  });
+  const setFolds=()=>document.querySelectorAll("details.mfold").forEach(d=>{ d.open=!PH.matches; });
+  setFolds(); (PH.addEventListener?PH.addEventListener("change",setFolds):PH.addListener(setFolds));
+})();
+
+/* ---------- named pages and sections become links (6.67.1) ---------- */
+// Wherever the text says "in Settings", "on the Health page", "in Protection" and so on, the name is a link. It walks the rendered text,
+// so it also covers text that arrives from the server, and it is safe to run again and again (what it linked is skipped).
+const AUTOLINK=[
+  [/\b(?:in|under|see|open|from|via|to) (Settings)\b(?!\s*(?:>|,\s*Updates))/g,"settings","settings"],
+  [/\bSettings(?:,| >) (Updates)\b/g,"updates","updates"],
+  [/\b(?:in|and in|see|under|at) (Protection)\b/g,"overview","overview"],
+  [/\b(?:in|on|see|open|the) (?:the )?(Messages)(?: page)?\b/g,"messages","messages"],
+  [/\b(?:in|on|see|open|at) (?:the )?(Help)(?: page)?\b/g,"help","help"],
+  [/\b(?:on|under|see|open|in) (?:the )?(Health)(?: page)?\b/g,"health","health"],
+  [/\b(?:in|on|see|open) (?:the )?(Activity)(?: page)?\b/g,"activity","activity"],
+  [/\bon (?:the )?(People)(?: page)?\b/g,"people","people"],
+  [/\bon the (Blocks) page\b/g,"blocks","blocks"],
+  [/\bon the (Channels) page\b/g,"channels","channels"],
+  [/\bon the (Overview)\b/g,"overview","overview"],
+  [/\b(?:on|see|open) the (FloodGuard) page\b/g,"floodguard","floodguard"],
+  [/\bin (FloodGuard's settings)\b/g,"fgsettings","fgsettings"],
+  [/\bon the (map)\b/g,"sources","sources"],
+  [/\b(?:in|on|see) the (Evidence) (?:page|log)\b/g,"evidence","evidence"]];
+const AL_SKIP="A,BUTTON,SUMMARY,INPUT,TEXTAREA,SELECT,LABEL,H1,H2,H3,H4,SCRIPT,STYLE,CODE,OPTION,DIALOG,TH,[role=button],[contenteditable],.sr-only,.route,.tag,#toast,#alertBox,#tip,.tip,.crumb";
+function autoLinks(){
+  const root=document.querySelector(".page.on")||document.querySelector(".wrap"); if(!root) return;
+  const here=typeof PAGE!=="undefined"?PAGE:"";
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>{ const t=n.nodeValue; if(!t||t.length<8||!/(Settings|Protection|Messages|Help|Health|Activity|People|Blocks|Channels|Overview|FloodGuard|map|Evidence)/.test(t)) return NodeFilter.FILTER_REJECT;
+      const p=n.parentElement; return !p||p.closest(AL_SKIP)?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT; }});
+  const nodes=[]; while(w.nextNode()) nodes.push(w.currentNode);
+  nodes.forEach(n0=>{
+    let n=n0;
+    for(let guard=0;guard<8&&n;guard++){
+      const t=n.nodeValue; let best=null;
+      for(const [re,pg,page] of AUTOLINK){ if(page===here) continue; re.lastIndex=0; const m=re.exec(t); if(m){ const at=m.index+m[0].lastIndexOf(m[1]); if(!best||at<best.at) best={at,len:m[1].length,pg,page}; } }
+      if(!best) break;
+      const a=document.createElement("a"); a.className="quietlink autolink"; a.href="#/"+(best.pg==="overview"?"":best.pg); a.dataset.go=best.pg; a.textContent=t.substr(best.at,best.len);
+      const after=document.createTextNode(t.slice(best.at+best.len)); n.nodeValue=t.slice(0,best.at); n.after(a,after); n=after;
+    }
+  });
+}
+document.addEventListener("click",e=>{
+  const a=e.target.closest&&e.target.closest("a.autolink[data-go]"); if(!a) return;
+  if(a.dataset.go==="settings"){ e.preventDefault(); openSettings(); return; }
+  if(a.dataset.go==="overview"&&/Protection/.test(a.textContent)){ e.preventDefault(); location.hash="#/"; setTimeout(()=>{ const p=$("#protSec"); if(p&&!p.hidden) p.scrollIntoView({block:"start"}); },200); }
+});
+let trimQ=0;
+function sweep(){ trimQ=0; autoLinks(); phoneTrim(); }
+function phoneTrim(){
+  document.querySelectorAll("p.explain,p.lead,.callout>p,section.howto>p").forEach(p=>{
+    if(p.closest("details.mfold,.q-detail,dialog,.sr-only")||p.hidden||!p.offsetParent) return;
+    let b=p.nextElementSibling&&p.nextElementSibling.classList&&p.nextElementSibling.classList.contains("more-btn")?p.nextElementSibling:null;
+    if(!PH.matches){ p.classList.remove("trim"); if(b) b.classList.remove("on"); return; }
+    if((p.textContent||"").length<120){ p.classList.remove("trim"); if(b) b.classList.remove("on"); return; }
+    if(!b){ b=document.createElement("button"); b.type="button"; b.className="more-btn"; b.textContent="More"; b.setAttribute("aria-expanded","false");
+      b.addEventListener("click",()=>{ const open=b.getAttribute("aria-expanded")==="true"; b.setAttribute("aria-expanded",String(!open)); p.classList.toggle("trim",open); b.textContent=open?"More":"Less"; });
+      p.after(b); p.classList.add("trim"); }
+    if(b.getAttribute("aria-expanded")!=="true"){ p.classList.add("trim"); }
+    b.classList.toggle("on",p.classList.contains("trim")?p.scrollHeight>p.clientHeight+1:b.getAttribute("aria-expanded")==="true");
+  });
+}
+new MutationObserver(m=>{ if(m.every(x=>x.target.classList&&x.target.classList.contains("more-btn"))) return; if(!trimQ) trimQ=setTimeout(sweep,250); })
+  .observe(document.querySelector(".wrap")||document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["hidden"]});
+window.addEventListener("hashchange",()=>setTimeout(sweep,300)); PH.addEventListener&&PH.addEventListener("change",()=>setTimeout(sweep,100)); setTimeout(sweep,600);
 </script>
 </body>
 </html>

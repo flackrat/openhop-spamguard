@@ -20,7 +20,7 @@ async def main():
                 pg=await (await b.new_context(viewport=vp,color_scheme=scheme)).new_page()
                 e=[]; pg.on("pageerror",lambda x:e.append(str(x)))
                 await pg.goto("http://127.0.0.1:18171/#/floodguard"); await pg.wait_for_timeout(1800)
-                leg=await pg.eval_on_selector_all("#floodLegend span","s=>s.map(x=>x.textContent)")
+                leg=await pg.eval_on_selector_all("#floodLegend .nm","s=>s.map(x=>x.textContent)")
                 check(any("too far while busy" in x for x in leg) and any("Unscoped" in x for x in leg) and any("Adverts" in x for x in leg),f"{scheme} {vp['width']}: legend has the limits: {leg}")
                 check(any("Damaged copies not passed on" in x for x in leg) and any("not broken down" in x for x in leg) and any("let through" in x for x in leg),f"legend has damaged, older and let-through: {leg}")
                 check(not any("Wardriving" in x for x in leg),"a kind with nothing in 24 hours is left out")

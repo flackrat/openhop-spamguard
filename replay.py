@@ -300,6 +300,7 @@ def summarise(msgs, caught):
     for idx, m in enumerate(msgs):
         k, src = caught.get(f"r{idx}", (None, None))
         hit = k is not None
+        m["_src"] = src if hit else None   # which rule held it, for the details listing
         res["caught"] += hit
         if hit:
             res["by_source"][src or "?"] = res["by_source"].get(src or "?", 0) + 1
@@ -370,7 +371,8 @@ def level_report(msgs, overrides, channels, levels, marks=None, adverts=None, se
 
 def line(m):
     t = _real_time.strftime("%d %b %H:%M", _real_time.localtime(m["ts"]))
-    return f"  {t}  {'>'.join(m.get('path') or []) or 'direct':<18} {m['sender'][:16]:<16} {m['text'][:70]}"
+    why = f" [{m['_src']}]" if m.get("_src") else ""
+    return f"  {t}  {'>'.join(m.get('path') or []) or 'direct':<18} {m['sender'][:16]:<16} {m['text'][:70]}{why}"
 
 
 def main():

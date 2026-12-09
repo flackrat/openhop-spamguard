@@ -82,7 +82,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.67.0"
+VERSION = "6.68.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.5"
@@ -9356,7 +9356,8 @@ class SpamGuard:
         rows = [r for r in rows if not r.get("own")]
         first_catch: dict = {}
         for r in rows:
-            if r.get("caught_by"):
+            # A hold you answered "not spam" is a mistake, not the catch: it must not make a name look caught early (6.68.0).
+            if r.get("caught_by") and (self.labels.get(str(r.get("packet") or "")) or self.labels.get(f"{r.get('sender')}|{r.get('text')}")) != "not_spam":
                 first_catch[r.get("sender")] = min(first_catch.get(r.get("sender"), r["ts"]), r["ts"])
         fam: dict = {}
         said = {"spam": 0, "not_spam": 0}
@@ -14897,6 +14898,7 @@ class SpamGuard:
                 "advisor": self.advisor(),
                 "service": svc,
                 "protection": self.protection(svc), "experimental_on": self.experimental_on(),
+                "advert_check": {"on": bool(self.VERIFY_ADVERTS and _eddsa is not None), "ignored": int(self.stats.get("forged_adverts", 0))},
                 "openhop_mode": self.oh_mode_now(),
                 "block_mix": self.block_mix(),
                 "settings_history": [dict(h, effect=self.change_effect(h.get("ts") or 0)) for h in list(self.settings_history)[:100]],

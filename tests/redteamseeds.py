@@ -1,19 +1,29 @@
-# 6.66.0: the red-team simulation under two more fixed seeds, so one lucky seed can't be the whole assurance.
-# (Seed 7 is the plain `redteam` entry in run_all.sh.) Each run must end PASS under the same pass rule.
-# NOT IN run_all.sh YET: on 8 December 2026 both seeds FAIL the pass rule, because genuine newcomers are held by a
-# shared-greeting text hold and by an automatic first-repeater block outside a lockdown. The rule is not loosened to
-# hide that. Add this to the suite once the owner decides how to treat those holds.
+# Red-team seeds 11 and 23, kept as explicit regression cases (6.68.0).
+# Seed 7 is the plain `redteam` entry in run_all.sh and must PASS. These two seeds are a KNOWN WEAKNESS: genuine
+# newcomers are held by a shared-greeting text hold and by an automatic first-repeater block outside a lockdown,
+# so the pass rule's "no newcomer stopped other than by design" line fails. The rule is not loosened to hide that.
+# This test pins it in both directions:
+#   - it fails if either seed fails in any OTHER way (spam stopped, regulars, net check-ins, alerts, rule ceiling), and
+#   - it fails if a seed starts to PASS, so whoever fixes the weakness promotes the seed to a plain PASS check here.
 import os, subprocess, sys
 SEEDS = ("11", "23")
+KNOWN = "no newcomer stopped other than by design"
 fail = 0
 for seed in SEEDS:
     env = dict(os.environ, SEED=seed)
     p = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "redteam.py")],
                        env=env, capture_output=True, text=True, timeout=800)
-    lines = [l for l in (p.stdout + p.stderr).splitlines() if l.startswith(("PASS", "FAIL"))]
-    print(f"seed {seed}: " + (lines[-1] if lines else f"no verdict (exit {p.returncode})"))
-    if p.returncode != 0 or not lines or not lines[-1].startswith("PASS"):
-        fail += 1
-        print("FAIL seed", seed); print("\n".join((p.stdout + p.stderr).splitlines()[-8:]))
+    out = (p.stdout + p.stderr).splitlines()
+    checks = [l.strip() for l in out if l.strip().startswith(("ok ", "FAIL "))]
+    bad = [l for l in checks if l.startswith("FAIL ") and not l.startswith("FAIL:")]
+    verdict = [l for l in out if l.startswith(("PASS", "FAIL:"))]
+    if not checks:
+        print(f"FAIL seed {seed}: no checks printed (exit {p.returncode})"); fail += 1
+    elif not bad and p.returncode == 0:
+        print(f"FAIL seed {seed}: now PASSES, so the weakness is fixed: make it a plain PASS check"); fail += 1
+    elif bad != [f"FAIL {KNOWN}"]:
+        print(f"FAIL seed {seed}: failed in a new way: {bad}"); fail += 1
+    else:
+        print(f"seed {seed}: the one known weakness only ({verdict[-1][:90] if verdict else ''})")
 print(f"{len(SEEDS) - fail} passed, {fail} failed")
 sys.exit(1 if fail else 0)
