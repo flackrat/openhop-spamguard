@@ -45,6 +45,24 @@ g3._q_rows = lambda days: (rows3, "log"); g3.labels = {"m1": "not_spam", "m2": "
 q3 = g3.quality_report(7)
 check(q3["delay"]["names"] == 1 and q3["delay"]["longest_s"] == 6600, "delay runs to the first real catch, not the mistaken hold: %s" % q3["delay"])
 check(q3["through_before_first_catch"] == 1, "and the spam that got through before it is counted: %s" % q3["through_before_first_catch"])
+# 6.69.0: first stop (the first copy openHop really dropped) and names whose holds were cleared as genuine
+rows4 = [dict(r) for r in rows3]; rows4[2]["openhop_policy_dropped"] = True; rows4[0]["openhop_policy_dropped"] = True
+g3._q_rows = lambda days: (rows4, "log"); g3._qr_cache = (0.0, None)
+d4 = g3.quality_report(7)["delay"]
+check(d4["enforced_names"] == 1 and d4["enforced_longest_s"] == 6600, "first stop runs to the first copy openHop dropped, not the cleared hold: %s" % d4)
+check(d4["released_names"] == 1, "a name with a hold you cleared is counted as held then cleared: %s" % d4)
+g3._q_rows = lambda days: (rows3, "log"); g3._qr_cache = (0.0, None)
+check(g3.quality_report(7)["delay"]["enforced_names"] == 0, "no openHop drop recorded, no first-stop figure")
+# 6.69.0: when the packet answer and the sender-and-text answer disagree, the packet answer decides
+g5 = guard(mock(), floodguard=False)
+rows5 = [row("Twin", "same words", 5000, "k1", "text", "t1"), row("Twin", "same words", 100, None, None, "t2")]
+g5._q_rows = lambda days: (rows5, "log")
+g5.labels = {"t1": "spam", "Twin|same words": "not_spam", "t2": "spam"}
+q5 = g5.quality_report(7)
+check(q5["delay"]["names"] == 1 and q5["wrongly_held"] == 0, "a packet answer of spam beats a conflicting sender-and-text answer: %s" % q5["delay"])
+g5.labels = {"t1": "not_spam", "Twin|same words": "spam", "t2": "spam"}; g5._qr_cache = (0.0, None)
+q5b = g5.quality_report(7)
+check(q5b["wrongly_held"] == 1 and q5b["delay"]["never_caught"] == 1, "and a packet answer of not spam beats it the other way: %s" % q5b["delay"])
 # the summary says whether an attack is on
 g._add_block("k9", "text", "buy now please", "t", "campaign", channel="Public", ttl=3600)
 check(g.status()["summary"]["attack_now"] is True, "a campaign block in place means an attack is on")
@@ -61,5 +79,9 @@ g.VERIFY_ADVERTS = True
 check(g.status()["advert_check"]["on"] == (sg._eddsa is not None), "on when the library is there")
 g.VERIFY_ADVERTS = False
 check(g.status()["advert_check"]["on"] is False, "off when the check is switched off")
+check(g.status()["advert_check"]["state"] == "off", "and says it is switched off, not unavailable")
+sg_e = sg._eddsa; sg._eddsa = None; g.VERIFY_ADVERTS = True
+check(g.status()["advert_check"]["state"] == "unavailable", "unavailable when the library is missing")
+sg._eddsa = sg_e
 print(f"{ok} passed, {fail} failed")
 import sys; sys.exit(1 if fail else 0)

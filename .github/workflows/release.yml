@@ -17,10 +17,33 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Wait for the tests on this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A release is published only when the Tests workflow has passed for the commit being released.
+          set -euo pipefail
+          errs=0
+          for i in $(seq 1 150); do
+            # The newest Tests run for this exact commit (a re-run is the same run with a later attempt); cancelled and failed both stop the release.
+            if r=$(gh api "repos/${{ github.repository }}/actions/workflows/tests.yml/runs?head_sha=${{ github.sha }}&per_page=5" \
+                --jq '[.workflow_runs[]|select(.event=="push" or .event=="workflow_dispatch")]|.[0]|"\(.status) \(.conclusion)"' 2>err.txt); then errs=0
+            else
+              errs=$((errs+1)); r="none"; echo "Could not read the Tests runs ($errs): $(head -c 200 err.txt)"
+              [ $errs -ge 5 ] && { echo "Cannot read the Tests result: not releasing"; exit 1; }
+            fi
+            case "$r" in
+              "completed success") echo "Tests passed for ${{ github.sha }}"; exit 0;;
+              "completed "*) echo "Tests did not pass for this commit ($r): not releasing"; exit 1;;
+            esac
+            echo "Waiting for tests ($r), $i of 150"; sleep 60
+          done
+          echo "Tests did not finish in time: not releasing"; exit 1
       - name: Publish release for a new version
         env:
           GH_TOKEN: ${{ github.token }}

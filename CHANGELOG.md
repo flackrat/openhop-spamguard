@@ -15,6 +15,16 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.69.0
+
+Reporting, page and release-process changes. No change to what SpamGuard holds or blocks. FloodGuard is unchanged (1.7.5).
+
+- **Release process:** a release is published only after the tests have passed for that exact commit.
+- **Time to first stop:** How well it is working now also shows the time to the first copy openHop actually dropped, and how many names had a hold you cleared as Not spam. Those cleared holds are left out of the time-to-first-catch figures.
+- **Health** says whether repeater advert signatures are checked, switched off, or unavailable.
+- **Setting names in text link to Settings,** searched for that setting, as page names already do.
+- **Tests:** more checks added to the suite, and the summary lists expected-outcome checks apart from ordinary passes.
+
 ## v6.68.0
 
 An assurance and page release. FloodGuard is unchanged (1.7.5).

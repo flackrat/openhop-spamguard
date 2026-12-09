@@ -1729,7 +1729,7 @@ function renderHealth(d){
     $("#hRelease").innerHTML=
       st("Processing",by("check").state==="ok"?"Running":"Stopped")+
       st("Engines",`${esc(by("mode").text||"–")}; FloodGuard ${esc((by("floodguard").text||"–").toLowerCase())}`)+
-      st("Repeater adverts",(d.advert_check||{}).on?`Signatures checked${(d.advert_check||{}).ignored?`, ${fmtN(d.advert_check.ignored)} forged ignored`:""}`:"Signatures can't be checked here, so adverts are taken as sent")+
+      st("Repeater adverts",(d.advert_check||{}).on?`Signatures checked${(d.advert_check||{}).ignored?`, ${fmtN(d.advert_check.ignored)} forged ignored`:""}`:((d.advert_check||{}).state==="off"?"Signature checking is switched off, so adverts are taken as sent":"Signatures can't be checked here (a library is missing), so adverts are taken as sent"))+
       st("Saving what it learnt",h.save_ms!=null?`${fmtN(h.save_ms)} ms, last save fine`:"–")+
       (ex.length?`<div class="wide"><dt>Experimental settings on</dt><dd>${ex.length}<details class="exlist"><summary>Show which</summary><ul>${ex.map(x=>`<li><a href="#/settings" class="quietlink" onclick="return openSettings(${esc(JSON.stringify(x))})" aria-label="Change setting: ${esc(x)}">${esc(x)}</a></li>`).join("")}</ul></details></dd></div>`:st("Experimental settings on","None"))+
       st("Warnings",warn?`<a href="#/" class="quietlink">${warn} to look at</a> (below and in Protection)`:"None")+
@@ -1785,6 +1785,8 @@ function renderBlocks(d){
       <dt>Spam that got through</dt><dd>at least ${fmtN(ql.missed)}${ql.through_before_first_catch?`, ${fmtN(ql.through_before_first_catch)} of them before the first catch of that name`:""}${pkb(pk.missed,"Spam you marked that got through")}</dd>
       <dt>Genuine messages held</dt><dd>at least ${fmtN(ql.wrongly_held)}${pkb(pk.wrong,"Genuine messages that were held")}</dd>
       ${dl.names?`<dt>Time to first catch</dt><dd>Middle ${dur(dl.median_s)}, longest ${dur(dl.longest_s)}, for ${fmtN(dl.names)} name${dl.names===1?"":"s"} you called spam, counted from when each was first heard here${dl.never_caught?`. ${fmtN(dl.never_caught)} never caught`:""}</dd>`:""}
+      ${dl.enforced_names?`<dt>Time to first stop</dt><dd>Middle ${dur(dl.enforced_median_s)}, longest ${dur(dl.enforced_longest_s)}, for ${fmtN(dl.enforced_names)} of those names, counted to the first copy openHop actually dropped</dd>`:""}
+      ${dl.released_names?`<dt>Held, then cleared</dt><dd>${fmtN(dl.released_names)} name${dl.released_names===1?"":"s"} had a message held that you then marked Not spam. Those holds are left out of the figures above</dd>`:""}
       ${ql.repeat_names?`<dt>Names held on more than one day</dt><dd>${fmtN(ql.repeat_names)}. A name is not a person: it only says the same name came back.</dd>`:""}`;
     $("#qualFam").innerHTML=(ql.families||[]).map(f=>`<li><div><div class="what">${esc(fam[f.kind]||String(f.kind).replace(/^./,c=>c.toUpperCase()))}</div><div class="why">Caught ${fmtN(f.caught)}. You said ${fmtN(f.spam)} ${f.spam===1?"was":"were"} spam and ${fmtN(f.genuine)} ${f.genuine===1?"was":"were"} not spam.${pkb(f.genuine_packets,"Genuine messages held by "+(fam[f.kind]||f.kind).toLowerCase(),"Show the not spam")}</div></div></li>`).join("");
     $("#qualHint").textContent=(qn?"":"You have not answered any messages in this time, so nothing can be said about misses or wrong holds yet. ")+(ql.from==="memory"?"The evidence log is off, so this only covers what SpamGuard still holds in memory. ":"")+"These figures never change or switch off a rule on their own.";
@@ -3506,10 +3508,18 @@ const AUTOLINK=[
   [/\bon the (map)\b/g,"sources","sources"],
   [/\b(?:in|on|see) the (Evidence) (?:page|log)\b/g,"evidence","evidence"]];
 const AL_SKIP="A,BUTTON,SUMMARY,INPUT,TEXTAREA,SELECT,LABEL,H1,H2,H3,H4,SCRIPT,STYLE,CODE,OPTION,DIALOG,TH,[role=button],[contenteditable],.sr-only,.route,.tag,#toast,#alertBox,#tip,.tip,.crumb";
+/* A setting's own name in running text opens Settings searched for that name (6.69.0). Labels under 14 characters are skipped:
+   short ones are ordinary words. Built from the settings list the page already holds. */
+let _slRe=null,_slN=-1,_slMap={};
+function settingLinkRe(){
+  const meta=(typeof S!=="undefined"&&S&&S.meta)||[]; if(meta.length===_slN) return _slRe; _slN=meta.length; _slMap={};
+  const labs=meta.map(m=>String(m.label||"").trim()).filter(l=>l.length>=14&&l.length<=80); labs.forEach(l=>{ _slMap[l.toLowerCase()]=l; });
+  const esc1=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  _slRe=labs.length?new RegExp("(?:^|[^\\w])("+[...new Set(labs)].sort((a,b)=>b.length-a.length).map(esc1).join("|")+")(?![\\w])","gi"):null; return _slRe; }
 function autoLinks(){
   const root=document.querySelector(".page.on")||document.querySelector(".wrap"); if(!root) return;
   const here=typeof PAGE!=="undefined"?PAGE:"";
-  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>{ const t=n.nodeValue; if(!t||t.length<8||!/(Settings|Protection|Messages|Help|Health|Activity|People|Blocks|Channels|Overview|FloodGuard|map|Evidence)/.test(t)) return NodeFilter.FILTER_REJECT;
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>{ const t=n.nodeValue; if(!t||t.length<8||!/(Settings|Protection|Messages|Help|Health|Activity|People|Blocks|Channels|Overview|FloodGuard|map|Evidence)/.test(t)&&!(settingLinkRe()&&(settingLinkRe().lastIndex=0,settingLinkRe().test(t)))) return NodeFilter.FILTER_REJECT;
       const p=n.parentElement; return !p||p.closest(AL_SKIP)?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT; }});
   const nodes=[]; while(w.nextNode()) nodes.push(w.currentNode);
   nodes.forEach(n0=>{
@@ -3517,14 +3527,17 @@ function autoLinks(){
     for(let guard=0;guard<8&&n;guard++){
       const t=n.nodeValue; let best=null;
       for(const [re,pg,page] of AUTOLINK){ if(page===here) continue; re.lastIndex=0; const m=re.exec(t); if(m){ const at=m.index+m[0].lastIndexOf(m[1]); if(!best||at<best.at) best={at,len:m[1].length,pg,page}; } }
+      const sre=here!=="settings"?settingLinkRe():null;
+      if(sre){ sre.lastIndex=0; const m=sre.exec(t); if(m){ const at=m.index+m[0].lastIndexOf(m[1]); if(!best||at<best.at) best={at,len:m[1].length,pg:"setting",page:"settings"}; } }
       if(!best) break;
-      const a=document.createElement("a"); a.className="quietlink autolink"; a.href="#/"+(best.pg==="overview"?"":best.pg); a.dataset.go=best.pg; a.textContent=t.substr(best.at,best.len);
+      const a=document.createElement("a"); a.className="quietlink autolink"; a.href="#/"+(best.pg==="overview"?"":best.pg==="setting"?"settings":best.pg); a.dataset.go=best.pg; a.textContent=t.substr(best.at,best.len);
       const after=document.createTextNode(t.slice(best.at+best.len)); n.nodeValue=t.slice(0,best.at); n.after(a,after); n=after;
     }
   });
 }
 document.addEventListener("click",e=>{
   const a=e.target.closest&&e.target.closest("a.autolink[data-go]"); if(!a) return;
+  if(a.dataset.go==="setting"){ e.preventDefault(); openSettings(_slMap[a.textContent.toLowerCase()]||a.textContent); return; }
   if(a.dataset.go==="settings"){ e.preventDefault(); openSettings(); return; }
   if(a.dataset.go==="overview"&&/Protection/.test(a.textContent)){ e.preventDefault(); location.hash="#/"; setTimeout(()=>{ const p=$("#protSec"); if(p&&!p.hidden) p.scrollIntoView({block:"start"}); },200); }
 });

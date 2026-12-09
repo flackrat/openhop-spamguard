@@ -40,10 +40,12 @@ NO_TRACE=" redteam "
 for t in $TESTS; do
   run="$PY"; case "$NO_TRACE" in *" $t "*) run=python3;; esac
   out=$(timeout 900 $run "$t.py" 2>&1); rc=$?
-  last=$(echo "$out" | grep -E "passed|^ok$|errors \[|FAIL|Traceback|Error" | tail -3 | tr '\n' ' ')
+  last=$(echo "$out" | grep -E "passed|pinned outcomes|^ok$|errors \[|FAIL|Traceback|Error" | tail -3 | tr '\n' ' ')
   if [ $rc -ne 0 ] || echo "$out" | grep -qE "^FAIL|Traceback"; then fail=1; echo "FAIL  $t: $last"; echo "$out" | grep -E "^FAIL|Error" | head -5 | sed 's/^/      /'
     [ $rc -eq 124 ] && { echo "      timed out after 15 minutes; its last lines:"; echo "$out" | tail -4 | sed 's/^/      /'; }
-  else echo "ok    $t: $last"; fi
+  else echo "ok    $t: $last"; [ "$t" = "redteamseeds" ] && PINNED_LINE="$last"; fi
 done
+# Pinned expected outcomes are shown apart from ordinary passes, so they are never mistaken for plain passes.
+[ -n "${PINNED_LINE:-}" ] && echo "Pinned expected outcomes (not ordinary passes): $PINNED_LINE"
 if [ -n "${BROWSER_MISSING:-}" ]; then fail=1; echo "FAIL  browser tests: Playwright or npm is missing, so they did not run"; fi
 [ $fail -eq 0 ] && echo "ALL TESTS PASSED" || { echo "SOME TESTS FAILED"; exit 1; }
