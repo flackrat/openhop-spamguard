@@ -27,6 +27,7 @@ import warnings
 import argparse
 import base64
 import collections
+import itertools
 import statistics
 import glob
 import secrets
@@ -82,7 +83,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.69.0"
+VERSION = "6.70.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.5"
@@ -557,6 +558,10 @@ SETTINGS_META: list[dict] = [
      "risk": "A few new people repeating the same short greeting, or ending messages with different numbers, are counted as one thing said and may be held sooner.",
      "label": "Catch repeats that change a little each time (experimental)",
      "help": "A name sending the same message again earns no standing for it, a number added to the end of a short message does not make it a new message, and copies that differ only in full-width letters count as different for the disguised-copy lockdown. Replayed on real traffic before it was offered; off unless you turn it on."},
+    {"key": "lockdown_pass", "group": "Experimental", "type": "bool",
+     "risk": "A name that looks like an ordinary person could be let through an automatic lockdown for up to ten minutes.",
+     "label": "Let ordinary newcomers through a short automatic lockdown (experimental)",
+     "help": "During an automatic lockdown, a new name that reads like a real person, sent one ordinary message with no link, and is not part of any campaign is let through for ten minutes. It never lifts any other hold, and never a lockdown you started yourself. The first message from that name is still held. Off unless you turn it on."},
     {"key": "newcomer_relief", "group": "Experimental", "type": "bool",
      "risk": "A spammer who also gets some messages in through another repeater could earn the known pass a little sooner than before.",
      "label": "Let newcomers behind a blocked repeater become known (experimental)",
@@ -724,6 +729,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "renew_holds": True,
     "idle_answer_holds": False,
     "newcomer_relief": False,
+    "lockdown_pass": False,
     "route_narrowing": False,
     "copy_far_only": False,
     "callsign_names": False,
@@ -2709,6 +2715,92 @@ class Event:
         self.leaked = False
 
 
+# --------------------------------------------------------------------------- intelligence (observation only)
+# INTELLIGENCE-BEGIN
+# The shape every finding in a future intelligence view must have (6.70.0: the format and its checks only; nothing here
+# stores, shows or acts on anything yet). Findings describe what was observed, how much evidence there is and what else
+# could explain it. They never say who someone is, and they have no way to change a rule, a hold, a trusted name, a setting
+# or FloodGuard: this section is plain data and plain functions, takes no SpamGuard object, and is checked by
+# tests/testintelboundary670.py to keep it that way.
+FINDING_KINDS = ("domain", "ingress", "shape", "inconsistency", "timeline", "other")
+FINDING_SOURCES = ("evidence_log", "live_state")
+FINDING_COMPLETENESS = ("complete", "partial", "insufficient")   # whether the evidence can be read; not a spam score
+FINDING_DISPOSITIONS = ("open", "dismissed", "understood")
+# How long each kind of record may be kept, in days (limits, not targets; each can be set lower).
+INTEL_RETENTION_DAYS = {"observation": 7, "finding": 30, "relationship": 30, "note": 90}
+FINDING_FIELDS = ("id", "kind", "source", "period_start", "period_end", "observations", "completeness", "alternatives",
+                  "expires", "disposition", "supporting", "min_support", "superseded_by", "note")
+
+
+def evidence_completeness(present: int, required: int) -> str:
+    """complete: every field the reading needs is there; partial: some are missing; insufficient: none, or nothing needed."""
+    if required <= 0 or present <= 0:
+        return "insufficient"
+    return "complete" if present >= required else "partial"
+
+
+def finding_problems(f) -> list:
+    """What is wrong with a finding record, in plain words (an empty list means it is well formed)."""
+    if not isinstance(f, dict):
+        return ["a finding must be a record"]
+    out = []
+    extra = sorted(set(f) - set(FINDING_FIELDS))
+    if extra:
+        out.append("unknown fields: " + ", ".join(str(x) for x in extra[:5]))
+    fid = f.get("id")
+    if not isinstance(fid, str) or not 1 <= len(fid) <= 64:
+        out.append("id must be text of 1 to 64 characters")
+    if f.get("kind") not in FINDING_KINDS:
+        out.append("kind must be one of " + ", ".join(FINDING_KINDS))
+    if f.get("source") not in FINDING_SOURCES:
+        out.append("source must be one of " + ", ".join(FINDING_SOURCES))
+    a, b = f.get("period_start"), f.get("period_end")
+    nums = all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (a, b))
+    if not nums or a > b:
+        out.append("the observation period needs a start and an end, start first")
+    n = f.get("observations")
+    if not isinstance(n, int) or isinstance(n, bool) or n < 0:
+        out.append("observations must be a whole number, zero or more")
+    if f.get("completeness") not in FINDING_COMPLETENESS:
+        out.append("completeness must be one of " + ", ".join(FINDING_COMPLETENESS))
+    alts = f.get("alternatives")
+    if not isinstance(alts, list) or not alts or not all(isinstance(x, str) and x.strip() for x in alts) or len(alts) > 10:
+        out.append("at least one alternative explanation is required, as text")
+    exp = f.get("expires")
+    if not isinstance(exp, (int, float)) or isinstance(exp, bool):
+        out.append("every finding must expire")
+    elif nums:
+        if exp <= b:
+            out.append("a finding must expire after its observation period")
+        if exp - b > INTEL_RETENTION_DAYS["finding"] * 86400:
+            out.append("a finding may be kept at most %d days" % INTEL_RETENTION_DAYS["finding"])
+    if f.get("disposition", "open") not in FINDING_DISPOSITIONS:
+        out.append("disposition must be one of " + ", ".join(FINDING_DISPOSITIONS))
+    sup = f.get("supporting", [])
+    if not isinstance(sup, list) or len(sup) > 500 or not all(isinstance(x, str) for x in sup):
+        out.append("supporting must be a list of observation ids (at most 500)")
+    ms = f.get("min_support", 1)
+    if not isinstance(ms, int) or isinstance(ms, bool) or ms < 1:
+        out.append("min_support must be a whole number, one or more")
+    if f.get("superseded_by") is not None and not isinstance(f.get("superseded_by"), str):
+        out.append("superseded_by must be a finding id or empty")
+    comment = f.get("note", "")
+    if not isinstance(comment, str) or len(comment) > 200:
+        out.append("a note is at most 200 characters")
+    return out
+
+
+def finding_expired(f: dict, now: float) -> bool:
+    return not isinstance(f.get("expires"), (int, float)) or f["expires"] <= now
+
+
+def finding_supported(f: dict, deleted_ids) -> bool:
+    """After some observations are deleted: does a finding still have enough evidence behind it?"""
+    gone = set(deleted_ids or ())
+    left = [x for x in (f.get("supporting") or []) if x not in gone]
+    return len(left) >= int(f.get("min_support") or 1)
+# INTELLIGENCE-END
+
 # --------------------------------------------------------------------------- core
 class SpamGuard:
     def __init__(self, cfg_file: dict):
@@ -2881,6 +2973,8 @@ class SpamGuard:
         self.forged: dict[tuple, dict] = {}   # (route, first hop) -> made-up names that arrived wearing that first hop, and when
         # Names seen sending genuine messages: name -> [first_seen, last_seen, genuine messages]
         self.known: dict[str, list] = {}
+        self.lockdown_pass: dict[str, float] = {}   # name -> when it was passed; never saved, so a restart clears it (6.70.0)
+        self.lockdown_pass_total = 0                # passes given in this lockdown
         self._important = False  # something worth saving to the SD card straight away
         self.removed_sender_blocks: list = []
         # Messages held from normal-looking names: the likely mistakes, shown on the page
@@ -3277,7 +3371,15 @@ class SpamGuard:
                  "settings": {m["key"]: self.cfg.get(m["key"]) for m in SETTINGS_META},
                  "experiments": self.experiments_summary()})
 
-    def note(self, msg: str, journal: bool = True):
+    def note(self, msg: str, journal: bool = True, fold: bool = False):
+        if fold:
+            # The same line again within six hours becomes one line with a count (6.70.0): no new log or evidence entry.
+            now = time.time()
+            for e in itertools.islice(self.activity, 20):
+                if e.get("msg") == msg and now - e.get("ts", 0) < 21600:
+                    e["n"] = int(e.get("n") or 1) + 1
+                    e["ts"] = now
+                    return
         if journal:  # routine duplicate notes stay off the system log (fewer SD card writes)
             log.warning(msg)
         self.activity.appendleft({"ts": time.time(), "msg": msg})
@@ -4001,6 +4103,66 @@ class SpamGuard:
         b = self.blocks.get(e.matched) if e.matched else None
         return bool(b) and b.get("source") in ("rotation", "campaign") and self.established(e.sender) \
             and not (e.random or e.obfuscated or e.garbage)
+
+    LOCKDOWN_PASS_SECONDS = 600   # a pass lasts ten minutes and is never renewed
+    LOCKDOWN_PASS_CAP = 20        # at most this many passes at once, and in total during one lockdown
+    _PASS_LINK = re.compile(r"https?:|www\.|://|\b[a-z0-9-]{2,}\.(?:com|net|org|co|uk|io|ly|me|xyz|top|info|biz|ru|cn|site|online|click|link|gl|app)\b", re.I)
+
+    def _lockdown_pass_active(self) -> bool:
+        """A pass can exist only while an automatic lockdown does, and only with the setting on. A lockdown you
+        started yourself is never lifted for anyone but known people."""
+        b = self.blocks.get("lockdown")
+        return bool(self.cfg.get("lockdown_pass")) and bool(b) and b.get("source") == "auto-lockdown"
+
+    def _lockdown_pass_consider(self, e: Event):
+        """Experimental (6.70.0). A name held only by the automatic lockdown, that reads like a real person and sent
+        one ordinary message, is let through the lockdown for ten minutes. Nothing here touches any other hold."""
+        if not self._lockdown_pass_active() or e.matched != "lockdown":
+            return
+        name = e.sender
+        if not name or name in ("?", "Unknown") or name in self.lockdown_pass or self.is_known(name):
+            return
+        if len(self.lockdown_pass) >= self.LOCKDOWN_PASS_CAP or self.lockdown_pass_total >= self.LOCKDOWN_PASS_CAP:
+            return
+        if e.random or e.obfuscated or e.garbage or e.machine or e.unverified or e.local or e.replay or e.copy \
+                or e.campaign is not None or e.exempt:
+            return
+        if noise_name(name, bool(self.cfg.get("callsign_names"))) or self._PASS_LINK.search(e.text or "") \
+                or not self._plausible_name(name):
+            return
+        if self._said_before(e) or self._under_copy_floor(e):
+            return
+        self.lockdown_pass[name] = e.ts if e.ts > time.time() - 60 else time.time()
+        self.lockdown_pass_total += 1
+        self.sync_pending = True
+        self._exp("lockdown_pass", "let an ordinary newcomer through an automatic lockdown", ref=name)
+
+    @staticmethod
+    def _plausible_name(name: str) -> bool:
+        """Reads like a person's name: some letters, with vowels in a normal share. Names that don't pass this (callsigns,
+        names in other scripts, strings of consonants) simply get no pass; they are held as before."""
+        letters = [c for c in strip_emoji(name) if c.isalpha()]
+        if len(letters) < 3 or len(letters) > 30 or any(not c.isascii() for c in letters):
+            return False
+        v = sum(c.lower() in "aeiouy" for c in letters) / len(letters)
+        return 0.2 <= v <= 0.7
+
+    def _lockdown_pass_tick(self, now: float) -> bool:
+        """Passes end after ten minutes, and all of them when the lockdown ends. True if the list changed."""
+        if not self.lockdown_pass and not self.lockdown_pass_total:
+            return False
+        if not self._lockdown_pass_active():
+            changed = bool(self.lockdown_pass)
+            self.lockdown_pass.clear()
+            self.lockdown_pass_total = 0
+            return changed
+        old = [n for n, t in self.lockdown_pass.items() if now - t >= self.LOCKDOWN_PASS_SECONDS]
+        for n in old:
+            del self.lockdown_pass[n]
+        return bool(old)
+
+    def lockdown_pass_list(self) -> list[str]:
+        return sorted(self.lockdown_pass) if self._lockdown_pass_active() else []
 
     def learn_sender(self, e: Event, spam: bool):
         """Count a genuine message towards its sender becoming known."""
@@ -8174,7 +8336,7 @@ class SpamGuard:
         if self.gated(b) and self.is_known(e.sender) and not e.unverified:
             return False
         if b["kind"] == "lockdown":
-            return True
+            return not (e.sender in self.lockdown_pass and self._lockdown_pass_active())
         if b["kind"] == "links":
             if b.get("only_channel") and e.channel != b["only_channel"]:
                 return False
@@ -9373,10 +9535,12 @@ class SpamGuard:
         # holds you later cleared as genuine (6.69.0). Neither changes the first-catch figure above.
         first_drop: dict = {}
         released: set = set()
+        released_msgs = 0
         for r in rows:
             lab0 = self.labels.get(str(r.get("packet") or "")) or self.labels.get(f"{r.get('sender')}|{r.get('text')}")
             if r.get("caught_by") and lab0 == "not_spam":
                 released.add(r.get("sender"))
+                released_msgs += 1
             elif r.get("caught_by") and r.get("openhop_policy_dropped"):
                 first_drop[r.get("sender")] = min(first_drop.get(r.get("sender"), r["ts"]), r["ts"])
         first_seen: dict = {}
@@ -9412,22 +9576,58 @@ class SpamGuard:
                 if r.get("sender") in first_catch and r["ts"] < first_catch[r.get("sender")]:
                     through += 1
                     _pk("through", r)
-        # Detection delay: from the earliest time a name you called spam was heard here to the first catch of that name.
-        # Only names you answered; never "when it entered the mesh". Names never caught are counted apart.
-        delays = sorted(max(0.0, first_catch[n] - first_seen[n]) for n in spam_names if n in first_catch and n in first_seen)
-        never = sum(1 for n in spam_names if n not in first_catch)
-        drops = sorted(max(0.0, first_drop[n] - first_seen[n]) for n in spam_names if n in first_drop and n in first_seen)
+        # Delay (6.70.0): measured per spam episode, not per name. An episode is a run of messages under one name that
+        # were classed as spam (you marked them spam, or SpamGuard held them and you did not clear them), ending when
+        # the name goes quiet for six hours. It starts at its first such message, so ordinary chat earlier under the
+        # same name no longer counts. Detection is the first hold in the episode; enforcement is the first copy
+        # openHop really dropped. Episodes with no hold are counted apart. Only names you answered; never "when it
+        # entered the mesh".
+        gap = 6 * 3600
+        by_name: dict = {}
+        for r in rows:
+            lab1 = self.labels.get(str(r.get("packet") or "")) or self.labels.get(f"{r.get('sender')}|{r.get('text')}")
+            if lab1 == "not_spam":
+                continue
+            if lab1 == "spam" or r.get("caught_by"):
+                by_name.setdefault(r.get("sender"), []).append(r)
+        delays: list = []
+        drops: list = []
+        never = 0
+        for n, lst in by_name.items():
+            if n not in spam_names:
+                continue
+            lst.sort(key=lambda x: x["ts"])
+            ep: list = []
+            for r in lst + [None]:
+                if r is not None and (not ep or r["ts"] - ep[-1]["ts"] < gap):
+                    ep.append(r)
+                    continue
+                if ep:
+                    start = ep[0]["ts"]
+                    held_ts = [x["ts"] for x in ep if x.get("caught_by")]
+                    drop_ts = [x["ts"] for x in ep if x.get("caught_by") and x.get("openhop_policy_dropped")]
+                    if held_ts:
+                        delays.append(max(0.0, min(held_ts) - start))
+                    else:
+                        never += 1
+                    if drop_ts:
+                        drops.append(max(0.0, min(drop_ts) - start))
+                ep = [r] if r is not None else []
+        delays.sort()
+        drops.sort()
+        def _pct(v, q):
+            return round(v[min(len(v) - 1, int(len(v) * q))]) if v else None
         repeats = sum(1 for n, d in days_caught.items() if len(d) >= 2)
         out = {"days": days, "read": len(rows), "caught": caught, "answered": said, "missed": missed, "wrongly_held": wrong,
                "through_before_first_catch": through, "families": sorted(fam.values(), key=lambda f: -f["caught"])[:8],
                "from": src, "packets": pk,
-               "delay": {"names": len(delays), "never_caught": never,
-                         "median_s": round(delays[len(delays) // 2]) if delays else None,
+               "delay": {"method": 2, "names": len(delays), "samples": len(delays), "never_caught": never,
+                         "median_s": _pct(delays, 0.5), "p90_s": _pct(delays, 0.9),
                          "longest_s": round(delays[-1]) if delays else None,
-                         "enforced_names": len(drops),
-                         "enforced_median_s": round(drops[len(drops) // 2]) if drops else None,
+                         "enforced_names": len(drops), "enforced_samples": len(drops),
+                         "enforced_median_s": _pct(drops, 0.5), "enforced_p90_s": _pct(drops, 0.9),
                          "enforced_longest_s": round(drops[-1]) if drops else None,
-                         "released_names": len(released)},
+                         "released_names": len(released), "released_messages": released_msgs},
                "repeat_names": repeats}
         self._qr_cache = (time.time(), out)
         return out
@@ -10299,6 +10499,12 @@ class SpamGuard:
                 continue
             e.recorded = True
             self._count(e)
+            if e.matched == "lockdown":
+                self._lockdown_pass_consider(e)
+            if e.sender in self.lockdown_pass and (e.random or e.obfuscated or e.garbage or (e.matched and e.matched != "lockdown")
+                                                   or (e.campaign is not None and (self.clusters.get(e.campaign) or {}).get("suspect"))):
+                del self.lockdown_pass[e.sender]   # a passed name that then looks like spam loses the pass at once
+                self.sync_pending = True
             if not e.path:  # heard directly: no route to learn, but the sender still counts
                 self.learn_sender(e, self._spammy(e))
                 continue
@@ -11770,6 +11976,9 @@ class SpamGuard:
     def _expire_blocks(self, now: float) -> bool:
         """Remove blocks whose time is up (also when detection itself failed this round)."""
         changed = False
+        if self._lockdown_pass_tick(now):
+            changed = True
+            self.sync_pending = True
         # Blocks that stop everyone, people SpamGuard knows included, never last more than a week from now
         # (a repeater block on 'anything passing through', or text). Others can be kept until removed.
         for b in self.blocks.values():
@@ -11793,7 +12002,7 @@ class SpamGuard:
                     b["renewed"] = int(b.get("renewed") or 0) + 1
                     self._hist_bump(now, "xr")
                     if b["renewed"] == 1:
-                        self.note(f"Kept blocking {self.describe(b)}: it is still catching spam, so it was renewed")
+                        self.note(f"Kept blocking {self.describe(b)}: it is still catching spam, so it was renewed", fold=True)
         # A sentence hold that has caught nothing for two days is let go instead of waiting out its fortnight. It comes
         # back if the sentence is sent again. One that another rule already covers is not judged: it catches nothing
         # only because the other rule gets there first.
@@ -12266,6 +12475,11 @@ class SpamGuard:
         gated = sorted(((k, b) for k, b in self.blocks.items() if self.gated(b)), key=lambda kv: kv[1]["id"])
         if not gated:
             return []
+        pass_on = self._lockdown_pass_active() and any(b["kind"] == "lockdown" for _, b in gated)
+        if pass_on:
+            # The lockdown goes last, so the pass can sit straight before it and lift nothing but the lockdown: every
+            # other hold in this list is ahead of the pass rule, and the main list is ahead of all of it (6.70.0).
+            gated.sort(key=lambda kv: (kv[1]["kind"] == "lockdown", kv[1]["id"]))
         readable = [{"field": "payload_type", "op": "equals", "value": PAYLOAD_TYPE_GRP_TXT},
                     {"field": "channel_decryptable", "op": "equals", "value": True}]
         rules: list[dict] = []
@@ -12291,6 +12505,10 @@ class SpamGuard:
         for key, b in gated:
             ids = b.setdefault("ids", {})
             only = self._channel_cond(b)
+            if pass_on and b["kind"] == "lockdown":
+                rules.append({"id": self._rid("lockdown-pass:*"), "name": f"{RULE_PREFIX}lockdown-pass", "enabled": True,
+                              "if": {"all": readable + [{"field": "channel_sender", "op": "in", "value": "@spamguard.lockdown_pass"}]},
+                              "then": {"action": "allow"}})
             if b["kind"] == "links":
                 conds = [] if b.get("source") == "junk" else \
                     [(w, [{"field": "channel_message_body", "op": "contains", "value": w}]) for w in b["value"]]
@@ -12711,6 +12929,8 @@ class SpamGuard:
             r.get("then", {}).get("action") == "allow" and "known-people" in str(r.get("name")) for r in tail) else None
         if obj_new is not None and any(str(r.get("name", "")).endswith("known-settled") for r in tail):
             obj_new["settled_senders"] = self.settled_list()
+        if obj_new is not None and any(str(r.get("name", "")).endswith("lockdown-pass") for r in tail):
+            obj_new["lockdown_pass"] = self.lockdown_pass_list()
         if obj_new is None:
             objects.pop("spamguard", None)
         else:
@@ -14992,7 +15212,7 @@ class SpamGuard:
                 "allow": {"hops": sorted(self.allow_hops), "senders": sorted(self.allow_senders),
                           "texts": sorted(self.allow_texts)},
                 "suppressed": {k: round(v - now) for k, v in self.suppressed.items()},
-                "activity": [{"ts": x["ts"], "msg": x["msg"]} for x in list(self.activity)[:80]
+                "activity": [{"ts": x["ts"], "msg": x["msg"], "n": int(x.get("n") or 1)} for x in list(self.activity)[:80]
                              if x["ts"] >= getattr(self, "reset_at", 0)],
                 "reset_at": getattr(self, "reset_at", 0) or None,
                 "auto_protect": self.auto_protect_status(),

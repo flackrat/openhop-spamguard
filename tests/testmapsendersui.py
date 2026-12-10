@@ -56,7 +56,7 @@ async def main():
     hashv=await pg.evaluate("location.hash"); filt=await pg.text_content("#qFilters"); first=await pg.text_content("#qList")
     await pg.uncheck("#mapSenders") if False else None
     checks=[
-      ("One repeat spammer" in key and "Your repeater" in key and "Rough guess" in key, "the map key is always shown"),
+      ("One repeat spammer" in key and "Your repeater" in key and "Rough guess" not in key, "the map key is always shown"),
       ("Fox One, Fox Two" in ps and "Heard first by 3 repeaters" in ps and "6.5 km" in ps, "the purple area says it is one sender heard by three repeaters: "+ps[:120]),
       ("17 messages in 7 days" in ps and "not only the copies held" in ps, "and that every message they sent counts"),
       (lines==3, f"lines join the area to each of the three repeaters: {lines}"),

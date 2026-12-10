@@ -30,7 +30,7 @@ async def main():
     await pg.route("**/*",h)
     await pg.goto("http://sg.test/#/sources"); await pg.wait_for_timeout(4000)
     async def state():
-      return await pg.evaluate("[document.querySelectorAll('#mapBox path.leaflet-interactive').length, document.querySelector('#mapNote').textContent, document.querySelector('#mapGuess').checked]")
+      return await pg.evaluate("[document.querySelectorAll('#mapBox path.leaflet-interactive').length, document.querySelector('#mapNote').textContent, !document.querySelector('#mapGuess')]")
     await pg.evaluate("renderSources(S)"); await pg.wait_for_timeout(800)
     n_int, note, _ = await state()
     n_all = await pg.evaluate("document.querySelectorAll('#mapBox path').length")
