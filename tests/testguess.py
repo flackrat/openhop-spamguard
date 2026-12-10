@@ -24,17 +24,16 @@ async def main():
     await pg.route("**/*",h)
     await pg.goto("http://sg.test/#/sources"); await pg.wait_for_timeout(4000)
     async def state():
-      return await pg.evaluate("[document.querySelectorAll('#mapBox path.leaflet-interactive').length, document.querySelector('#mapNote').textContent, document.querySelector('#mapGuess').checked]")
+      return await pg.evaluate("[document.querySelectorAll('#mapBox path.leaflet-interactive').length, document.querySelector('#mapNote').textContent, !document.querySelector('#mapGuess')]")
     await pg.evaluate("renderSources(S)"); await pg.wait_for_timeout(800)
     s1=await state(); print(s1)
     await pg.screenshot(path=os.path.join(REPO,"tests",".out_guess_off.png"),full_page=False)
     await pg.evaluate("MAPLAYER.eachLayer(l=>{if(l.getPopup&&l.getPopup()&&/Unlisted/.test(l.getPopup().getContent()))l.openPopup()})"); await pg.wait_for_timeout(400)
     print("popup:", await pg.evaluate("(document.querySelector('#mapPanelBody')||{}).innerText"))
     await pg.screenshot(path=os.path.join(REPO,"tests",".out_area_popup.png"))
-    await pg.click("#mapGuess"); await pg.wait_for_timeout(600); s2=await state(); print(s2)
-    await pg.screenshot(path=os.path.join(REPO,"tests",".out_guess_on.png"))
-    await pg.reload(); await pg.wait_for_timeout(2000); await pg.evaluate("renderSources(S)"); await pg.wait_for_timeout(800); s3=await state(); print("after reload",s3[0],s3[2]); s3ok=s3[0]==5
+    await pg.reload(); await pg.wait_for_timeout(2000); await pg.evaluate("renderSources(S)"); await pg.wait_for_timeout(800); s3=await state(); print("after reload",s3[0],s3[2]); s3ok=s3[0]==3
     print("errors",errs)
-    assert s1[0]==3 and "37 of 75" in s1[1] and s2[0]==5 and s3[2] and s3ok   # (Sure A and the unlisted area, 4 km apart, are one place)
+    # rough guesses are never drawn and there is no switch for them; the note says how many could not be traced
+    assert s1[0]==3 and "37 of 75" in s1[1] and "Show best guesses" not in s1[1] and s1[2] and s3[2] and s3ok   # (Sure A and the unlisted area, 4 km apart, are one place)
     print("ok")
 asyncio.run(main())

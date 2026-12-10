@@ -52,9 +52,8 @@ async def main():
       check("8 probable copies" in pop and "within about 25 km of Hill Fort" in pop and "real Moor Walker is usually heard from Coast Rpt" in pop,"the copies' popup says how near")
       await pg.click("#mapCopies"); await pg.wait_for_timeout(500)
       check(await pg.evaluate("document.querySelectorAll('#mapBox .map-sq').length")==0,"copied names can be hidden")
-      await pg.click("#mapCopies"); await pg.click("#mapGuess"); await pg.wait_for_timeout(500)
-      check(await pg.evaluate("document.querySelectorAll('#mapBox .map-sq').length")==3,"best guesses show the guessed copies too")
-      await pg.click("#mapGuess"); await pg.wait_for_timeout(300)
+      await pg.click("#mapCopies"); await pg.wait_for_timeout(500)
+      check(await pg.evaluate("!document.querySelector('#mapGuess')"),"there is no switch for rough guesses any more")
       mp=await pg.evaluate("""(()=>{const e=(k,lat,lon,d7,lv)=>({key:k,name:k,lat,lon,d7,d1:1,exact:lv==='certain'?d7:0,s7:2,code:k,codes:[k],level:lv,radius_km:30,kind:'id'});
         const r=mergePlaces([e('A',40.0,-96.0,50,'certain'),e('B',40.05,-96.02,40,'likely'),e('C',39.0,-94.5,10,'certain')]);
         return [r.length,r[0].d7,r[0].codes.join(','),r[0].level,r[0].s7,r[0].radius_km>30]})()""")

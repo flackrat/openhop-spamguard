@@ -35,6 +35,8 @@ body{margin:0;background:var(--paper);color:var(--ink);
   font-variant-numeric:tabular-nums;font-family:var(--font-body,"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif)}
 h1,h2,h3,.brand{font-family:var(--font-head,inherit);text-transform:var(--head-tx,none);letter-spacing:var(--head-ls,normal)}
 .wrap{max-width:1000px;margin:0 auto;padding:20px 16px 60px}
+@media (min-width:1500px){.wrap{max-width:1240px}}
+@media (pointer:coarse){.setting .ctl button,.setting .ctl select,.setting .ctl input:not([type=checkbox]):not([type=radio]),.setting label.switch,.setting .ctl label{min-height:44px}.setting .ctl input[type=checkbox],.setting .ctl input[type=radio]{min-width:24px;min-height:24px}}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:1.0625rem;letter-spacing:-.01em}
 .brand svg{flex:none}
@@ -1064,7 +1066,6 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
     <label class="switch"><input type="checkbox" id="mapSenders" checked> Show repeat spammers</label>
     <label class="switch"><input type="checkbox" id="mapCopies" checked> Show copied names</label>
     <label class="switch"><input type="checkbox" id="mapBots" checked> Show bots</label>
-    <label class="switch"><input type="checkbox" id="mapGuess"> Show best guesses too</label>
   </div>
   <div class="map-wrap" id="mapWrap">
     <div class="map-main">
@@ -1716,7 +1717,7 @@ function renderHealth(d){
   const h=d.service||{}; const now=Date.now()/1000;
   renderFresh(h);
   const pill={ok:"<span class='tag ok'>Healthy</span>",warn:"<span class='tag would'>Needs a look</span>",bad:"<span class='tag stop'>Problem</span>"}[h.state]||"";
-  $("#hPill").innerHTML=pill;
+  $("#hPill").innerHTML=pill+(h.state==="warn"&&(h.warnings||[]).length?` <span class="explain">${esc(h.warnings[0])}${h.warnings.length>1?` (and ${h.warnings.length-1} more below)`:""}</span>`:"");
   $("#hLine").textContent=`SpamGuard has been running for ${dur(h.uptime)} and last checked for messages ${h.last_check?ago(h.last_check):"not yet"}.`
     +(h.watchdog?" If it ever stops responding it restarts itself automatically.":"");
   $("#hIssues").innerHTML=(h.problems||[]).map(x=>`<li class="bad">${esc(x)}${h.engine_off&&x.includes("rule engine is switched off")?" "+btn("Switch it on","/engine_on",{},"quiet"):""}</li>`).join("")+(h.warnings||[]).map((x,i)=>{const cmd=(h.commands||[])[i];
@@ -1784,9 +1785,9 @@ function renderBlocks(d){
       <dt>You answered</dt><dd>${fmtN(qa.spam||0)} spam and ${fmtN(qa.not_spam||0)} not spam</dd>
       <dt>Spam that got through</dt><dd>at least ${fmtN(ql.missed)}${ql.through_before_first_catch?`, ${fmtN(ql.through_before_first_catch)} of them before the first catch of that name`:""}${pkb(pk.missed,"Spam you marked that got through")}</dd>
       <dt>Genuine messages held</dt><dd>at least ${fmtN(ql.wrongly_held)}${pkb(pk.wrong,"Genuine messages that were held")}</dd>
-      ${dl.names?`<dt>Time to first catch</dt><dd>Middle ${dur(dl.median_s)}, longest ${dur(dl.longest_s)}, for ${fmtN(dl.names)} name${dl.names===1?"":"s"} you called spam, counted from when each was first heard here${dl.never_caught?`. ${fmtN(dl.never_caught)} never caught`:""}</dd>`:""}
-      ${dl.enforced_names?`<dt>Time to first stop</dt><dd>Middle ${dur(dl.enforced_median_s)}, longest ${dur(dl.enforced_longest_s)}, for ${fmtN(dl.enforced_names)} of those names, counted to the first copy openHop actually dropped</dd>`:""}
-      ${dl.released_names?`<dt>Held, then cleared</dt><dd>${fmtN(dl.released_names)} name${dl.released_names===1?"":"s"} had a message held that you then marked Not spam. Those holds are left out of the figures above</dd>`:""}
+      ${dl.samples?`<dt>Time to first catch</dt><dd>Middle ${dur(dl.median_s)}, 9 in 10 within ${dur(dl.p90_s)}, longest ${dur(dl.longest_s)}, across ${fmtN(dl.samples)} spam episode${dl.samples===1?"":"s"}, counted from the first message in each that was marked or held as spam${dl.never_caught?`. ${fmtN(dl.never_caught)} not held`:""}. A spam episode is a run of messages from one name with no gap of six hours. Figures from 6.70.0 count this way and may not compare with earlier ones.</dd>`:""}
+      ${dl.enforced_samples?`<dt>Time to first stop</dt><dd>Middle ${dur(dl.enforced_median_s)}, 9 in 10 within ${dur(dl.enforced_p90_s)}, longest ${dur(dl.enforced_longest_s)}, across ${fmtN(dl.enforced_samples)} episode${dl.enforced_samples===1?"":"s"}, counted to the first copy openHop actually dropped</dd>`:""}
+      ${dl.released_names?`<dt>Held, then cleared</dt><dd>${fmtN(dl.released_names)} name${dl.released_names===1?"":"s"} (${fmtN(dl.released_messages||dl.released_names)} message${(dl.released_messages||dl.released_names)===1?"":"s"}) had a message held that you then marked Not spam. Those holds are left out of the figures above</dd>`:""}
       ${ql.repeat_names?`<dt>Names held on more than one day</dt><dd>${fmtN(ql.repeat_names)}. A name is not a person: it only says the same name came back.</dd>`:""}`;
     $("#qualFam").innerHTML=(ql.families||[]).map(f=>`<li><div><div class="what">${esc(fam[f.kind]||String(f.kind).replace(/^./,c=>c.toUpperCase()))}</div><div class="why">Caught ${fmtN(f.caught)}. You said ${fmtN(f.spam)} ${f.spam===1?"was":"were"} spam and ${fmtN(f.genuine)} ${f.genuine===1?"was":"were"} not spam.${pkb(f.genuine_packets,"Genuine messages held by "+(fam[f.kind]||f.kind).toLowerCase(),"Show the not spam")}</div></div></li>`).join("");
     $("#qualHint").textContent=(qn?"":"You have not answered any messages in this time, so nothing can be said about misses or wrong holds yet. ")+(ql.from==="memory"?"The evidence log is off, so this only covers what SpamGuard still holds in memory. ":"")+"These figures never change or switch off a rule on their own.";
@@ -2055,10 +2056,10 @@ function renderAdvanced(d){
     sel.value=opts.some(o=>o[0]===keep)?keep:opts[0][0]; }
   const sup=Object.entries(d.suppressed);
   $("#suppressed").innerHTML=sup.length?sup.map(([k,s])=>`<span class="chip">${esc(k)} <span class="explain">${left(s)}</span></span>`).join("")+btn("Clear","/clear_suppressed",{},"quiet"):`<span class="explain">None</span>`;
-  fold("activity","activityMore",d.activity.map(a=>`<tr><td class="msg-meta when">${new Date(a.ts*1000).toLocaleString([], {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</td><td>${esc(a.msg)}</td></tr>`),`<tr><td class="empty">Nothing yet.</td></tr>`);
+  fold("activity","activityMore",d.activity.map(a=>`<tr><td class="msg-meta when">${new Date(a.ts*1000).toLocaleString([], {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</td><td>${esc(a.msg)}${a.n>1?` <span class="explain">(${a.n} times, latest shown)</span>`:""}</td></tr>`),`<tr><td class="empty">Nothing yet.</td></tr>`);
   const ev=d.evidence||{};
   $("#evStatus").innerHTML=ev.enabled
-    ? `<p><span class="tag ok">recording</span> ${ev.days} day${ev.days===1?"":"s"} kept (${(ev.bytes/1048576).toFixed(ev.bytes<1048576?2:1)} MB)${ev.first?", since "+esc(ev.first):""}. Days older than ${d.settings.evidence_days} are deleted automatically.</p>`
+    ? `<p><span class="tag ok">recording</span> ${ev.days} day${ev.days===1?"":"s"} on file, today included (${(ev.bytes/1048576).toFixed(ev.bytes<1048576?2:1)} MB)${ev.first?", since "+esc(ev.first):""}. Records older than ${d.settings.evidence_days} days are deleted automatically.</p>`
     : `<p><span class="tag plain">off</span> ${ev.days?`Not recording. ${ev.days} older day${ev.days===1?"":"s"} still available to download.`:"Not recording."} ${btn("Start recording","/settings",{evidence_log:true},"go")}</p>`;
   $("#evCtl").style.display=ev.days?"flex":"none";
   $("#learnt").textContent=`Learnt so far: ${d.learnt.origins} repeaters that send genuine traffic, ${d.learnt.relays} that relay, ${d.learnt.routes} routes. This is used to spot a spammer whose repeater keeps changing identity.`;
@@ -2257,8 +2258,6 @@ $("#evPlain").onclick=()=>{ if(confirm("This file contains people's names and me
 const adv=$("#advToggle");
 adv.checked=store.get("sgadv")==="1"; document.body.classList.toggle("advanced",adv.checked);
 adv.onchange=()=>{ store.set("sgadv",adv.checked?"1":"0"); document.body.classList.toggle("advanced",adv.checked); route(true); if(S) render(S); };
-$("#mapGuess").checked=store.get("sgguess")==="1";
-$("#mapGuess").onchange=e=>{ store.set("sgguess",e.target.checked?"1":"0"); if(S) renderSources(S); };
 $("#mapSenders").checked=store.get("sgsenders")!=="0";
 $("#mapCopies").checked=store.get("sgcopies")!=="0";
 $("#mapCopies").onchange=e=>{ store.set("sgcopies",e.target.checked?"1":"0"); if(S) renderSources(S); };
@@ -3207,7 +3206,7 @@ function mapFocus(){   // #/sources?code=XX opens that repeater's popup on the m
   if(k){ const mk=MAPMK[k]; MAP.setView(mk.getLatLng(),Math.max(MAP.getZoom(),9),{animate:false}); setTimeout(()=>mk.openPopup(),60); }
   else $("#mapNote").textContent=mapMissNote(c)+$("#mapNote").textContent;
 }
-function mapMissNote(c){ return `Repeater ${c} isn't on the map: nothing that came in through it could be placed in the last 7 days, or it only shows with “Show best guesses too”. `; }
+function mapMissNote(c){ return `Repeater ${c} isn't on the map: nothing that came in through it could be placed with confidence in the last 7 days. `; }
 function keyMarker(mk,label){   // let keyboard and screen reader users reach map circles
   const apply=()=>{ const el=mk.getElement&&mk.getElement(); if(!el||el.dataset.kb) return; el.dataset.kb="1";
     el.setAttribute("tabindex","0"); el.setAttribute("role","button"); el.setAttribute("aria-label",label);
@@ -3260,7 +3259,7 @@ function renderSources(d){
   const rot=(m.entries||[]).filter(e=>e.codes&&e.codes.length>=3), rotN=rot.reduce((a,e)=>a+e.d7,0), allN=(m.entries||[]).reduce((a,e)=>a+e.d7,0)+((m.unplaced||{}).d7||0);
   $("#rotNote").innerHTML=rot.length&&rotN>=allN*0.3?`<div class="callout"><span><strong>${rotN} of ${allN} spam messages came from the same area under at least ${new Set(rot.flatMap(e=>e.codes)).size} different first-repeater codes</strong>, entering near ${rot.slice(0,3).map(e=>esc(e.name||"(no name)")).join(", ")}. That usually means one sender changing its repeater identity, so blocking codes one by one won't keep up. SpamGuard's rotation protection and campaign blocks deal with this automatically.</span></div>`:"";
   const me=m.me||{}, meOk=me.lat!=null&&me.lon!=null&&(me.lat||me.lon);
-  const placed=(m.entries||[]).filter(e=>e.lat!=null&&e.lon!=null), guesses=$("#mapGuess").checked;
+  const placed=(m.entries||[]).filter(e=>e.lat!=null&&e.lon!=null), guesses=false;
   const by=store.get("sgmapby")==="senders"?"senders":"messages", showSnd=$("#mapSenders").checked;
   document.querySelectorAll("#mapBy button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.v===by)));
   const sizeOf=e=>by==="senders"&&e.s7!=null?e.s7:e.d7;
@@ -3274,7 +3273,7 @@ function renderSources(d){
   else if(m.map_working) note="Working out where spam entered. This takes a minute or two.";
   else if(!placed.length) note="Nothing can be placed yet. New spam will appear here.";
   else if(guesses) note=`Dashed circles are rough guesses from distances alone.${un?` ${un} of ${tot} couldn't be placed.`:""}`;
-  else note=`${ents.length?"Only places SpamGuard can back up are shown.":"Nothing can be placed with confidence yet."}${hidN+un?` ${hidN+un} of ${tot} spam messages can only be guessed at; tick “Show best guesses too” to see them.`:""}`;
+  else note=`${ents.length?"Only places SpamGuard can back up are shown.":"No spam source is confirmed yet, so nothing is shown on the map."}${hidN+un?` ${hidN+un} of ${tot} spam messages could not be traced to a place with confidence.`:""}`;
   if(ents.some(e=>(e.shared||{}).others)) note+=" A dotted ring means another repeater shares that code.";
   if(m.sources.length&&meOk&&!m.map_directory) note+=" To place far-away repeaters, turn on the public MeshCore map in Settings.";
   else if(m.map_directory&&m.public_error&&!m.public_repeaters) note+=" The public map couldn't be downloaded yet; retrying.";
@@ -3285,8 +3284,8 @@ function renderSources(d){
   const fc=((location.hash.match(/[?&]code=([0-9A-Fa-f]{2,12})/)||[])[1]||"").toUpperCase();
   if(fc&&mapFocus.miss===fc) note=mapMissNote(fc)+note;
   $("#mapNote").textContent=note;
-  const botsOn=$("#mapBots").checked&&(m.bots||[]).some(b=>b.lat!=null); $("#mapBots").parentElement.hidden=!(m.bots||[]).length;
-  $("#mapKey").innerHTML=`${botsOn?`<span><i style="background:var(--ink);border-radius:3px"></i>Scheduled bot</span>`:""}<span><i style="background:var(--c-let)"></i>First repeater (certain)</span><span><i style="background:color-mix(in srgb,var(--c-let) 18%,transparent);border:1px solid var(--c-let)"></i>Where the sender can be</span><span><i style="background:transparent;border:2px dashed var(--c-let)"></i>Rough guess</span>${cps.length?`<span><i style="background:var(--stop);border-radius:2px"></i>Copies of a name</span><span><i style="background:${isDark()?"#6cc070":"#2e7d32"};border-radius:2px"></i>The real person</span>`:""}<span><i style="background:radial-gradient(#fff 32%,var(--stop) 36%)"></i>Blocked now</span>${showSnd?`<span><i style="background:rgba(91,63,184,.15);border:2px dashed #5b3fb8"></i>One repeat spammer</span>`:""}${ents.some(e=>e.attribution&&e.attribution.state==="ambiguous")?`<span><i style="background:transparent;border:2px dashed #8a8a8a;border-radius:50%"></i>Possible source, not blamed (code shared)</span>`:""}<span><i style="background:var(--c-stop);border:2px solid #fff"></i>Your repeater</span><span>Size: ${by==="senders"?"number of senders":"number of spam messages"}, last 7 days</span>`;
+  const botsOn=$("#mapBots").checked&&(m.bots||[]).some(b=>b.lat!=null); $("#mapBots").parentElement.hidden=!(m.bots||[]).length; $("#mapCopies").parentElement.hidden=!(m.copies||[]).length;
+  $("#mapKey").innerHTML=`${botsOn?`<span><i style="background:var(--ink);border-radius:3px"></i>Scheduled bot</span>`:""}<span><i style="background:var(--c-let)"></i>First repeater (certain)</span><span><i style="background:color-mix(in srgb,var(--c-let) 18%,transparent);border:1px solid var(--c-let)"></i>Where the sender can be</span>${cps.length?`<span><i style="background:var(--stop);border-radius:2px"></i>Copies of a name</span><span><i style="background:${isDark()?"#6cc070":"#2e7d32"};border-radius:2px"></i>The real person</span>`:""}<span><i style="background:radial-gradient(#fff 32%,var(--stop) 36%)"></i>Blocked now</span>${showSnd?`<span><i style="background:rgba(91,63,184,.15);border:2px dashed #5b3fb8"></i>One repeat spammer</span>`:""}${ents.some(e=>e.attribution&&e.attribution.state==="ambiguous")?`<span><i style="background:transparent;border:2px dashed #8a8a8a;border-radius:50%"></i>Possible source, not blamed (code shared)</span>`:""}<span><i style="background:var(--c-stop);border:2px solid #fff"></i>Your repeater</span><span>Size: ${by==="senders"?"number of senders":"number of spam messages"}, last 7 days</span>`;
   const confW={certain:"Certain",likely:"Likely",guess:"Rough guess"}, attrW={confirmed:"Confirmed",probable:"Probable",ambiguous:"Ambiguous",unresolved:"Unresolved"}, attrL=e=>e.attribution?attrW[e.attribution.state]:confW[lvl(e)];
   $("#entTable").innerHTML=ents.length?`<tr><th>Where</th><th>How sure</th><th class="num">Sender within</th><th class="num">Spam, 7 days</th><th class="num">Senders</th><th>Now</th></tr>`+
     ents.slice().sort((a,b)=>b.d7-a.d7).slice(0,12).map(e=>`<tr><td class="lead-cell">${e.attribution&&e.attribution.state==="ambiguous"?`<b>Code ${esc(e.code)}</b> <span class="explain">one of ${((e.shared||{}).others||0)+1} repeaters, none named</span>`:repLink(e.code,e.kind==="area"?`Unlisted repeater near ${(e.near||[])[0]||"(no name)"}`:(e.name||"(no name)"))} <span class="route">${esc([...new Set([e.code].concat(e.codes||[]))].join(", "))}</span>${(e.members||[]).length>1?` <span class="explain">and ${e.members.length-1} more nearby</span>`:""}</td><td data-label="How sure">${attrL(e)}${(e.shared||{}).others?`<span class="explain">, code shared with ${e.shared.others} other${e.shared.others===1?"":"s"}</span>`:""}</td><td class="num" data-label="Sender within">${e.radius_km||30} km</td><td class="num" data-label="Spam, 7 days">${e.d7}</td><td class="num" data-label="Senders">${e.s7==null?"":e.s7}</td><td data-label="Now">${e.blocked?"<span class='tag stop'>blocked</span>":""}</td></tr>`).join("")
