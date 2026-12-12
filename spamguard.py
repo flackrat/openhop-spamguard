@@ -83,7 +83,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.70.0"
+VERSION = "6.71.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.5"
@@ -6293,7 +6293,7 @@ class SpamGuard:
             if k in names:
                 e = names[k]
                 likely[code] = {"name": e["name"] or (e["near"][0] if e["near"] else ""), "key": k,
-                                "exact": e["kind"] == "id" and e["code"] == code}
+                                "exact": e["kind"] == "id" and e["code"] == code, "level": e["level"]}
         senders, senders_unplaced = self.spam_senders(spammers or {}, links or {}, cut24, cut7, distrust)
         # spam names that have also sent an advert: where that advert says it is, and its route. Names can be copied,
         # so this is a clue, never proof.
@@ -6572,6 +6572,7 @@ class SpamGuard:
                               "route": self.route_history(path, who=m.get("sender") or "") if self.cfg.get("spoof_check") else None,
                               "copies": 1, "_names": {m.get("sender")}, "group": group_of(m),
                               "known": bool(m.get("known")), "spammer": self.repeat_spammer(m.get("sender") or ""),
+                              "cant_learn": bool(m.get("sender")) and self._cannot_learn_name(str(m.get("sender")), m.get("channel")),
                               "marks": self._marks_of(str(m.get("sender") or "")) if m.get("sender") and m.get("sender") != "?" else None,
                               "machine": m.get("machine"), "identity": m.get("identity"), "like": "spam" if like else None,
                               "copy": self._copy_row(m.get("copy")),
@@ -7001,7 +7002,7 @@ class SpamGuard:
                 or self.trusted_here(sender, channel or "Public"):
             return False
         return noise_name(sender, bool(self.cfg.get("callsign_names"))) or name_score(sender, self.name_res, bool(self.cfg.get("punct_names"))) \
-            >= int(self.cfg["name_score_threshold"])
+            >= int(self.cfg["name_score_threshold"]) or is_obfuscated(sender, name=True)   # look-alike letters never become known either
 
     def _grant_trust(self, sender: str, channel: Optional[str], how: str) -> str:
         """Let a name through: on one channel, or everywhere. A separate choice from saying a message was fine."""
@@ -15074,6 +15075,10 @@ class SpamGuard:
             campaign_links = self.campaign_links(a["campaigns"])
             campaigns = []
             for _cid, cc in sorted(a["campaigns"].items(), key=lambda kv: -len(kv[1]["senders"])):
+                # Listed only when SpamGuard would act on it: enough different names, and mostly new or made-up ones.
+                # Everyday groups (greetings, net check-ins) are not shown as spam campaigns.
+                if len(cc["senders"]) < c["text_distinct_senders"] or not cc.get("suspect"):
+                    continue
                 campaigns.append({"senders": len(cc["senders"]), "count": len(cc["events"]),
                                   "example": cc["events"][-1].text[:120],
                                   "variants": len({e.text for e in cc["events"]}),
