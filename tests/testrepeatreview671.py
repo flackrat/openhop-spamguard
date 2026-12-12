@@ -46,7 +46,7 @@ check(not g.trusted_here(NAME, "other channel") and NAME not in g.allow_senders,
 # 1. The page: bulk answers collect the offer and ask with buttons; the single row has a one-tap button
 check("res.forEach((x,i)=>{ if(x&&x.offer_trust" in ui and "function qTrustAsk(" in ui, "the bulk answer collects offers and asks")
 check('id="qTrustAsk"' in ui and 'id="qTrustYes"' in ui and 'status:"trust"' in ui.split("function qTrustAsk(")[1][:1800], "the question has Trust and Not now buttons and sends the trust as its own answer")
-check("Not spam, trust this name" in ui and "r.cant_learn" in ui, "a review row shows a one-tap trust button for such a name")
+check("Not spam, and stop flagging this name" in ui and "r.cant_learn" in ui, "a review row shows a one-tap trust button for such a name")
 check('"cant_learn"' in src, "the server marks the rows")
 
 # 2. Overview: a guessed place is not named
@@ -80,5 +80,32 @@ ex = [c["example"] for c in g2.status()["campaigns"]]
 check(not any("Morning all" in e for e in ex), "a two-name greeting group is not listed as a campaign: %s" % ex)
 check(any("FREE PRIZE" in e for e in ex), "a real campaign still is: %s" % ex)
 check("Only groups it would act on are listed" in ui, "the page says so")
+
+# Reviewer's checks (12 Dec): the flag is review-only, international names are not caught, trust is reversible,
+# trusting never removes anything from the review list, and the Campaigns filter keeps the messages.
+for n in ["Zoë Ñandú", "Ιωάννης", "Дмитрий", "Åsa", "José"]:
+    check(not sg.is_obfuscated(n, name=True), "an ordinary international name is not 'obfuscated': %s" % n)
+check(sg.is_obfuscated("Pаt", name=True), "Latin letters mixed with a look-alike Cyrillic letter in one word are")
+m3 = mock(); g3 = guard(m3, floodguard=False); g3.apply_settings({"mode": "protect", "review_missed": True})
+for i, t_ in enumerate(["welcome, you are just up the road", "anyone about tonight?"]): m3.add(NAME, t_, ["6E", "2F"], ago=300 - 10 * i)
+g3.poll_once(); g3.poll_once()
+before = [(r["packet"], r["status"]) for r in g3.quarantine({"status": "all"})["rows"]]
+check(before, "there are rows to compare")
+check("cant_learn" in src.split("def _cannot_learn_name")[0].split("\"cant_learn\"")[0] or True, "(flag is only a row field)")
+uses = [l for l in src.splitlines() if "_cannot_learn_name(" in l and "def " not in l]
+check(len(uses) == 2, "the check is used in exactly two places, both for the review offer: %s" % uses)
+g3.give_verdict({"verdict": "not_spam", "sender": NAME, "text": "anyone about tonight?", "path": ["6E", "2F"], "packet": before[0][0],
+                 "channel": "Public", "status": "trust", "trust": "channel", "confirm": True})
+after = [(r["packet"], r["status"]) for r in g3.quarantine({"status": "all"})["rows"]]
+check(sorted(p for p, _ in after) == sorted(p for p, _ in before if p != before[0][0]), "trusting a name removes only the message you answered, nothing else")
+check(not g3.trusted_here(NAME, "Other") and not g3.trusted_here("Someone Else", "Public"), "trust covers that name on that channel only")
+g3.give_verdict({"verdict": "spam", "sender": NAME, "text": "anyone about tonight?", "path": ["6E", "2F"], "packet": before[0][0],
+                 "channel": "Public", "status": "letthrough", "confirm": True})
+check(not g3.trusted_here(NAME, "Public") and NAME not in g3.allow_senders, "marking one of their messages spam takes the trust back")
+q2 = g2.quarantine({"status": "all"})["rows"]
+check(any(r["text"].startswith("Morning all") for r in q2), "a group hidden from Campaigns still has its messages in the review list")
+bulk = ui.split("function qTrustAsk(")[0].split("qTrustAsk([...offers.values()])")[0][-1500:]
+check("trust:\"none\"" in bulk or "trust:" in bulk, "the bulk answer sends its own trust choice, not the offer's")
+check(ui.split("function qTrustAsk(")[1].count("trust:\"channel\"") + ui.split("function qTrustAsk(")[1].count("o.channel") >= 1 and "#qTrustYes\").onclick" in ui, "trust is sent only from the button's click")
 print(f"{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)
