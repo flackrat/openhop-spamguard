@@ -2488,7 +2488,7 @@ $("#qBulk").addEventListener("click",async e=>{ const b=e.target.closest("[data-
   if(ask.length){ if(confirm(ask.length===1?res[sel.indexOf(ask[0])].confirm:`${ask.length} of these answers go against what SpamGuard saw (for example: ${res[sel.indexOf(ask[0])].confirm}) Save them anyway?`)) await Promise.all(ask.map(r=>send(r,{confirm:true}))); else held=ask.length; }
   const n=sel.length-held;
   toast(held?`${n} saved, ${held} left unanswered`:(n===1?"Answer saved":`Answers saved for ${n} messages`)); Q.ticks={}; Q.sel=-1; load(true); qLoad();
-  const offers=new Map(); res.forEach((x,i)=>{ if(x&&x.offer_trust&&!offers.has(x.offer_trust.sender)) offers.set(x.offer_trust.sender,{o:x.offer_trust,r:sel[i]}); });
+  const offers=new Map(); res.forEach((x,i)=>{ if(x&&x.offer_trust&&!offers.has(x.offer_trust.sender+"\u0001"+(x.offer_trust.channel||""))) offers.set(x.offer_trust.sender+"\u0001"+(x.offer_trust.channel||""),{o:x.offer_trust,r:sel[i]}); });
   if(offers.size) qTrustAsk([...offers.values()]); });
 function qTrustAsk(list){
   const box=$("#qTrustAsk"); if(!box) return;
@@ -2499,9 +2499,13 @@ function qTrustAsk(list){
   $("#qTrustNo").onclick=()=>{ box.hidden=true; box.innerHTML=""; };
   $("#qTrustYes").onclick=async()=>{
     $("#qTrustYes").disabled=true;
-    await Promise.all(list.map(({o,r})=>fetch("/verdict",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},
-      body:JSON.stringify({verdict:"not_spam",sender:o.sender,text:r.text,path:r.path,packet:r.packet,channel:o.channel,status:"trust",trust:o.channel?"channel":"everywhere",confirm:true})}).catch(()=>null)));
-    box.hidden=true; box.innerHTML=""; toast(names.length===1?"Name trusted":names.length+" names trusted"); load(true); qLoad(); };
+    const got=await Promise.all(list.map(({o,r})=>fetch("/verdict",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},
+      body:JSON.stringify({verdict:"not_spam",sender:o.sender,text:r.text,path:r.path,packet:r.packet,channel:o.channel,status:"trust",trust:o.channel?"channel":"everywhere",confirm:true})})
+      .then(async x=>{ const j=await x.json().catch(()=>null); return x.ok&&j&&j.ok!==false; }).catch(()=>false)));
+    const done=got.filter(Boolean).length;
+    if(done===list.length){ box.hidden=true; box.innerHTML=""; toast(done===1?"Name trusted":done+" names trusted"); }
+    else { $("#qTrustYes").disabled=false; toast(done?done+" of "+list.length+" names trusted; the rest did not go through, try again":"Could not trust the names, try again"); }
+    load(true); qLoad(); };
 }
 setInterval(()=>{ if(PAGE==="messages"&&!document.hidden&&Date.now()-Q.t>30000) qLoad(); },5000);
 

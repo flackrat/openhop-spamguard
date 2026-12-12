@@ -91,7 +91,6 @@ for i, t_ in enumerate(["welcome, you are just up the road", "anyone about tonig
 g3.poll_once(); g3.poll_once()
 before = [(r["packet"], r["status"]) for r in g3.quarantine({"status": "all"})["rows"]]
 check(before, "there are rows to compare")
-check("cant_learn" in src.split("def _cannot_learn_name")[0].split("\"cant_learn\"")[0] or True, "(flag is only a row field)")
 uses = [l for l in src.splitlines() if "_cannot_learn_name(" in l and "def " not in l]
 check(len(uses) == 2, "the check is used in exactly two places, both for the review offer: %s" % uses)
 g3.give_verdict({"verdict": "not_spam", "sender": NAME, "text": "anyone about tonight?", "path": ["6E", "2F"], "packet": before[0][0],
@@ -107,5 +106,10 @@ check(any(r["text"].startswith("Morning all") for r in q2), "a group hidden from
 bulk = ui.split("function qTrustAsk(")[0].split("qTrustAsk([...offers.values()])")[0][-1500:]
 check("trust:\"none\"" in bulk or "trust:" in bulk, "the bulk answer sends its own trust choice, not the offer's")
 check(ui.split("function qTrustAsk(")[1].count("trust:\"channel\"") + ui.split("function qTrustAsk(")[1].count("o.channel") >= 1 and "#qTrustYes\").onclick" in ui, "trust is sent only from the button's click")
+
+# 6.72.0 (reviewer, after release): offers are kept per name AND channel, and success is shown only when the server said so
+check('offer_trust.sender+"\\u0001"+(x.offer_trust.channel||"")' in ui, "a second offer for the same name on another channel is kept")
+qt = ui.split("#qTrustYes\").onclick")[1][:1800]
+check("x.ok&&j&&j.ok!==false" in qt and "done===list.length" in qt and "did not go through" in qt, "trust is reported only when every request was accepted, and failures are said")
 print(f"{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)
