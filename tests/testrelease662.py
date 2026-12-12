@@ -10,7 +10,7 @@ def check(c,msg):
     else: fail+=1; print("FAIL",msg)
 
 plain="Quarry Walker says the slate yard is closed and nobody should drive up there today"
-check(sg.VERSION=="6.70.0","version %s"%sg.VERSION)
+check(sg.VERSION=="6.71.0","version %s"%sg.VERSION)
 
 # --- raised digits, small capitals and symbol look-alikes fold to the plain message
 for v,why in (("¹Quarry Walker says the ²slate yard is closed and nobody should drive up there today","raised digits"),

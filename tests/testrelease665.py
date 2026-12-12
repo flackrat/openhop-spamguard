@@ -12,7 +12,7 @@ def check(c, msg):
 HERE = os.path.dirname(os.path.abspath(__file__))
 now = time.time()
 
-check(sg.VERSION == "6.70.0", f"version is 6.70.0 ({sg.VERSION})")
+check(sg.VERSION == "6.71.0", f"version is 6.71.0 ({sg.VERSION})")
 
 # --- candidate evidence is matched by public key, never by display name
 g = guard(mock())

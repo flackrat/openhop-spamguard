@@ -183,7 +183,7 @@ check(w["total"] == 2 and w["names"] == 1 and w["rows"][0]["name"] == "Distant D
 check(g.fg_status()["who_loses"]["total"] == 2, "and it is on the FloodGuard status")
 
 # ===== FloodGuard understanding (15) and Auto would-have-done versus did (15a) =====
-check(sg.VERSION == "6.70.0" and sg.FLOODGUARD_VERSION == "1.7.5", "versions")
+check(sg.VERSION == "6.71.0" and sg.FLOODGUARD_VERSION == "1.7.5", "versions")
 m = mock(); g = guard(m, floodguard=True)
 u = g.fg_understanding(time.time())
 check(u["warning"] and "Too few packets" in u["warning"] and u["line"], f"thin data is warned about, not guessed: {u}")

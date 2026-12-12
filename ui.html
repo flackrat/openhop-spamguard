@@ -1051,6 +1051,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
     <span><label for="qDays">From</label> <select id="qDays"><option value="1">Last 24 hours</option><option value="7">Last 7 days</option></select></span>
   </div>
   <div id="qFilters"></div>
+  <div class="callout" id="qTrustAsk" role="status" hidden></div>
   <div class="q-bulk" id="qBulk" hidden></div>
   <div class="q-split"><ul class="rows q-list" id="qList" aria-label="Messages"></ul><aside class="q-detail" id="qDetail" aria-label="Message details"></aside></div>
   <div class="foldbar" id="qMore"></div>
@@ -1097,7 +1098,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </div>
 <div class="page" data-page="campaigns"><section>
   <h2>Spam campaigns</h2>
-  <p class="lead">Groups of near-identical messages sent under different names. SpamGuard groups them even when words are added, capitals change or look-alike letters are swapped in.</p>
+  <p class="lead">Near-identical messages sent under different names, even with words added or letters swapped. Only groups it would act on are listed; greetings and check-ins are not.</p>
   <div class="scroll"><table id="campaigns"></table></div>
 </section>
 <section id="linksSec">
@@ -2381,7 +2382,7 @@ function qDetail(){
   const b=(label,path,body,cls)=>`<button type="button" class="${cls||"quiet"}" data-p="${path}" data-b="${esc(JSON.stringify(body))}" onclick="act(this)">${label}</button>`;
   const vb=(v,t,cls)=>`<button type="button" class="${cls}" aria-pressed="${r.label===v}" data-p="/verdict" data-b="${esc(JSON.stringify(Object.assign({verdict:v,sender:r.sender,text:r.text,path:r.path,packet:r.packet,channel:r.channel,matched:r.matched,status:r.status},v==="not_spam"?{trust:qTrust()}:{})))}" onclick="act(this)">${t}</button>`;
   const knownName=r.known||r.identity==="copied"||r.identity==="name";
-  const acts=r.label?vb("none","Take it back","quiet"):vb("spam","Spam","danger")+(knownName&&r.sender&&r.sender!=="?"?vb("spoofed","Spoofed","quiet"):"")+(r.sender&&r.sender!=="?"?vb("bot","Bot","quiet"):"")+vb("not_spam","Not spam","go");
+  const acts=r.label?vb("none","Take it back","quiet"):vb("spam","Spam","danger")+(knownName&&r.sender&&r.sender!=="?"?vb("spoofed","Spoofed","quiet"):"")+(r.sender&&r.sender!=="?"?vb("bot","Bot","quiet"):"")+vb("not_spam","Not spam","go")+(r.cant_learn?`<button type="button" class="quiet" data-p="/verdict" data-b="${esc(JSON.stringify({verdict:"not_spam",sender:r.sender,text:r.text,path:r.path,packet:r.packet,channel:r.channel,matched:r.matched,status:r.status,trust:"channel"}))}" onclick="act(this)">Not spam, trust this name${r.channel?" on "+esc(r.channel):""}</button>`:"");
   const rh=r.route, rhTxt=!rh?"":(rh.spam+rh.spoof+rh.known===0?"Not seen before in the last week":
     `${rh.spam+rh.spoof?`Spam or spoofs from ${rh.spam+rh.spoof} other unknown name${rh.spam+rh.spoof===1?"":"s"}`:"No spam from unknown names"}${rh.known?`, and ${rh.known} known ${rh.known===1?"person":"people"} used it`:", no known people"}`);
   const hops=(r.path||"").split(">").filter(h=>/^[0-9A-F]{2,6}$/i.test(h));
@@ -2486,7 +2487,22 @@ $("#qBulk").addEventListener("click",async e=>{ const b=e.target.closest("[data-
   let held=0;
   if(ask.length){ if(confirm(ask.length===1?res[sel.indexOf(ask[0])].confirm:`${ask.length} of these answers go against what SpamGuard saw (for example: ${res[sel.indexOf(ask[0])].confirm}) Save them anyway?`)) await Promise.all(ask.map(r=>send(r,{confirm:true}))); else held=ask.length; }
   const n=sel.length-held;
-  toast(held?`${n} saved, ${held} left unanswered`:(n===1?"Answer saved":`Answers saved for ${n} messages`)); Q.ticks={}; Q.sel=-1; load(true); qLoad(); });
+  toast(held?`${n} saved, ${held} left unanswered`:(n===1?"Answer saved":`Answers saved for ${n} messages`)); Q.ticks={}; Q.sel=-1; load(true); qLoad();
+  const offers=new Map(); res.forEach((x,i)=>{ if(x&&x.offer_trust&&!offers.has(x.offer_trust.sender)) offers.set(x.offer_trust.sender,{o:x.offer_trust,r:sel[i]}); });
+  if(offers.size) qTrustAsk([...offers.values()]); });
+function qTrustAsk(list){
+  const box=$("#qTrustAsk"); if(!box) return;
+  const names=list.map(x=>x.o.sender), chs=[...new Set(list.map(x=>x.o.channel||"every channel"))];
+  box.hidden=false;
+  box.innerHTML=`<span><strong>${names.length===1?"One name looks":names.length+" names look"} made up to SpamGuard</strong>, so marking messages fine does not let ${names.length===1?"it":"them"} in: ${names.slice(0,5).map(esc).join(", ")}${names.length>5?" and "+(names.length-5)+" more":""}. Trust ${names.length===1?"it":"them"} on ${chs.map(esc).join(", ")} so ${names.length===1?"its":"their"} next messages are not held for review?</span>
+    <span class="chips"><button type="button" class="go" id="qTrustYes">Trust ${names.length===1?"this name":"these names"}</button> <button type="button" class="quiet" id="qTrustNo">Not now</button></span>`;
+  $("#qTrustNo").onclick=()=>{ box.hidden=true; box.innerHTML=""; };
+  $("#qTrustYes").onclick=async()=>{
+    $("#qTrustYes").disabled=true;
+    await Promise.all(list.map(({o,r})=>fetch("/verdict",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},
+      body:JSON.stringify({verdict:"not_spam",sender:o.sender,text:r.text,path:r.path,packet:r.packet,channel:o.channel,status:"trust",trust:o.channel?"channel":"everywhere",confirm:true})}).catch(()=>null)));
+    box.hidden=true; box.innerHTML=""; toast(names.length===1?"Name trusted":names.length+" names trusted"); load(true); qLoad(); };
+}
 setInterval(()=>{ if(PAGE==="messages"&&!document.hidden&&Date.now()-Q.t>30000) qLoad(); },5000);
 
 function busy(){ const a=document.activeElement; return a && ["INPUT","SELECT","TEXTAREA"].includes(a.tagName) && a.id!=="advToggle"; }
@@ -3074,9 +3090,10 @@ function renderOverview(d){
 function srcName(s){
   const c=s.candidates||[], l=s.likely;
   if(s.hop==="DIRECT") return "<span class='explain'>heard directly (no repeater)</span>";
-  if(l) return l.exact?esc(l.name||"(no name)"):`<span class='explain'>unknown repeater, entering near</span> ${esc(l.name||"(no name)")}`;
+  if(l&&(l.level==="certain"||l.level==="likely")) return l.exact?esc(l.name||"(no name)"):`<span class='explain'>unknown repeater, entering near</span> ${esc(l.name||"(no name)")}`;
   if(!c.length) return "<span class='explain'>not in openHop's repeater list</span>";
-  return esc(c[0].name||"(no name)")+(c.length>1?` <span class="explain">+${c.length-1} more share this code</span>`:"");
+  if(c.length>1) return `<span class="explain">Code shared by ${c.length} repeaters, so SpamGuard can't say which</span>`;
+  return esc(c[0].name||"(no name)");
 }
 function srcRows(list,actions){
   const head=`<tr><th>Repeater code</th><th>Likely repeater</th><th class="num">24 h</th><th class="num">7 days</th><th>Last spam</th><th>Status</th>${actions?"<th></th>":""}</tr>`;
