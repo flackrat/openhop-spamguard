@@ -24,7 +24,7 @@ async def main():
                     await asyncio.sleep(12); await route.continue_()
                 else: await route.continue_()
             finally: calls["open"]-=1
-        await pg.route("**/status",handle)
+        await pg.route("**/status*",handle)
         await pg.goto("http://127.0.0.1:18206/#/"); await pg.wait_for_timeout(2500)
         check("Loading" not in await pg.locator("#hero").inner_text(),"loads normally")
         mode["m"]="slow"; calls["max"]=0

@@ -124,7 +124,8 @@ ul.q-list>li.sel{background:var(--signal-tint)}
 .ch-rank{color:var(--soft);font-variant-numeric:tabular-nums;text-align:right;align-self:start;padding-top:2px}
 .ch-main{flex:1;min-width:0}.ch-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .ch-bar{height:8px;border-radius:4px;background:var(--line);margin:6px 0 4px;overflow:hidden}.ch-bar i{display:block;height:100%;border-radius:4px;background:var(--heat2)}
-.ch-spark{color:var(--soft)}.ch-prot{min-height:32px;padding:0 10px;font-size:.8125rem;margin-left:auto}
+.ch-spark{color:var(--soft)}.ov-more{margin:6px 0 0;font-size:0.875rem}.ov-more summary{cursor:pointer;color:var(--soft)}.ov-more p{margin:6px 0 0}
+.ch-big{display:block;width:100%;max-width:380px;height:auto;color:var(--soft);margin:6px 0 2px}.ch-try{margin:6px 0 0;gap:8px}.ch-try input{max-width:11em}.ov-btns{display:flex;flex-direction:column;gap:6px}.ch-prot{min-height:32px;padding:0 10px;font-size:.8125rem;margin-left:auto}
 .q-badge{font-size:0.75rem;font-weight:650;padding:3px 9px;border-radius:var(--r-pill,999px);white-space:nowrap}
 .q-stopped{background:var(--signal-tint);color:var(--signal-text)}
 .q-held{background:var(--amber-tint);color:var(--amber-text)}
@@ -1221,11 +1222,11 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <p class="explain">Every channel this repeater hears in the last 30 days. Found channels are only counted, never logged or blocked, until you protect them. Bot and test channels get bot-safe protection.</p>
   <div class="inline-form ch-ctl"><label for="chTop">Show</label><select id="chTop"><option value="5">top 5</option><option value="10">top 10</option><option value="20">top 20</option><option value="50">top 50</option><option value="all">all</option></select>
     <label for="chSort">Sort by</label><select id="chSort"><option value="d7">Busiest this week</option><option value="d30">Busiest over 30 days</option><option value="names">Most names</option><option value="last">Heard most recently</option><option value="name">Name</option></select>
-    <label for="chKind">Which</label><select id="chKind"><option value="all">All channels</option><option value="read">Read by SpamGuard</option><option value="found">Found, not read</option><option value="unnamed">Private channels</option><option value="bots">Bots and tests</option></select>
-    <label class="ch-un"><input type="checkbox" id="chUnnamed"> Show private channels</label>
+    <label for="chKind">Which</label><select id="chKind"><option value="all">All channels</option><option value="read">Read by SpamGuard</option><option value="found">Found, not read</option><option value="surging">Surging now</option><option value="unnamed">Unnamed channels</option><option value="bots">Bots and tests</option></select>
+    <label class="ch-un"><input type="checkbox" id="chUnnamed"> Show unnamed channels</label>
     <span class="explain" id="chTopNote"></span></div>
   <p class="explain adv" id="chDiag" hidden></p>
-  <p class="explain" id="chUnnamedNote" hidden>Private channels have their own key, so SpamGuard can count them but not read them. Each is shown by its tag, a short code on every message; several can share one tag. Add one below with its key to read it.</p>
+  <p class="explain" id="chUnnamedNote" hidden>Unnamed channels are ones SpamGuard has no name or key for: private, or public #hashtag channels it hasn't named yet. Each shows by its tag. If you know the name, type it on its row to check it.</p>
   <ul class="rows ch-heard" id="chHeard"></ul>
 </section><section>
   <h2>Channels SpamGuard can read</h2>
@@ -1416,10 +1417,10 @@ function renderHeldSummary(d){
   if(!hs[HSP]) HSP="week";
   $("#heldTabMonth").textContent="This month"; $("#heldTabPrev").textContent="Last month";
   document.querySelectorAll("#heldSumTabs button").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.v===HSP)));
-  const t=hs[HSP], n=x=>(x||0).toLocaleString(), top=Math.max(1,t.campaigns,t.flood,t.routes,t.other);
+  const t=hs[HSP], n=x=>(x||0).toLocaleString(), top=Math.max(1,t.campaigns,t.flood,t.routes,t.newcomers||0,t.other);
   if(!t.held){ $("#heldSumGrid").innerHTML=`<p class="explain">Nothing held in this period.</p>`; $("#heldSumRows").innerHTML=""; }
   else {
-    const parts=[["k0","Spam campaigns",t.campaigns],["k1","Flood control",t.flood],["k2","Route blocks",t.routes],["k5","Other",t.other]].filter(x=>x[2]>0), tot=parts.reduce((a,x)=>a+x[2],0)||1;
+    const parts=[["k0","Spam campaigns",t.campaigns],["k1","Flood control",t.flood],["k2","Route blocks",t.routes],["k3","New names held (not judged spam)",t.newcomers||0],["k5","Other",t.other]].filter(x=>x[2]>0), tot=parts.reduce((a,x)=>a+x[2],0)||1;
     const sl=parts.map(([c,name,v])=>({c,name,share:Math.round(100*v/tot)}));
     $("#heldSumGrid").innerHTML=`<div class="dwrap">${airDonut(sl,n(t.held),"held","Why messages were held: "+parts.map(x=>`${x[1]} ${n(x[2])}`).join(", "))}
       <div class="dleg">${parts.map(([c,name,v])=>`<a class="row" href="#/messages?f=stopped"><i class="sw sw-${c}" aria-hidden="true"></i><span class="nm">${name}</span><b>${n(v)}</b><span aria-hidden="true" class="chev">›</span></a>`).join("")}
@@ -1444,6 +1445,10 @@ function renderTop(d){
   else if(d.paused){ h1="Paused. Nothing is being blocked."; sub="SpamGuard is still watching. Press Monitor or Protect to carry on."; }
   else if(d.mode==="monitor"){ h1=n?`Watching only. ${n} message${plural} would have been stopped today.`:"Watching only. No spam spotted in the last 24 hours."; sub="Nothing is blocked in Monitor mode. Check the messages below, then switch to Protect."; }
   else { h1=n?`Protecting your repeater. ${n} spam message${plural} stopped in the last 24 hours.`:"Protecting your repeater. No spam in the last 24 hours."; sub=`Last spam ${ago(sm.last_catch)}. ${sm.active_blocks} active block${sm.active_blocks===1?"":"s"}.`; }
+  { const g=d.newname_guard; if(g&&g.mode!=="off"&&d.health.ok){
+      if(g.state==="waiting") sub+=` The new-names hold is waiting to learn people (${g.known} of ${g.need} known so far).`;
+      for(const c of (g.channels||[]).filter(x=>x.thin_flood).slice(0,2)) sub+=` New names on ${esc(c.channel)} are not being held: SpamGuard knows too few people there (${c.known_here} of ${g.need_here}).`; } }
+  const subBase=sub;   // the everyday counts below fold into one quiet line
   if(sm.resends_24h&&d.health.ok){ const r=sm.resends_24h, c=sm.resends_confirmed_24h||0; sub+=` ${r} accidental double send${r===1?"":"s"} in the last 24 hours (${sm.resend_airtime_s_24h} s of airtime${c?`, ${c} confirmed, heard back through ${sm.resend_echoes_24h} repeater${sm.resend_echoes_24h===1?"":"s"}`:""}).`; }
   if(sm.retries_24h&&d.health.ok){ const r=sm.retries_24h; sub+=` ${r} repeat${r===1?"":"s"} of a message this repeater had not passed on, left alone.`; }
   if(sm.machine_24h&&d.health.ok){ const m=sm.machine_24h, rn=sm.machine_reticulum_24h||0;
@@ -1451,7 +1456,8 @@ function renderTop(d){
   if(sm.pubbots_mode&&sm.pubbots_mode!=="off"&&d.health.ok){ const b=sm.pubbots_24h; sub+=` ${b} bot message${b===1?"":"s"} on Public in the last 24 hours (${sm.pubbot_airtime_s_24h} s of airtime), ${sm.pubbots_mode==="count"?"counted only":"kept off"}.`; }
   const max=Math.max(1,...sm.by_hour);
   const bars=sm.by_hour.map((v,i)=>`<i class="${v?"":"zero"}" style="height:${v?Math.max(8,v/max*100):4}%" title="${v} caught, ${23-i} h ago"></i>`).join("");
-  $("#hero").innerHTML=`<h1>${esc(h1)}</h1><p>${esc(sub)}</p>`;
+  const subMore=sub.slice(subBase.length).trim(); sub=subBase;
+  $("#hero").innerHTML=`<h1>${esc(h1)}</h1><p>${esc(sub)}</p>`+(subMore?`<details class="ov-more"><summary>Also in the last 24 hours</summary><p>${esc(subMore)}</p></details>`:"");
 
   let b="";
   if(d.service&&d.service.state==="bad") b+=`<div class="banner bad"><b>SpamGuard needs attention.</b>${esc(d.service.problems[0])}</div>`;
@@ -1471,13 +1477,13 @@ function renderTop(d){
   if(location.protocol==="http:"&&!["localhost","127.0.0.1","[::1]"].includes(location.hostname)&&Date.now()-Number(store.get("sgDismissHttp")||0)>30*86400000)
     b+=`<div class="banner info dismissable" id="httpHint" role="note"><div><b>This page is not encrypted.</b> Anyone who can see the network traffic between here and the repeater can read the access key and what you do. Use it on a network you trust, or reach it through a VPN or an HTTPS reverse proxy. <a href="https://github.com/flackrat/openhop-spamguard/blob/main/docs/install-and-troubleshooting.md#reaching-the-page-safely" target="_blank" rel="noopener">How</a></div><button type="button" class="quiet" onclick="store.set('sgDismissHttp',String(Date.now()));this.closest('.banner').remove()" aria-label="Dismiss this notice for 30 days">Dismiss</button></div>`;
   const busyCh=(d.channels_heard||[]).filter(r=>r.alert).sort((a,b)=>b.d1-a.d1);
-  if(busyCh.length){ const top=busyCh[0], nm=r=>r.kind==="unnamed"?"a private channel (tag "+esc((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"?")+")":esc(r.name);
-    b+=`<div class="banner warn ov-only" id="busyChannels" role="status"><div><b>${busyCh.length===1?"A channel you don't filter has got very busy":busyCh.length+" channels you don't filter have got very busy"}.</b> ${nm(top)} had ${fmtN(top.d1)} messages in a day, usually about ${fmtN(top.base)}${top.alert==="names"?`, from ${fmtN(top.names_1d)} different names`:""}. ${top.alert==="names"?"Many names sending a message each looks like spam. ":""}It is counted but not filtered, so it may be using your radio time. ${top.kind==="unnamed"?"SpamGuard can't read private channels, so this is a count only. ":""}${top.busy_held?`It is being held on this repeater until ${new Date(top.busy_held*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. `:""}<a href="#/channels">Look at Channels</a>${busyCh.length>1?" for the other "+(busyCh.length-1):""}.</div>${top.kind==="found"?`<button type="button" class="quiet" data-p="/busy_allow" data-b="${esc(JSON.stringify({name:top.name}))}" onclick="act(this)">It is fine, allow it</button>`:""}</div>`; }
+  if(busyCh.length){ const top=busyCh[0], nm=r=>r.kind==="unnamed"?"an unnamed channel (tag "+esc((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"?")+")":esc(r.name);
+    b+=`<div class="banner warn ov-only" id="busyChannels" role="status"><div><b>${busyCh.length===1?"A channel you don't filter has got very busy":busyCh.length+" channels you don't filter have got very busy"}.</b> ${nm(top)} had ${fmtN(top.d1)} messages in a day, usually about ${fmtN(top.base)}${top.alert==="names"?`, from ${fmtN(top.names_1d)} different names`:""}. ${top.alert==="names"?"Many names sending a message each looks like spam. ":""}It is counted but not filtered, so it may be using your radio time. ${top.kind==="unnamed"?"SpamGuard has no name or key for it, so this is a count only. It may be a public #hashtag channel: on Channels you can type a name to check. ":""}${top.busy_held?`It is being held on this repeater until ${new Date(top.busy_held*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. `:""}<a href="#/channels">Look at Channels</a>${busyCh.length>1?" for the other "+(busyCh.length-1):""}.</div><div class="ov-btns">${top.kind==="found"?`<button type="button" class="quiet" data-p="/busy_allow" data-b="${esc(JSON.stringify({name:top.name}))}" onclick="act(this)">It is fine, allow it</button>`:""}<button type="button" class="quiet" data-p="/busy_dismiss" data-b="${esc(JSON.stringify({name:top.name}))}" onclick="act(this)">Hide for 7 days</button></div></div>`; }
   // A flood of brand-new names on a channel you filter: new names there are held for a while. Said plainly: these are
   // people caught in a channel-wide response, not names judged to be spam. Known and trusted people are not held.
   for(const nb of (d.blocks||[]).filter(x=>x.kind==="newnames")){
-    const mins=Math.max(1,Math.ceil(nb.expires_in/60)), fresh=Math.max(0,Math.round((Date.now()/1000-nb.created)/60));
-    b+=`<div class="banner warn ov-only newnames-hold" role="status"><div><b>A flood of brand-new names on ${esc(nb.only_channel)}: new names there are being held.</b> ${esc(nb.reason||"")}. People SpamGuard knows, and names you trusted, get through. A genuine newcomer is held too until the flood stops; they are not judged to be spam. Started ${fresh} min ago, it ends in about ${mins} min unless the flood carries on.</div>${btn("It is fine, remove it","/unblock",{key:nb.key},"danger")}</div>`;
+    const mins=Math.max(1,Math.ceil(nb.expires_in/60)), fresh=Math.max(0,Math.round((Date.now()/1000-nb.created)/60)), dur=m=>m>=120?`${Math.floor(m/60)} h ${m%60} min`:`${m} min`;
+    b+=`<div class="banner warn ov-only newnames-hold" role="status"><div><b>A flood of brand-new names on ${esc(nb.only_channel)}: new names there are being held.</b> ${esc(nb.reason||"")}. People SpamGuard knows, and names you trusted, get through. Everyone else on that channel is held while it lasts, including a genuine newcomer or someone who has only been around a few days; they are not judged to be spam. Held for ${dur(fresh)} so far, it ends in about ${dur(mins)} unless the flood carries on.</div>${btn("It is fine, remove it","/unblock",{key:nb.key},"danger")}</div>`;
   }
   const hid=Number(store.get("sgDismissUnread")||0);
   if(d.summary.unreadable>0 && d.summary.unreadable>=d.summary.channel_messages*0.5 && d.summary.channel_messages>10 && Date.now()-hid>30*86400000)
@@ -1925,29 +1931,37 @@ function renderRecent(d){ /* message lists now live only in Messages */ }
 function chSpark(v){ const m=Math.max(1,...v), w=84, h=22, st=w/(v.length-1);
   const pts=v.map((x,i)=>`${(i*st).toFixed(1)},${(h-2-(x/m)*(h-4)).toFixed(1)}`).join(" ");
   return `<svg class="ch-spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>`; }
+function chBig(v){ const m=Math.max(1,...v), w=300, h=64, pl=34, pb=14, st=(w-pl-4)/(v.length-1), y=x=>(h-pb-2-(x/m)*(h-pb-8)).toFixed(1);
+  const pts=v.map((x,i)=>`${(pl+i*st).toFixed(1)},${y(x)}`).join(" "), area=`${pl},${h-pb-2} ${pts} ${(pl+(v.length-1)*st).toFixed(1)},${h-pb-2}`;
+  return `<svg class="ch-big" viewBox="0 0 ${w} ${h}" role="img" aria-label="Messages a day over the last ${v.length} days, busiest day ${fmtN(m)}"><polygon points="${area}" fill="currentColor" opacity=".12"/><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><text x="${pl-4}" y="10" text-anchor="end" font-size="9" fill="currentColor">${fmtN(m)}</text><text x="${pl-4}" y="${h-pb-2}" text-anchor="end" font-size="9" fill="currentColor">0</text><text x="${pl}" y="${h-2}" font-size="9" fill="currentColor">${v.length} days ago</text><text x="${w-4}" y="${h-2}" text-anchor="end" font-size="9" fill="currentColor">today</text></svg>`; }
 function renderChHeard(d){
   const sec=$("#chHeardSec"); if(!sec) return; const all=d.channels_heard||[];
   sec.hidden=!all.length; if(!all.length) return;
   const pick=store.get("sgChTop")||"10", sort=store.get("sgChSort")||"d7", kind=store.get("sgChKind")||"all";
   $("#chTop").value=pick; $("#chSort").value=sort; $("#chKind").value=kind;
-  const showUn=store.get("sgChUnnamed")==="1"||kind==="unnamed"; $("#chUnnamed").checked=showUn; $("#chUnnamed").disabled=kind==="unnamed";
-  const want=all.filter(r=>(kind==="all"||(kind==="bots"?!!r.bots:r.kind===kind))&&(showUn||r.kind!=="unnamed"));
+  const showUn=store.get("sgChUnnamed")==="1"||kind==="unnamed"||kind==="surging"; $("#chUnnamed").checked=showUn; $("#chUnnamed").disabled=kind==="unnamed"||kind==="surging";
+  const want=all.filter(r=>(kind==="all"||(kind==="bots"?!!r.bots:kind==="surging"?!!r.alert:r.kind===kind))&&(showUn||r.kind!=="unnamed"||(kind==="surging"&&r.alert)));
   const unHid=showUn?0:all.filter(r=>r.kind==="unnamed"&&(kind==="all"||(kind==="bots"&&r.bots))).length;
   $("#chUnnamedNote").hidden=!showUn;
-  const dg=d.channels_diag; $("#chDiag").hidden=!dg;
-  if(dg) $("#chDiag").textContent=`Since the last restart: ${fmtN(dg.tries)} name guesses tried, ${fmtN(dg.found)} channel${dg.found===1?"":"s"} named${dg.skipped?`, ${fmtN(dg.skipped)} guesses skipped (too many names share a tag)`:""}.`;
+  const dg=d.channels_diag, cs=d.chan_search; $("#chDiag").hidden=!dg;
+  if(dg) $("#chDiag").textContent=(cs&&cs.on?`Name search (experimental): ${cs.targets?`looking at ${cs.targets} surging unnamed tag${cs.targets===1?"":"s"}, ${fmtN(cs.tried)} names tried (up to ${cs.max_length} characters)`:"waiting for a surging unnamed channel"}${cs.found&&cs.found.length?`; named: ${cs.found.map(esc).join(", ")}`:""}. `:"")+`Since the last restart: ${fmtN(dg.tries)} name guesses tried, ${fmtN(dg.found)} channel${dg.found===1?"":"s"} named${dg.skipped?`, ${fmtN(dg.skipped)} guesses skipped (too many names share a tag)`:""}.`;
   const by={d7:(a,b)=>b.d7-a.d7||b.d30-a.d30,d30:(a,b)=>b.d30-a.d30||b.d7-a.d7,names:(a,b)=>b.names_day-a.names_day||b.d7-a.d7,
     last:(a,b)=>b.last-a.last,name:(a,b)=>a.name.localeCompare(b.name)}[sort]||((a,b)=>b.d7-a.d7);
   want.sort(by);
   const n=pick==="all"?want.length:Math.min(want.length,+pick||10), rows=want.slice(0,n), top=Math.max(1,...all.map(r=>r.d7));
   $("#chTopNote").textContent=(want.length?`Showing ${n} of ${want.length}${kind==="all"&&!unHid?"":" ("+all.length+" in all)"}`:"None of these")
-    +(unHid?`, ${unHid} private hidden`:"");
-  const TAG={read:["Read and protected","stop"],found:["Found, counted only","plain"],unnamed:["Private, can't be read","plain"]};
+    +(unHid?`, ${unHid} unnamed hidden`:"");
+  const TAG={read:["Read and protected","stop"],found:["Found, counted only","plain"],unnamed:["No name known, can't be read","plain"]};
   $("#chHeard").innerHTML=rows.map((r,i)=>{ const t=r.kind==="read"&&r.watch?["Read, counted only","plain"]:r.kind==="read"&&r.botsafe?["Bot-safe","plain"]:TAG[r.kind];
-    return `<li class="ch-row"><span class="ch-rank">${i+1}</span><div class="ch-main"><div class="ch-line"><b>${r.kind==="unnamed"?`Private channel <span class="explain">tag ${esc((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"?")}</span>`:esc(r.name)}</b><span class="tag ${t[1]}">${t[0]}</span>${r.bots?`<span class="tag would">${r.bots_by==="traffic"?"looks automated?":"bot channel"}</span>`:""}${r.kind==="found"?`<button type="button" class="quiet ch-prot" data-chprotect="${esc(r.name)}">${r.bots?"Protect, bot-safe":"Protect"}</button>`:""}</div>
+    return `<li class="ch-row"><span class="ch-rank">${i+1}</span><div class="ch-main"><div class="ch-line"><b>${r.kind==="unnamed"?`Unnamed channel <span class="explain">tag ${esc((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"?")}</span>`:esc(r.name)}</b><span class="tag ${t[1]}">${t[0]}</span>${r.bots?`<span class="tag would">${r.bots_by==="traffic"?"looks automated?":"bot channel"}</span>`:""}${r.kind==="found"?`<button type="button" class="quiet ch-prot" data-chprotect="${esc(r.name)}">${r.bots?"Protect, bot-safe":"Protect"}</button>`:""}${r.alert?`<span class="tag would">${r.alert==="names"?"many new names":"surging"}</span>`:""}</div>
       <div class="ch-bar" role="img" aria-label="${fmtN(r.d7)} messages in the last 7 days"><i style="width:${r.d7?Math.max(2,Math.round(100*r.d7/top)):0}%"></i></div>
-      <span class="explain">${!r.d30?"Nothing heard since counting started":`${fmtN(r.d7)} this week, ${fmtN(r.d30)} in 30 days`}${r.names_day?`, up to ${fmtN(r.names_day)} names a day`:""}${r.shares?`. Shares its tag with ${esc(r.shares)}, so some may be that channel's`:""}${r.kind==="unnamed"?`${r.last?`. Last heard ${esc(ago(r.last))}`:""}. May be more than one channel sharing this tag`:""}${r.bots?`. ${r.bots_by==="traffic"?"Looks automated, but that's only a hint":"Bot channel"}: ${esc(r.bots)}`:""}</span></div>${chSpark(r.spark)}</li>`; }).join("");
+      <span class="explain">${!r.d30?"Nothing heard since counting started":`${fmtN(r.d7)} this week, ${fmtN(r.d30)} in 30 days`}${r.names_day?`, up to ${fmtN(r.names_day)} names a day`:""}${r.shares?`. Shares its tag with ${esc(r.shares)}, so some may be that channel's`:""}${r.kind==="unnamed"?`${r.last?`. Last heard ${esc(ago(r.last))}`:""}. May be more than one channel sharing this tag`:""}${r.bots?`. ${r.bots_by==="traffic"?"Looks automated, but that's only a hint":"Bot channel"}: ${esc(r.bots)}`:""}</span>${r.kind==="unnamed"?`<div class="inline-form ch-try"><input type="text" data-chtry-in="${r.hash}" size="14" maxlength="32" placeholder="#name to check" aria-label="Name to check against tag ${esc((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"?")}" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="quiet" data-chtry="${r.hash}">Check name</button></div>`:""}${r.kind==="unnamed"||r.alert?chBig(r.spark30||r.spark):""}</div>${chSpark(r.spark)}</li>`; }).join("");
 }
+function nnAdvice(d,c,m){ const g=d.newname_guard, a=g&&g.advice&&g.advice[c]; if(!a||m!=="full"||g.mode==="off") return "";
+  const lim=g.limit, mins=(d.settings&&d.settings.newname_flood_minutes)||30;
+  if(a.typical*2>lim) return `. Up to ${a.typical} brand-new names ordinarily arrive here in ${mins} minutes, close to your limit of ${lim} for the new-names hold; around ${a.suggest} would suit this channel (a setting under Blocking by message text)`;
+  if(a.suggest<=lim-4) return `. Few new names ordinarily arrive here (up to ${a.typical} in ${mins} minutes); a limit near ${a.suggest} would catch a flood of them sooner`;
+  return ""; }
 function renderChannels(d){
   const choices=d.channel_choices||[], q=($("#chFind").value||"").trim().toLowerCase();
   const many=d.channels.length+choices.length>15, hit=c=>!q||c.toLowerCase().includes(q);
@@ -1960,7 +1974,7 @@ function renderChannels(d){
     <div class="acts">${rv.map(c=>btn(`Keep ${esc(c)} bot-safe`,"/botsafe_keep",{name:c},"quiet")+btn(`Block spam on ${esc(c)}`,"/channel_blocking",{name:c,mode:"full",confirm:true},"go")).join("")}</div>`;
   const WHY={full:"Spam is blocked here",botsafe:"Bot-safe: links, junk and copied names are blocked; bots are left alone",watch:"Read and counted only: nothing is blocked here"};
   $("#channels").innerHTML=chShown.map(c=>{ const m=watch.includes(c)?"watch":safe.includes(c)?"botsafe":"full";
-    return `<li><div><div class="what">${esc(c)}${c==="Public"?" <span class='explain'>(the main channel, always read)</span>":""}</div><div class="why">${WHY[m]}</div></div>
+    return `<li><div><div class="what">${esc(c)}${c==="Public"?" <span class='explain'>(the main channel, always read)</span>":""}</div><div class="why">${WHY[m]}${nnAdvice(d,c,m)}</div></div>
       <div class="acts"><label class="explain" for="chm-${esc(c)}">Protection</label><select id="chm-${esc(c)}" data-chb="${esc(c)}"><option value="full" ${m==="full"?"selected":""}>Block spam</option><option value="botsafe" ${m==="botsafe"?"selected":""}>Bot-safe</option><option value="watch" ${m==="watch"?"selected":""}>Count only</option></select>${c==="Public"?"":btn("Remove","/remove_channel",{name:c},"quiet danger")}</div></li>`; }).join("")
     +(d.channels.length>chShown.length&&!q?`<li><span class="explain">and ${d.channels.length-chShown.length} more (search, or Show all)</span></li>`:"");
   $("#crossRow").hidden=d.channels.length<2; if(document.activeElement!==$("#crossCh")) $("#crossCh").checked=!!d.cross_channel_blocks;
@@ -1979,7 +1993,7 @@ function renderChannels(d){
 let PPL={show:store.get("sgPplShow")||"active",sort:store.get("sgPplSort")||"recent",q:"",offset:0,rows:[],data:null,busy:false,t:0,open:""};
 // The chips a phone shows first; the rest fold under More (opened by itself when one of them is chosen).
 const PPL_MAIN=[["active","Active"],["new","New arrivals"],["worth","Worth a look"],["copied","Name copied"],["check","Check the route"],["held","Held"],["watch","On watch"]];
-const PPL_MORE=[["marked","Marked spam by you"],["mixed","Marked both ways"],["renames","Changes name"],["trusted","Trusted"],["known","Known"],["learning","Learning"],["quiet","Not heard lately"]];
+const PPL_MORE=[["marked","Marked spam by you"],["mixed","Marked both ways"],["renames","Changes name"],["trusted","Trusted"],["known","Known"],["learning","Learning"],["crowd","Written alike (possible disposable names)"],["quiet","Not heard lately"]];
 const PPL_TAG={trusted:["Trusted by you","ok"],watch:["On watch","sus"],settled:["Long-standing","ok"],known:["Known","plain"],learning:["Learning","would"],held:["Held","stop"]};
 async function pplLoad(more,keep){
   if(PPL.busy) return; PPL.busy=true;
@@ -2043,7 +2057,7 @@ function pplRender(){
         ${w?`<dt>Off watch</dt><dd>${new Date(w.due*1000).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})} if nothing else of theirs is held${w.times>1?` (on watch ${w.times} times)`:""}</dd>`:""}
         ${p.forget_at&&!p.trusted&&!w?`<dt>Forgotten</dt><dd>in ${left(Math.max(0,p.forget_at-Date.now()/1000)).replace(" left","")}, unless heard again</dd>`:""}</dl>
       ${w&&p.lookalikes&&p.lookalikes.length?`<p class="explain">Names like this one heard this week: ${p.lookalikes.map((n,i)=>`${esc(n)}${p.lookalike_pct&&p.lookalike_pct[i]!=null?` (${p.lookalike_pct[i]}% alike)`:""}`).join(", ")}</p>`:""}<div class="acts" style="justify-content:flex-start">${p.trusted||(p.trusted_on&&p.trusted_on.length)?btn("Stop trusting","/unallow_sender",{sender:p.name},"quiet"):""}${p.trusted?"":btn(p.trusted_on&&p.trusted_on.length?"Trust everywhere":"Trust","/allow_sender",{sender:p.name},"quiet")}${w?btn("Take off watch","/watch",{name:p.name,on:false},"quiet"):btn("Put on watch","/watch",{name:p.name,on:true},"quiet")}${w&&p.lookalikes&&p.lookalikes.length?btn(`Watch ${p.lookalikes.length} lookalike${p.lookalikes.length===1?"":"s"} too`,"/watch_many",{names:p.lookalikes},"quiet"):""}<button type="button" class="quiet" data-msgs="${esc(JSON.stringify({names:[p.name],title:"Messages from "+p.name}))}">Their messages</button>${p.spam?`<button class="quiet" data-p="/mute" data-b="${esc(JSON.stringify({sender:p.name,days:7}))}" data-confirm="Hold everything from ${esc(p.name)} on Public for 7 days? Anyone using that name is held." onclick="act(this)">Mute for 7 days</button>`:""}${btn("Forget","/forget_known",{name:p.name},"quiet danger")}</div></div></details></li>`; }).join("")
-    ||`<li><p class="empty">${PPL.q?"No name matches.":PPL.show==="watch"?"Nobody is on watch.":PPL.show==="held"?"No name is held for spam.":PPL.show==="active"?"SpamGuard doesn't know anyone yet.":PPL.show==="worth"?"Nobody looks like a spammer right now.":PPL.show==="check"?"No name has come from a new direction this week.":PPL.show==="marked"?"You haven't marked anyone's message as spam.":PPL.show==="mixed"?"No name has marks both ways.":PPL.show==="renames"?"No device has changed its name in the last month.":"Nobody here."}</p></li>`;
+    ||`<li><p class="empty">${PPL.q?"No name matches.":PPL.show==="watch"?"Nobody is on watch.":PPL.show==="held"?"No name is held for spam.":PPL.show==="active"?"SpamGuard doesn't know anyone yet.":PPL.show==="worth"?"Nobody looks like a spammer right now.":PPL.show==="check"?"No name has come from a new direction this week.":PPL.show==="marked"?"You haven't marked anyone's message as spam.":PPL.show==="mixed"?"No name has marks both ways.":PPL.show==="renames"?"No device has changed its name in the last month.":PPL.show==="crowd"?"No crowd of look-alike new names right now.":"Nobody here."}</p></li>`;
   const leftN=d.total-d.offset-PPL.rows.length;
   $("#pplMore").innerHTML=(leftN>0?`<button type="button" class="quiet" id="pplMoreBtn">Show ${Math.min(20,leftN)} more</button> <span class="explain">${fmtN(leftN)} more</span>`:"")+(d.offset>0?` <button type="button" class="quiet" id="pplTop">Back to the start</button>`:"");
   $("#pplAge").textContent=`A name goes through stages: new or learning (a name that never becomes known is dropped ${d.keep_learning_days} days after it was last heard, or ${d.keep_once_days} if heard once and written like a crowd of other new names; at most ${d.keep_learning_max} are kept), known (dropped ${d.keep_known_days} days after it was last heard), held (its messages are being held), then on watch until it has had enough normal days. Trusted names are kept until you remove them. Open a name to see its stage and when it ends.`;
@@ -2056,9 +2070,9 @@ function renderAdvanced(d){
       <td class="act-cell">${h.hop==="DIRECT"?"":`<button type="button" class="quiet" aria-label="Show the messages that came through ${esc(h.hop)}" data-msgs="${esc(JSON.stringify({codes:[h.hop],title:"Messages through code "+h.hop}))}">Messages</button>`+(h.blocked?"":btn("Block","/block_hop",{hop:h.hop},"quiet"))+(h.allowed?btn("Allow blocking","/unallow_hop",{hop:h.hop},"quiet"):btn("Never block","/allow_hop",{hop:h.hop},"quiet"))}</td></tr>`).join("")
      || `<tr><td colspan="8" class="empty">No messages in the last few minutes.</td></tr>`);
   renderLinks(d);
-  $("#campaigns").innerHTML=`<tr><th>Example</th><th class="num">Names</th><th class="num">Messages</th><th class="num">Versions</th><th>Entered via</th><th></th></tr>`+
+  $("#campaigns").innerHTML=`<tr><th>Example</th><th class="num">Names</th><th class="num">Messages</th><th class="num">Versions</th><th>Entered via (opens map)</th><th></th></tr>`+
     (d.campaigns.map(c=>`<tr><td class="msg-text lead-cell">${esc(c.example)}</td><td class="num" data-label="Names">${c.senders}</td><td class="num" data-label="Messages">${c.count}</td><td class="num" data-label="Versions">${c.variants}</td>
-      <td class="route" data-label="Entered via">${esc(Object.entries(c.hops).map(([k,v])=>k+" ("+v+")").join(", "))}</td><td class="act-cell"><button type="button" class="quiet" aria-label="Show the messages in this group" data-msgs="${esc(JSON.stringify({q:String(c.example).slice(0,40),title:"Messages like this one"}))}">Messages</button>${btn("Block text","/mark_spam",{text:c.example},"quiet")}</td></tr>`).join("")
+      <td class="route" data-label="Entered via">${Object.entries(c.hops).map(([k,v])=>(/^[0-9A-Fa-f]{2,12}$/.test(k)?repLink(k,k):esc(k))+" ("+v+")").join(", ")}</td><td class="act-cell"><button type="button" class="quiet" aria-label="Show the messages in this group" data-msgs="${esc(JSON.stringify({q:String(c.example).slice(0,40),title:"Messages like this one"}))}">Messages</button>${btn("Block text","/mark_spam",{text:c.example},"quiet")}</td></tr>`).join("")
      || `<tr><td colspan="6" class="empty">No groups of repeated messages right now.</td></tr>`);
   const chips=(arr,path,field)=>arr.map(x=>`<span class="chip">${esc(x)}${btn("✕",path,{[field]:x})}</span>`).join("")||`<span class="explain">None</span>`;
   $("#trustHops").innerHTML=chips(d.allow.hops,"/unallow_hop","hop");
@@ -2250,7 +2264,9 @@ $("#chTop").addEventListener("change",e=>{ store.set("sgChTop",e.target.value); 
 $("#chSort").addEventListener("change",e=>{ store.set("sgChSort",e.target.value); if(S) renderChHeard(S); });
 $("#chKind").addEventListener("change",e=>{ store.set("sgChKind",e.target.value); if(S) renderChHeard(S); });
 $("#chUnnamed").addEventListener("change",e=>{ store.set("sgChUnnamed",e.target.checked?"1":"0"); if(S) renderChHeard(S); });
-$("#chHeard").addEventListener("click",e=>{ const b=e.target.closest("[data-chprotect]"); if(b) post("/add_channel",{name:b.dataset.chprotect,key:""}); });
+$("#chHeard").addEventListener("click",e=>{ const b=e.target.closest("[data-chprotect]"); if(b) post("/add_channel",{name:b.dataset.chprotect,key:""});
+  const t=e.target.closest("[data-chtry]"); if(t){ const i=t.parentNode.querySelector("input"); if(i&&i.value.trim()) post("/chan_try",{name:i.value.trim()}); } });
+$("#chHeard").addEventListener("keydown",e=>{ if(e.key==="Enter"&&e.target.matches("[data-chtry-in]")){ e.preventDefault(); const t=e.target.parentNode.querySelector("[data-chtry]"); if(t) t.click(); } });
 $("#chAddShown").addEventListener("click",()=>{ const n=JSON.parse($("#chAddShown").dataset.names||"[]"); if(n.length) post("/add_openhop_channel",{names:n}); });
 $("#chBtn").onclick=()=>post("/add_channel",{name:$("#chName").value.trim(),key:$("#chKey").value.trim()}).then(()=>{$("#chName").value="";$("#chKey").value="";});
 
@@ -3462,18 +3478,20 @@ function renderSources(d){
 
 // One refresh at a time, given up after 20 s; paused while the page is hidden. On a weak signal the last screen
 // stays up with a small note, and "Not responding" only shows after several misses in a row.
+let META=[], META_H="";
 async function load(force){
   if(load.inflight&&!force) return;
   if(!force&&document.hidden) return;
   const editing=!force && busy();
   const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),20000);
   load.inflight=true;
-  try{ const r=await fetch("/status",{cache:"no-store",headers:{"X-API-Key":store.get("sgkey")||""},signal:ctl.signal});
+  try{ const r=await fetch("/status"+(META_H?"?m="+encodeURIComponent(META_H):""),{cache:"no-store",headers:{"X-API-Key":store.get("sgkey")||""},signal:ctl.signal});
     if(r.status===401){ if(!load.asked){ load.asked=true; const k=prompt("Enter the SpamGuard password (listen_api_key in the config file)"); if(k){ store.set("sgkey",k); load.asked=false; load.inflight=false; return load(true); } }
       $("#hero").innerHTML="<h1>This SpamGuard has a password.</h1><p>Reload the page to enter it.</p>"; return; }
     if(r.status===503&&!S){ $("#hero").innerHTML="<h1>SpamGuard is starting up.</h1><p>It is reading its saved data and checking openHop. This page fills in by itself in a few seconds.</p>"; return; }
     if(!r.ok) throw new Error("status "+r.status);
-    const d=await r.json(); S=d; load.misses=0; $("#connNote").hidden=true; render(d, editing); }
+    const d=await r.json(); if(d.meta){ META=d.meta; META_H=d.meta_hash||""; } else if(META.length&&META_H===d.meta_hash){ d.meta=META; } else { META_H=""; if(!d.meta) d.meta=[]; }
+    S=d; load.misses=0; $("#connNote").hidden=true; render(d, editing); }
   catch(e){ load.misses=(load.misses||0)+1;
     if(S&&load.misses<4){ const n=$("#connNote"); n.hidden=false; n.textContent="Connection slow, retrying. What you see may be a few seconds old."; }
     else { $("#hero").innerHTML="<h1>Can't reach SpamGuard.</h1><p>The service may be restarting, or the connection is weak (this page keeps retrying). If this stays, check it on the Pi with: sudo systemctl status openhop-spamguard</p>";
