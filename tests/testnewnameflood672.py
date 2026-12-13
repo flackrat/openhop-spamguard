@@ -129,13 +129,13 @@ nowp = time.time()
 gq = guard(mock(), floodguard=False); gq.apply_settings({"known_min_msgs": 3, "known_min_minutes": 60})
 for i in range(30):
     gq.known[crowdname() + ""] = [nowp - 3 * 86400, nowp - 3 * 86400, 1]
-for nm in ("Quentin", "Dave Smith", "Zoë Ñandú", "G4XYZ"):
+for nm in ("Quentin", "Dave Smith", "Zoë Ñandú", "Quill7"):
     gq.known[nm] = [nowp - 3 * 86400, nowp - 3 * 86400, 1]
 gq.known["Twice Crowd"] = [nowp - 3 * 86400, nowp - 3 * 86400, 2]
 gq.forget_old_names()
 left = set(gq.known)
 check(not any(len(k) == 10 and k.isalpha() for k in left), "a crowd of names written alike, each heard once, is forgotten after two days")
-check({"Quentin", "Dave Smith", "Zoë Ñandú", "G4XYZ", "Twice Crowd"} <= left, "names written unlike the crowd, or heard more than once, are kept")
+check({"Quentin", "Dave Smith", "Zoë Ñandú", "Quill7", "Twice Crowd"} <= left, "names written unlike the crowd, or heard more than once, are kept")
 gp = guard(mock(), floodguard=False); gp.apply_settings({"known_min_msgs": 3, "known_min_minutes": 60})
 for i in range(400):
     t = nowp - i * 30
