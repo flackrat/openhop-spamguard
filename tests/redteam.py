@@ -56,7 +56,7 @@ RULE_HITS = collections.Counter()
 
 STATS = collections.defaultdict(lambda: {"sent": 0, "passed": 0, "first_stop": None, "start": None, "examples": []})
 GENUINE = collections.defaultdict(lambda: {"sent": 0, "dropped": 0, "examples": []})
-NEWCOMER_HOLDS = collections.Counter()   # by design (lockdown, shared-code hold during an attack) or not
+NEWCOMER_HOLDS = collections.Counter()   # by design (lockdown, shared-code hold or flood-of-new-names hold during an attack) or not
 
 def send(kind, sender, text, path, channel="Public", nameless=False):
     key = CH[channel]
@@ -70,7 +70,8 @@ def send(kind, sender, text, path, channel="Public", nameless=False):
             RULE_HITS[(kind, LAST_RULE[0], int((CLOCK[0]-start)/60) if 'start' in globals() else -1)] += 1
             if kind == "genuine-newcomer":
                 rn = str(LAST_RULE[0] or "")
-                by_design = g.attack_on(CLOCK[0]) and (rn.startswith("spamguard:lockdown") or rn.startswith("spamguard:hop:"))
+                by_design = g.attack_on(CLOCK[0]) and (rn.startswith("spamguard:lockdown") or rn.startswith("spamguard:hop:")
+                                                           or rn.startswith("spamguard:newnames:"))
                 NEWCOMER_HOLDS["by design" if by_design else "not by design"] += 1
             if len(s["examples"]) < 4: s["examples"].append(f"{sender}: {text[:50]} via {'>'.join(path)}")
     else:

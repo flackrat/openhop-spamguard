@@ -83,7 +83,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.71.0"
+VERSION = "6.72.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.5"
@@ -261,6 +261,24 @@ SETTINGS_META: list[dict] = [
      "risk": "Blocking on a bot, weather, news or test channel can stop the bots and services people rely on.",
      "label": "Bot and test channels",
      "help": "Channels whose name suggests bots, tests, weather or news, or where a few names send most of the messages. They get bot-safe protection (links, junk and copied names blocked; bots left alone). Full blocking there asks first, or is never allowed."},
+    {"key": "newname_flood_action", "group": "Blocking by message text", "type": "choice",
+     "choices": [["hold", "Hold new names on that channel, and warn (recommended)"], ["warn", "Warn me only"], ["off", "Don't watch for this"]],
+     "risk": "While a channel is being flooded with brand-new names, a genuine newcomer on that channel waits until the flood stops. People SpamGuard knows, and names you trusted, always get through. Other channels are untouched.",
+     "label": "A flood of brand-new names on a channel you filter",
+     "help": "When many names nobody has heard before start posting on one of your channels within minutes, new names on that channel are held for an hour, renewed while it carries on. It ends by itself, and removing the hold on the Blocks page stops it coming back for a day."},
+    {"key": "newname_flood_names", "group": "Timing", "type": "int", "min": 4, "max": 100, "unit": "names",
+     "label": "Brand-new names that count as a flood",
+     "risk": "Lower = acts sooner, but a busy event with many genuine newcomers on one channel could trigger it. Higher = slower to act.",
+     "help": "How many brand-new names on one channel, within the time below, make up a flood."},
+    {"key": "newname_flood_minutes", "group": "Timing", "type": "int", "min": 5, "max": 240, "unit": "min",
+     "label": "Minutes in which they are counted",
+     "risk": "Shorter = only a fast flood counts. Longer = a slow trickle counts too, with more risk to genuine newcomers.",
+     "help": "The time in which that many new names must appear."},
+    {"key": "busy_channel_action", "group": "Blocking by message text", "type": "choice",
+     "choices": [["warn", "Warn me only (recommended)"], ["hold", "Hold a named channel for a few hours, and warn"], ["off", "Don't watch for these"]],
+     "risk": "Holding a channel stops this repeater passing it on. It is limited to named #hashtag channels that nobody reads here, and each hold ends by itself.",
+     "label": "Channels you don't filter that suddenly get busy",
+     "help": "Watches channels that are not on your list. When one gets very busy with many new names, the Overview warns you. In hold mode, a named channel that stays that way for two hours is held for six hours, and you can allow it at any time. Private channels are only ever warned about."},
     {"key": "channel_discovery", "group": "Privacy", "type": "bool",
      "risk": "Off: only the channels SpamGuard reads are counted.",
      "label": "Find and rank busy channels",
@@ -703,6 +721,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "review_missed": False,
     "channel_discovery": True,
     "bot_channel_guard": "ask",
+    "busy_channel_action": "warn",
+    "newname_flood_action": "hold",
+    "newname_flood_names": 12,
+    "newname_flood_minutes": 30,
     "evidence_days": 7,
     "level_preview": True,
     "evidence_dir": "/var/lib/openhop_spamguard/evidence",
@@ -2882,6 +2904,10 @@ class SpamGuard:
         self._adv_logged: dict[str, float] = {}
         # channels heard: counts per day for every channel tag, named where the name is known or worked out
         self.chan_heard: dict = {}
+        self.newname_warned: dict[str, float] = {}
+        self.busy_since: dict[str, float] = {}     # channel name -> when it started looking like abuse (not saved)
+        self.busy_hold: dict[str, float] = {}      # channel name -> when the hold ends
+        self.busy_allowed: set[str] = set()        # channels you said are fine
         self.chan_cands: dict[str, float] = {}   # #names mentioned in readable messages, to try against traffic
         self.chan_ok: dict[str, int] = {}        # times a candidate name decrypted a message (2 = confirmed)
         self._chan_by_hash: Optional[dict] = None
@@ -3441,6 +3467,8 @@ class SpamGuard:
         self.suppressed = {k: v for k, v in st.get("suppressed", {}).items() if v > now}
         self.released = {k: v for k, v in st.get("released", {}).items() if v > now - 86400}
         self.allow_hops = set(st.get("allow_hops", []))
+        self.busy_hold = {str(k): float(v) for k, v in (st.get("busy_hold") or {}).items() if isinstance(v, (int, float))}
+        self.busy_allowed = {str(x) for x in (st.get("busy_allowed") or []) if isinstance(x, str)}
         self.allow_senders = set(st.get("allow_senders", []))
         self.trust_on = {str(n): {str(c): float(t) for c, t in v.items() if isinstance(t, (int, float))}
                          for n, v in (st.get("trust_on") or {}).items() if isinstance(v, dict) and v}
@@ -3819,6 +3847,7 @@ class SpamGuard:
                     "suppressed": self.suppressed,
                     "released": self.released,
                     "allow_hops": sorted(self.allow_hops),
+                    "busy_hold": self.busy_hold, "busy_allowed": sorted(self.busy_allowed),
                     "allow_senders": sorted(self.allow_senders),
                     "trust_on": self.trust_on,
                     "trust_v": 2,
@@ -6328,6 +6357,7 @@ class SpamGuard:
                 "rotation": "Came from a repeater that keeps changing its identity",
                 "links": "A link from a name SpamGuard doesn't know, during spam",
                 "lockdown": "Sent during a short lockdown for a big flood",
+                "newname-flood": "Held with other new names while this channel was flooded with them (not judged to be spam)",
                 "manual": "Matches a block you added",
                 "budget": "Far more messages from this name than anyone normally sends",
                 "linkhost": "A link to a site several new names are posting",
@@ -7646,7 +7676,60 @@ class SpamGuard:
 
     STEM_EXTRA_HOPS = 2      # how much longer than the spam's own route a changing-identity block still covers
     LEARNING_KEEP_DAYS = 7   # a name that never became known is dropped this long after it was last heard
+    LEARNING_ONCE_DAYS = 2   # ... or this long for a name heard once that is written like a crowd of other unproven names
+    LEARNING_MAX = 300       # most names still being learnt that are kept; names written unlike the crowd are kept in preference
+    SHAPE_CROWD = 15         # this many unproven names written the same way make that way of writing a crowd
+
+    @staticmethod
+    def name_shape(name: str) -> Optional[tuple]:
+        """How a name is written, not what it says: length and the pattern of capitals and digits. A name with a space,
+        or in another alphabet, has no shape (it reads like a person's name)."""
+        p = strip_emoji(name).strip()
+        if not p or " " in p or any(c.isalpha() and not c.isascii() for c in p):
+            return None
+        letters = [c for c in p if c.isalpha()]
+        if not letters:
+            return (len(p), "sym")
+        case = "U" if not any(c.islower() for c in letters) else "L" if not any(c.isupper() for c in letters) \
+            else "M" if sum(c.isupper() for c in letters) >= 2 else "T"
+        digits = sum(c.isdigit() for c in p) >= 2
+        punct = any(not c.isalnum() for c in p)
+        return (len(p), case + ("d" if digits else "") + ("p" if punct else ""))
+
     QUIET_DAYS = 14          # a known name not heard for this long is listed under "Not heard lately"
+
+    SHAPE_CROWD_SAME_ORIGIN = 6   # ... or this many when they also first reached this repeater the same way
+
+    def _origin(self, name: str) -> str:
+        lw = self.last_way.get(name)
+        return str(lw[1]).split(">")[0] if lw and lw[1] else ""
+
+    def _crowds(self) -> tuple:
+        """Ways of writing a name that many unproven names share at once (a flood of disposable names reads like
+        this), and the same with the repeater they first came in by, which needs fewer names to count."""
+        shapes: collections.Counter = collections.Counter()
+        pairs: collections.Counter = collections.Counter()
+        for k in self.known:
+            if k not in self.allow_senders and not self.is_known(k):
+                sh = self.name_shape(k)
+                if sh:
+                    shapes[sh] += 1
+                    o = self._origin(k)
+                    if o:
+                        pairs[(sh, o)] += 1
+        return ({sh for sh, n in shapes.items() if n >= self.SHAPE_CROWD},
+                {sp for sp, n in pairs.items() if n >= self.SHAPE_CROWD_SAME_ORIGIN})
+
+    def _in_crowd(self, name: str, crowds: tuple) -> bool:
+        sh = self.name_shape(name)
+        return sh is not None and (sh in crowds[0] or (sh, self._origin(name)) in crowds[1])
+
+    def _keep_days(self, name: str, v, crowds: Optional[tuple] = None) -> int:
+        """Days an unproven name is kept after it was last heard: short for one heard once and written like a crowd of
+        others (alike, and more so if they came in the same way), so a genuine newcomer who looks different is not lost."""
+        if v and v[2] <= 1 and self._in_crowd(name, self._crowds() if crowds is None else crowds):
+            return self.LEARNING_ONCE_DAYS
+        return self.LEARNING_KEEP_DAYS
 
     def forget_old_names(self):
         now = time.time()
@@ -7654,10 +7737,17 @@ class SpamGuard:
         for k in [k for k, v in self.known.items() if v[1] < horizon]:
             del self.known[k]
         # Names that turned up once or twice and never came back (most throwaway names) don't linger
-        young = now - self.LEARNING_KEEP_DAYS * 86400
-        for k in [k for k, v in self.known.items() if v[1] < young and k not in self.allow_senders
+        crowds = self._crowds()
+        for k in [k for k, v in self.known.items() if v[1] < now - self._keep_days(k, v, crowds) * 86400 and k not in self.allow_senders
                   and k not in self.on_watch and not self.is_known(k)]:
             del self.known[k]
+        # A flood of disposable names can't fill the list. Over the limit, names written like the crowd go first
+        # (oldest first), then the oldest of the rest, so a genuine newcomer who looks different is kept.
+        unproven = [k for k in self.known if k not in self.allow_senders and k not in self.on_watch
+                    and k not in self.trust_on and not self.is_known(k)]
+        if len(unproven) > self.LEARNING_MAX:
+            for k in sorted(unproven, key=lambda k: (0 if self._in_crowd(k, crowds) else 1, self.known[k][1]))[:len(unproven) - self.LEARNING_MAX]:
+                del self.known[k]
         for k in [k for k, v in self.last_way.items() if v[0] < horizon]:
             del self.last_way[k]
         for k in [k for k, v in self.last_full.items() if v[0] < horizon]:
@@ -8080,7 +8170,14 @@ class SpamGuard:
         days = int(self.cfg.get("known_days", 30))
         new = bool(v[0] and v[0] >= now - self.NEW_ARRIVAL_DAYS * 86400)
         if st == "trusted":
-            return {"key": "trusted", "label": "Trusted", "meaning": "You trust this name, so it is never held or forgotten.", "ends": None}
+            here = self.trust_on.get(n) or {}
+            if n not in self.allow_senders and here:
+                where = ", ".join(f"{ch} (since {time.strftime('%d %b', time.gmtime(t))})" for ch, t in sorted(here.items(), key=lambda kv: kv[1]))
+                return {"key": "trusted", "label": "Trusted", "ends": None,
+                        "meaning": f"You trust this name on {where}, and nowhere else, so it is not held or forgotten there. "
+                                   "Marking one of its messages as spam, or removing the trust, ends it."}
+            return {"key": "trusted", "label": "Trusted", "meaning": "You trust this name, so it is never held or forgotten. "
+                    "Marking one of its messages as spam, or removing the trust, ends it.", "ends": None}
         if st == "held":
             until = (sp or {}).get("until")
             return {"key": "held", "label": "Held", "ends": until,
@@ -8090,7 +8187,7 @@ class SpamGuard:
                     "meaning": "It was held before. After enough normal days it goes back to known; more spam starts a hold again."}
         if st == "learning":
             return {"key": "new" if new else "learning", "label": "New" if new else "Learning", "ends": forget_at,
-                    "meaning": ("First heard this week. " if new else "") + f"SpamGuard hasn't learnt this name yet. If it never becomes known it is forgotten {self.LEARNING_KEEP_DAYS} days after it was last heard."}
+                    "meaning": ("First heard this week. " if new else "") + f"SpamGuard hasn't learnt this name yet. If it never becomes known it is forgotten {self.LEARNING_KEEP_DAYS} days after it was last heard, or {self.LEARNING_ONCE_DAYS} days if it was heard once and is written like a crowd of other new names. At most {self.LEARNING_MAX} such names are kept."}
         if quiet:
             return {"key": "quiet", "label": "Known, quiet", "ends": forget_at,
                     "meaning": f"A known name not heard for {self.QUIET_DAYS} days. It is forgotten {days} days after it was last heard."}
@@ -8188,7 +8285,7 @@ class SpamGuard:
             w = self.on_watch.get(n)
             forget_at = None
             if st == "learning":
-                forget_at = (v[1] or now) + self.LEARNING_KEEP_DAYS * 86400
+                forget_at = (v[1] or now) + self._keep_days(n, v) * 86400
             elif st == "known":
                 forget_at = (v[1] or now) + int(self.cfg.get("known_days", 30)) * 86400
             la = self.lookalike_names(n, now, scores=True) if w else None
@@ -8218,7 +8315,7 @@ class SpamGuard:
                                    "ok": int(w.get("ok", 0)), "min_msgs": self.WATCH_MIN_MSGS, "times": int(w.get("times", 1)),
                                    "due": w["clean_from"] + int(w.get("need", self.WATCH_DAYS)) * 86400} if w else None)})
         return {"rows": out, "total": total, "counts": counts, "show": show, "sort": sort, "offset": offset, "letters": letters[:40],
-                "limit": limit, "keep_learning_days": self.LEARNING_KEEP_DAYS, "keep_known_days": int(self.cfg.get("known_days", 30)),
+                "limit": limit, "keep_learning_days": self.LEARNING_KEEP_DAYS, "keep_once_days": self.LEARNING_ONCE_DAYS, "keep_learning_max": self.LEARNING_MAX, "keep_known_days": int(self.cfg.get("known_days", 30)),
                 "quiet_days": self.QUIET_DAYS}
 
     def _trust_review_rows(self) -> list:
@@ -8321,7 +8418,7 @@ class SpamGuard:
 
     def gated(self, b: dict) -> bool:
         """Blocks that let known people through (written after the 'known people' rule)."""
-        return b["kind"] in ("links", "lockdown", "route", "stem") or (b["kind"] == "hop" and self.hop_mode(b) in ("contains_known", "starts_known")) \
+        return b["kind"] in ("links", "lockdown", "newnames", "route", "stem") or (b["kind"] == "hop" and self.hop_mode(b) in ("contains_known", "starts_known")) \
             or (b["kind"] in ("text", "words") and (b.get("source") == "manual" or b.get("gate")))
 
     def block_matches(self, b: dict, e: Event) -> bool:
@@ -8338,6 +8435,8 @@ class SpamGuard:
             return False
         if b["kind"] == "lockdown":
             return not (e.sender in self.lockdown_pass and self._lockdown_pass_active())
+        if b["kind"] == "newnames":
+            return e.channel == b.get("only_channel") and not self.trusted_here(e.sender, e.channel)
         if b["kind"] == "links":
             if b.get("only_channel") and e.channel != b["only_channel"]:
                 return False
@@ -8827,7 +8926,7 @@ class SpamGuard:
         return new
 
     # Blocks that mean several names are spamming at once (not one person repeating themselves)
-    ATTACK_SOURCES = ("campaign", "hop", "rotation", "route-auto", "hop-route", "auto-lockdown", "lockdown", "linkhost", "budget")
+    ATTACK_SOURCES = ("campaign", "hop", "rotation", "route-auto", "hop-route", "auto-lockdown", "lockdown", "newname-flood", "linkhost", "budget")
 
     def attack_on(self, now: Optional[float] = None) -> bool:
         """Whether spam from several names is being stopped right now (within the last hour)."""
@@ -9866,6 +9965,7 @@ class SpamGuard:
         return bool(rec) and any(t < e.ts - 120 for t in rec["ts"])
 
     PASS_MIN_MSGS = 10  # ordinary messages before a name is safe from being held by name for repeating
+    NEWNAME_MIN_KNOWN = 15   # known names SpamGuard must have before a flood of new names can be told from a cold start
     BIG_FLOOD_NAMES = 30   # made-up names in two minutes that start a lockdown even while they are paused
     BIG_LOCKDOWNS_PER_HOUR = 4   # 15-minute lockdowns for a real flood while automatic ones are paused
     NEAR_SHARE = 0.75   # of the longer message's words
@@ -10014,7 +10114,7 @@ class SpamGuard:
                       and e.sender not in self.allow_senders and not self.is_known(e.sender)}
             cc["strong"] = len(strong) >= 2
         campaign_senders = {cid: cc["senders"] for cid, cc in campaigns.items()
-                            if len(cc["senders"]) >= c["text_distinct_senders"] and cc["suspect"]}
+                            if self.campaign_actionable(cc, c)}
         hops: dict[str, dict] = {}
 
         def hop(k):
@@ -10073,6 +10173,12 @@ class SpamGuard:
         if len(h["random_long"]) >= c["hop_random_senders_long"]:
             why.append(f"{len(h['random_long'])} random names over {round(c['long_window_seconds'] / 3600, 1)} h")
         return why
+
+    @staticmethod
+    def campaign_actionable(cc: dict, c: dict) -> bool:
+        """The one rule for a group of near-identical messages being a spam campaign: enough different names, and most of
+        them new or made up. Used to act on it, to block its text and to list it, so the three can never drift apart."""
+        return len(cc["senders"]) >= c["text_distinct_senders"] and bool(cc.get("suspect"))
 
     def _add_block(self, key, kind, value, reason, source, channel=None, ttl=None, from_ts=None,
                    action=None, match=None, sender=None, extra=None, full=None) -> bool:
@@ -10192,6 +10298,8 @@ class SpamGuard:
                 + (" on every channel" if b.get("channel") == ALL_CHANNELS else "")
         if b["kind"] == "lockdown":
             return "lockdown: channel messages from names SpamGuard doesn't know"
+        if b["kind"] == "newnames":
+            return f"new names on {b.get('only_channel')}, except people it knows (a flood of brand-new names)"
         if b["kind"] == "suffix":
             route = ">".join(b["value"])
             return (f"new repeaters sending via {route}" if route
@@ -10519,6 +10627,10 @@ class SpamGuard:
             r[3 if spam else 2] += 1
         self.forget_old_names()
         self.record_stages(now)
+        try:
+            self.busy_channels_tick(now)
+        except Exception as e:   # a warning extra: never get in the way of the poll
+            log.debug("Busy channel check skipped: %s", e)
         horizon = now - self.cfg["route_memory_days"] * 86400
         if len(self.routes) > 5000 or any(v[1] < horizon for v in list(self.routes.values())[:50]):
             self.routes = {k: v for k, v in self.routes.items() if v[1] >= horizon}
@@ -11174,7 +11286,7 @@ class SpamGuard:
         # 1. Spam campaigns: same/similar text from several names -> block the shared text.
         if c.get("enable_text_rules", True):
             for cc in a["campaigns"].values():
-                if len(cc["senders"]) < c["text_distinct_senders"] or not cc.get("suspect"):
+                if not self.campaign_actionable(cc, c):
                     continue
                 originals = list(dict.fromkeys(e.text for e in cc["events"]))
                 raws = [strip_mentions(t) for t in originals]
@@ -11545,6 +11657,45 @@ class SpamGuard:
                 self._important = True
                 self.note(f"Flood of {len(names)} made-up names through {len(entries)} repeaters: only people SpamGuard knows get through for 15 minutes")
                 changed = True
+
+        # 2e. A flood of brand-new names on one channel you filter (made-up names, each sending once or twice, the text
+        # changing each time, so no text rule and no single repeater block can catch it). New names are held on that
+        # channel only, for an hour at a time while it carries on. People SpamGuard knows, and names you trusted, pass.
+        mode = c.get("newname_flood_action", "hold")
+        if mode != "off":
+            span = 60 * int(c.get("newname_flood_minutes", 30))
+            need = int(c.get("newname_flood_names", 8))
+            per_ch: dict[str, list] = collections.defaultdict(list)
+            # Needs a population of known people first: on a fresh install, or after a reset, everyone looks new.
+            learnt = sum(1 for k in self.known if self.is_known(k)) >= self.NEWNAME_MIN_KNOWN
+            for e in (self.events if learnt else ()):
+                if e.ts >= now - span and e.channel in c["channels"] and e.channel not in self.watch_channels \
+                        and e.channel not in self.botsafe_channels:
+                    per_ch[e.channel].append(e)
+            for ch, evs in per_ch.items():
+                fresh = set()
+                for e in evs:
+                    h = self.sender_history.get(e.sender, {"first": e.ts, "count": 1})
+                    if e.sender not in ("?", "Unknown") and e.sender not in self.allow_senders and not self.is_known(e.sender) \
+                            and not self.trusted_here(e.sender, ch) and h["first"] >= now - span:
+                        fresh.add(e.sender)
+                msgs_new = sum(1 for e in evs if e.sender in fresh)
+                key = f"newnames:{ch}"
+                if len(fresh) < need or msgs_new * 4 < len(evs):
+                    continue   # too few new names, or ordinary chat from people it knows makes up nearly all of the channel
+                if self.suppressed.get(key, 0) > now:
+                    continue   # you removed the hold: it is not put back for a day
+                why = f"{len(fresh)} brand-new names on {ch} in {span // 60} minutes"
+                if mode == "hold":
+                    if self._add_block(key, "newnames", None, why, "newname-flood", channel=ch, ttl=3600,
+                                       extra={"only_channel": ch}):
+                        changed = True
+                        self.note(f"Flood of new names on {ch}: new names there are held for an hour, people SpamGuard knows get through")
+                else:
+                    if now - self.newname_warned.get(ch, 0) > 3600:
+                        self.newname_warned[ch] = now
+                        self.note(f"Flood of new names on {ch} ({len(fresh)} in {span // 60} minutes). Holding is off, so nothing is held")
+                        self._important = True
 
         # 3. Source repeater blocking.
         if c.get("enable_hop_rules", True):
@@ -12202,7 +12353,7 @@ class SpamGuard:
         # Standing rules are never pushed out by the limit, however many blocks a spam wave creates: the
         # wardriving rule, FloodGuard's rules and the known-people rule they rely on. They count towards
         # the limit; the blocks share what is left.
-        wd = self._not_own(self._build_wardrive() + self._build_damaged() + self._build_public_bots() + self._build_machine())
+        wd = self._not_own(self._build_wardrive() + self._build_busy() + self._build_damaged() + self._build_public_bots() + self._build_machine())
         keep_ids = {r["id"] for r in flood}
         if flood:
             keep_ids.add(self._rid("known:*"))
@@ -12564,7 +12715,7 @@ class SpamGuard:
 
     RULE_ORIGIN = {"manual": "yours", "dedupe": "duplicate", "repeat": "repeating", "slowrepeat": "repeating all day", "sense": "reads like marked spam", "replay": "replayed", "campaign": "campaign",
                    "rotation": "changing identity", "hop": "auto", "type-auto": "auto", "source-auto": "congestion", "pubbot": "bot on Public", "botmark": "you marked a bot", "machine": "machine messages",
-                   "auto-lockdown": "auto lockdown", "lockdown": "yours",
+                   "auto-lockdown": "auto lockdown", "lockdown": "yours", "newname-flood": "flood of new names",
                    "budget": "too many", "linkhost": "link campaign", "imposter": "copied name?", "junk": "symbol junk", "spoof": "copied name"}
 
     @staticmethod
@@ -13929,7 +14080,19 @@ class SpamGuard:
             if not d30:
                 continue
             kind = "read" if name in self.cfg["channels"] else "found" if name else "unnamed"
-            out.append({"name": name or f"Unnamed ({e['hash']:02X})", "kind": kind, "d7": d7, "d30": d30,
+            # A channel you don't filter that has suddenly got busy, or is full of one-message names. Counts only.
+            alert = None
+            if kind != "read" and name not in self.busy_allowed and self.cfg.get("busy_channel_action", "warn") != "off":
+                top = max(days[-2:], key=lambda dd: e["days"].get(dd, [0, 0])[0])
+                d1, nm = e["days"].get(top, [0, 0])[:2]
+                base = sum(spark[:-2]) / 12
+                if d1 >= 100 and nm >= 40 and d1 >= 3 * max(base, 10):
+                    alert = "names"
+                elif d1 >= 300 and d1 >= 5 * max(base, 20):
+                    alert = "surge"
+            until = self.busy_hold.get(name) if name else None
+            out.append({"alert": alert, "busy_held": round(until) if until and until > now else None, "d1": d1 if alert else 0, "base": round(base) if alert else 0, "names_1d": nm if alert else 0,
+                        "name": name or f"Unnamed ({e['hash']:02X})", "kind": kind, "d7": d7, "d30": d30,
                         "names_day": max([v[1] for k2, v in e["days"].items() if k2 in days[-7:]] or [0]),
                         "last": round(e["last"]), "spark": spark,
                         "shares": known.get(e["hash"]) if kind == "unnamed" else None,
@@ -13940,12 +14103,68 @@ class SpamGuard:
         listed = {r["name"] for r in out}
         for name in self.cfg["channels"]:   # channels SpamGuard reads are always listed, even before a message
             if name not in listed:
-                out.append({"name": name, "kind": "read", "d7": 0, "d30": 0, "names_day": 0, "last": None,
+                out.append({"alert": None, "busy_held": None, "name": name, "kind": "read", "d7": 0, "d30": 0, "names_day": 0, "last": None,
                             "spark": [0] * 14, "shares": None, "bots": self.bot_channel(name),
                             "bots_by": "name" if self.bot_name(name) else None,
                             "watch": name in self.watch_channels, "botsafe": name in self.botsafe_channels})
         out.sort(key=lambda r: (-r["d7"], -r["d30"], r["name"]))
         return out
+
+    BUSY_HOLD_AFTER = 2 * 3600    # how long a channel must keep looking like abuse before it is held
+    BUSY_HOLD_FOR = 6 * 3600      # a hold ends by itself after this, and is renewed only while the abuse goes on
+
+    def busy_channels_tick(self, now: float) -> None:
+        """Warn about, and in hold mode briefly hold, a named channel that is not on your list and keeps looking like
+        abuse (brand new, hundreds of different names). Private channels are never held: all that is known of them is
+        a one-byte tag. A channel sharing its tag with any other channel heard here is never held either."""
+        if now - float(self.__dict__.get("_busy_at") or 0) < 300:
+            return
+        self._busy_at = now
+        mode = self.cfg.get("busy_channel_action", "warn")
+        for n in [n for n, t in self.busy_hold.items() if t <= now or mode != "hold"]:
+            self.busy_hold.pop(n, None)
+        if mode == "off" or not self.cfg.get("channel_discovery", True):
+            self.busy_since.clear()
+            return
+        rows = {r["name"]: r for r in self.channels_heard(now) if r.get("alert")}
+        for n in [n for n in self.busy_since if n not in rows]:
+            self.busy_since.pop(n, None)
+        for n, r in rows.items():
+            first = self.busy_since.setdefault(n, now)
+            if mode != "hold" or r["kind"] != "found" or r["alert"] != "names" or now - first < self.BUSY_HOLD_AFTER:
+                continue
+            if self._busy_tag_shared(n):
+                continue
+            if n not in self.busy_hold:
+                self.note(f"Holding channel {n} for a few hours: it is new and full of different names, and you don't filter it")
+            self.busy_hold[n] = now + self.BUSY_HOLD_FOR
+
+    def _busy_tag_shared(self, name: str) -> bool:
+        """True when another channel heard here, or one you read, uses the same one-byte tag, so holding by tag could catch it."""
+        hb = channel_hash_byte(hashtag_secret(name))
+        for e in self.chan_heard.values():
+            if e.get("name") != name and e.get("hash") == hb and e.get("days"):
+                return True
+        known = dict(self.cfg.get("channels") or {})
+        known.update(getattr(self, "openhop_channels", {}) or {})
+        return any(isinstance(v, str) and channel_hash_byte(v) == hb for v in known.values())
+
+    def _build_busy(self) -> list[dict]:
+        """A short hold on a named channel you don't filter that is being flooded with new names (hold mode only)."""
+        if self.cfg.get("busy_channel_action", "warn") != "hold":
+            return []
+        now = time.time()
+        act = "drop" if self.cfg["mode"] == "protect" else "log_only"
+        rules = []
+        for name, until in sorted(self.busy_hold.items()):
+            if until <= now or name in self.busy_allowed or self._busy_tag_shared(name):
+                continue
+            key = hashtag_secret(name)
+            rules.append({"id": self._rid(f"busychan:{key}"), "name": f"{RULE_PREFIX}busy channel {name}", "enabled": True,
+                          "if": {"all": [{"field": "payload_type", "op": "equals", "value": PAYLOAD_TYPE_GRP_TXT},
+                                         {"field": "channel_hash", "op": "equals", "value": key}]},
+                          "then": {"action": act}})
+        return rules
 
     def lbt_view(self, now: float, secs: int = 3600) -> Optional[dict]:
         """How often this repeater had to wait for a clear channel before sending, from openHop's listen-before-talk
@@ -15077,7 +15296,7 @@ class SpamGuard:
             for _cid, cc in sorted(a["campaigns"].items(), key=lambda kv: -len(kv[1]["senders"])):
                 # Listed only when SpamGuard would act on it: enough different names, and mostly new or made-up ones.
                 # Everyday groups (greetings, net check-ins) are not shown as spam campaigns.
-                if len(cc["senders"]) < c["text_distinct_senders"] or not cc.get("suspect"):
+                if not self.campaign_actionable(cc, c):
                     continue
                 campaigns.append({"senders": len(cc["senders"]), "count": len(cc["events"]),
                                   "example": cc["events"][-1].text[:120],
@@ -15822,6 +16041,17 @@ class SpamGuard:
                 for k in [k for k, b in self.blocks.items() if b["kind"] == "hop" and hops_related(b["value"], hop)]:
                     self.blocks.pop(k)
                 self.note(f"Repeater {hop} will never be blocked automatically")
+            elif op == "busy_allow":
+                name = str(body.get("name") or "").strip()[:80]
+                if not name:
+                    raise ValueError("Which channel?")
+                self.busy_allowed.add(name)
+                self.busy_hold.pop(name, None)
+                self.busy_since.pop(name, None)
+                msg = f"{name} is allowed. SpamGuard won't warn about it or hold it."
+            elif op == "busy_unallow":
+                self.busy_allowed.discard(str(body.get("name") or ""))
+                msg = "SpamGuard will watch that channel again."
             elif op == "unallow_hop":
                 self.allow_hops.discard(str(body.get("hop", "")).upper())
             elif op == "watch":
@@ -16151,7 +16381,7 @@ ACTIONS = {"dismiss_link", "oh_advert_limit", "trust_review", "accept_signer", "
            "forget_path", "allow_hop", "unallow_hop", "allow_sender", "unallow_sender", "forget_known", "allow_text",
            "unallow_text", "spoofed", "botsafe_keep", "add_channel", "add_openhop_channel", "profile_save", "profile_import", "profile_apply", "profile_delete", "remove_channel", "clear_auto", "clear_suppressed", "fg_start_now", "fg_auto", "fg_relearn",
            "allow_origin", "unallow_origin", "lockdown", "reset_all", "clear_history", "clear_held", "clear_recent",
-           "hide_source", "label", "preview_now"}
+           "hide_source", "label", "preview_now", "busy_allow", "busy_unallow"}
 
 
 class QuietServer(ThreadingHTTPServer):

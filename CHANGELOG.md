@@ -15,6 +15,19 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.72.0
+
+Trust prompt fixes, review-page clarity and a hold for floods of brand-new names. FloodGuard is unchanged (1.7.5).
+
+- **Trust prompt:** a name seen on more than one channel gets a separate offer for each, and the page says "trusted" only when every request went through, otherwise it says how many did not.
+- **People:** a name trusted on one channel says where and since when, and how the trust ends.
+- **Blocks:** a note shows how many blocks have not caught anything in over a day, with a button to show only those. They end by themselves; this is for looking only.
+- **Campaigns:** acting on a campaign, blocking its text and listing it now share one rule in the code.
+- **Busy channels you don't filter:** the Overview now warns when a channel that is not on your list suddenly gets very busy with many new names. By default it only warns, and you can mark the channel as fine. A new setting can also hold a named #hashtag channel for a few hours when it keeps up; holds end by themselves, and private channels are never held.
+- **Flood of new names:** when many names nobody has heard before post on one of your channels within minutes, new names on that channel are held for an hour at a time while it carries on. People SpamGuard knows and names you trusted get through, other channels are untouched, and it ends by itself. Remove it on the Blocks page to stop it coming back for a day, or set it to warn only or off under Settings.
+- **People list:** a crowd of names written alike, heard once and arriving the same way, is forgotten after two days, and at most 300 names still being learnt are kept (the crowd goes first), so a flood of disposable names cannot fill the list. Names written differently keep the full week.
+- **Overview:** the source panel says that a place is named only when SpamGuard can back it up.
+
 ## v6.71.0
 
 Review and reporting fixes. FloodGuard is unchanged (1.7.5).

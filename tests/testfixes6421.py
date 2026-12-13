@@ -23,6 +23,8 @@ grab=Grab(); sg.log.addHandler(grab); sg.log.setLevel(logging.WARNING); sg.log.p
 m=mock(); g=guard(m, mode="monitor"); g.radio=dict(RADIO)
 g.refresh_openhop_info=lambda *a,**k: None
 now=time.time()
+if now % 3600 < 150:   # the packets below are a minute old: not across an hour boundary, or they land in the hour before
+    time.sleep(150 - now % 3600); now=time.time()
 # an hour of airtime from direct packets only: nothing flooded, so no flood airtime is recorded for it
 g.ingest([pkt(now-60-i, 2) for i in range(5)])
 h=g.hist[str(int((now-60)//3600*3600))]   # the packets' own hour (they are a minute old)

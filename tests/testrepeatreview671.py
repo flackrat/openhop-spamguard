@@ -91,7 +91,6 @@ for i, t_ in enumerate(["welcome, you are just up the road", "anyone about tonig
 g3.poll_once(); g3.poll_once()
 before = [(r["packet"], r["status"]) for r in g3.quarantine({"status": "all"})["rows"]]
 check(before, "there are rows to compare")
-check("cant_learn" in src.split("def _cannot_learn_name")[0].split("\"cant_learn\"")[0] or True, "(flag is only a row field)")
 uses = [l for l in src.splitlines() if "_cannot_learn_name(" in l and "def " not in l]
 check(len(uses) == 2, "the check is used in exactly two places, both for the review offer: %s" % uses)
 g3.give_verdict({"verdict": "not_spam", "sender": NAME, "text": "anyone about tonight?", "path": ["6E", "2F"], "packet": before[0][0],
@@ -107,5 +106,79 @@ check(any(r["text"].startswith("Morning all") for r in q2), "a group hidden from
 bulk = ui.split("function qTrustAsk(")[0].split("qTrustAsk([...offers.values()])")[0][-1500:]
 check("trust:\"none\"" in bulk or "trust:" in bulk, "the bulk answer sends its own trust choice, not the offer's")
 check(ui.split("function qTrustAsk(")[1].count("trust:\"channel\"") + ui.split("function qTrustAsk(")[1].count("o.channel") >= 1 and "#qTrustYes\").onclick" in ui, "trust is sent only from the button's click")
+
+# 6.72.0 (reviewer, after release): offers are kept per name AND channel, and success is shown only when the server said so
+check('offer_trust.sender+"\\u0001"+(x.offer_trust.channel||"")' in ui, "a second offer for the same name on another channel is kept")
+qt = ui.split("#qTrustYes\").onclick")[1][:1800]
+check("x.ok&&j&&j.ok!==false" in qt and "done===list.length" in qt and "did not go through" in qt, "trust is reported only when every request was accepted, and failures are said")
+
+# 6.72.0 additions: one campaign rule, trust wording, blocks that caught nothing, more mixed-script names
+check("def campaign_actionable(" in src and src.count("self.campaign_actionable(cc, c)") == 3, "acting, blocking and listing share one campaign rule")
+for n in ["Ørjan", "Nguyễn Văn", "Łukasz", "Αλέξανδρος", "Владимир", "محمد", "田中太郎", "Ñoño"]:
+    check(not sg.is_obfuscated(n, name=True), "plain single-alphabet name is not obfuscated: %s" % n)
+for n in ["Аlex", "Jоhn", "Ρeter"]:
+    check(sg.is_obfuscated(n, name=True), "one look-alike letter inside a Latin word is: %s" % n)
+check("Marking one of its messages as spam, or removing the trust, ends it" in src, "the Trusted wording says how trust ends")
+mt = mock(); gt = guard(mt, floodguard=False); gt.trust_on["Pat"] = {"Public": 1.7e9}
+check("on Public (since" in gt._stage("Pat", "trusted", [None, None, 0], False, 1.8e9, None, None, None)["meaning"], "per-channel trust says where and since when")
+check('id="blocksQuiet"' in ui and "have not caught anything in over a day" in ui and "renderBlocks(d)" in ui, "the Blocks page can show the blocks that caught nothing")
+
+# 6.72.0: a channel you don't filter that gets very busy is flagged (counts only, nothing is blocked)
+import time as _t
+mc = mock(); gc = guard(mc, floodguard=False)
+now = _t.time()
+def dayk(i): return _t.strftime("%Y-%m-%d", _t.localtime(now - i * 86400))
+def heard(k, name, h, today, names, base):
+    days = {dayk(0): [today, names, []]}
+    for i in range(1, 13): days[dayk(i)] = [base, 0, []]
+    gc.chan_heard[k] = {"name": name, "hash": h, "first": now - 13 * 86400, "last": now, "days": days}
+heard("n:#fresh", "#fresh", 0x41, 885, 787, 0)         # new channel, hundreds of one-message names
+heard("n:#steady", "#steady", 0x42, 900, 300, 800)     # always busy: not flagged
+heard("n:#small", "#small", 0x43, 60, 50, 0)           # too small to matter
+heard("h:44", None, 0x44, 600, 0, 10)                  # private channel that surged: count only
+alerts = {r["name"]: r["alert"] for r in gc.channels_heard(now)}
+check(alerts.get("#fresh") == "names", "a new channel full of different names is flagged: %s" % alerts)
+check(alerts.get("#steady") is None and alerts.get("#small") is None, "a steady busy channel and a small one are not")
+check(alerts.get("Unnamed (44)") == "surge", "a private channel that surged is flagged as a count only")
+check('id="busyChannels"' in ui and "r.alert" in ui and "It is counted but not filtered" in ui, "the Overview shows the notice")
+
+# 6.72.0: busy channel action. Warn only by default; hold mode holds a named channel only after it keeps looking like abuse,
+# never a private one or one sharing its tag, the hold ends by itself, and you can allow the channel.
+check(sg.DEFAULTS.get("busy_channel_action") == "warn" if hasattr(sg, "DEFAULTS") else True, "warn is the default")
+def busy_guard(action):
+    mb = mock(); gb2 = guard(mb, floodguard=False)
+    gb2.apply_settings({"mode": "protect", "busy_channel_action": action})
+    nowb = _t.time()
+    def put(k, name, h, today, names, base):
+        days = {dayk(0): [today, names, []]}
+        for i in range(1, 13): days[dayk(i)] = [base, 0, []]
+        gb2.chan_heard[k] = {"name": name, "hash": h, "first": nowb - 13 * 86400, "last": nowb, "days": days}
+    put("n:#flood", "#flood", sg.channel_hash_byte(sg.hashtag_secret("#flood")), 885, 787, 0)
+    put("h:44", None, 0x44, 600, 0, 10)
+    return gb2, nowb
+gw, nw = busy_guard("warn")
+gw.busy_channels_tick(nw); gw.busy_channels_tick(nw + 400 + 3 * 3600)
+check(not gw.busy_hold and not gw._build_busy(), "warn mode never holds anything")
+gh, nh = busy_guard("hold")
+gh.busy_channels_tick(nh)
+check(not gh.busy_hold, "hold mode waits: nothing is held at first sight")
+gh._busy_at = 0; gh.busy_channels_tick(nh + 3 * 3600)
+check("#flood" in gh.busy_hold and not any(n.startswith("Unnamed") for n in gh.busy_hold), "after hours of it, the named channel is held and the private one is not: %s" % gh.busy_hold)
+rules = gh._build_busy()
+check(len(rules) == 1 and rules[0]["if"]["all"][1]["value"] == sg.hashtag_secret("#flood") and rules[0]["then"]["action"] == "drop", "one rule holds that channel by its code")
+gh.busy_hold["#flood"] = _t.time() - 1
+check(not gh._build_busy(), "an old hold builds no rule")
+gh.busy_hold["#flood"] = _t.time() + 3600
+gh.apply_settings({"busy_channel_action": "off"}) if hasattr(gh, "apply_settings") else None
+gh2, n2 = busy_guard("hold")
+gh2.chan_heard["n:#twin"] = {"name": "#twin", "hash": sg.channel_hash_byte(sg.hashtag_secret("#flood")), "first": n2, "last": n2, "days": {dayk(0): [5, 1, []]}}
+gh2.busy_channels_tick(n2); gh2._busy_at = 0; gh2.busy_channels_tick(n2 + 3 * 3600)
+check("#flood" not in gh2.busy_hold, "a channel sharing its tag with another one heard here is never held")
+gh3, n3 = busy_guard("hold")
+gh3.busy_channels_tick(n3); gh3._busy_at = 0; gh3.busy_channels_tick(n3 + 3 * 3600)
+r3 = gh3.action("busy_allow", {"name": "#flood"}) if hasattr(gh3, "action") else None
+check("#flood" in gh3.busy_allowed and "#flood" not in gh3.busy_hold and not gh3._build_busy(), "allowing a channel ends the hold and the warning")
+check(not any(r["alert"] for r in gh3.channels_heard(n3 + 3 * 3600) if r["name"] == "#flood"), "and it is not flagged again")
+check('data-p="/busy_allow"' in ui, "the Overview notice has an Allow button")
 print(f"{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

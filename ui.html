@@ -962,7 +962,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </section>
 <section>
   <div class="health-head"><h2>Where the spam enters the mesh</h2><a href="#/sources" class="quietlink">Map and details</a></div>
-  <p class="lead">The first repeater on each spam message's route, last 7 days.</p>
+  <p class="lead">The first repeater on each spam message's route, last 7 days. A place is named only when SpamGuard can back it up; otherwise the code is shown as unresolved or shared.</p>
   <div class="scroll"><table id="topSources"></table></div>
 </section>
 </div>
@@ -975,6 +975,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <h2>Blocked right now</h2>
   <p class="lead basic-only">What your repeater is refusing to pass on. Blocks end by themselves once the spam stops. Remove one if it is catching genuine people.</p>
   <p class="lead adv">Every block, including short-lived duplicate blocks. Change how each one acts, how long it lasts, or which routes it covers.</p>
+  <p class="explain" id="blocksQuiet" hidden></p>
   <ul class="rows" id="blocks"></ul>
   <p class="more" id="blocksMore"></p>
   <div class="foldbar" id="blocksFold"></div>
@@ -1469,6 +1470,15 @@ function renderTop(d){
   // Opened over plain HTTP from another machine: the access key crosses the network readable. Said once a month.
   if(location.protocol==="http:"&&!["localhost","127.0.0.1","[::1]"].includes(location.hostname)&&Date.now()-Number(store.get("sgDismissHttp")||0)>30*86400000)
     b+=`<div class="banner info dismissable" id="httpHint" role="note"><div><b>This page is not encrypted.</b> Anyone who can see the network traffic between here and the repeater can read the access key and what you do. Use it on a network you trust, or reach it through a VPN or an HTTPS reverse proxy. <a href="https://github.com/flackrat/openhop-spamguard/blob/main/docs/install-and-troubleshooting.md#reaching-the-page-safely" target="_blank" rel="noopener">How</a></div><button type="button" class="quiet" onclick="store.set('sgDismissHttp',String(Date.now()));this.closest('.banner').remove()" aria-label="Dismiss this notice for 30 days">Dismiss</button></div>`;
+  const busyCh=(d.channels_heard||[]).filter(r=>r.alert).sort((a,b)=>b.d1-a.d1);
+  if(busyCh.length){ const top=busyCh[0], nm=r=>r.kind==="unnamed"?"a private channel (tag "+esc((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"?")+")":esc(r.name);
+    b+=`<div class="banner warn ov-only" id="busyChannels" role="status"><div><b>${busyCh.length===1?"A channel you don't filter has got very busy":busyCh.length+" channels you don't filter have got very busy"}.</b> ${nm(top)} had ${fmtN(top.d1)} messages in a day, usually about ${fmtN(top.base)}${top.alert==="names"?`, from ${fmtN(top.names_1d)} different names`:""}. ${top.alert==="names"?"Many names sending a message each looks like spam. ":""}It is counted but not filtered, so it may be using your radio time. ${top.kind==="unnamed"?"SpamGuard can't read private channels, so this is a count only. ":""}${top.busy_held?`It is being held on this repeater until ${new Date(top.busy_held*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. `:""}<a href="#/channels">Look at Channels</a>${busyCh.length>1?" for the other "+(busyCh.length-1):""}.</div>${top.kind==="found"?`<button type="button" class="quiet" data-p="/busy_allow" data-b="${esc(JSON.stringify({name:top.name}))}" onclick="act(this)">It is fine, allow it</button>`:""}</div>`; }
+  // A flood of brand-new names on a channel you filter: new names there are held for a while. Said plainly: these are
+  // people caught in a channel-wide response, not names judged to be spam. Known and trusted people are not held.
+  for(const nb of (d.blocks||[]).filter(x=>x.kind==="newnames")){
+    const mins=Math.max(1,Math.ceil(nb.expires_in/60)), fresh=Math.max(0,Math.round((Date.now()/1000-nb.created)/60));
+    b+=`<div class="banner warn ov-only newnames-hold" role="status"><div><b>A flood of brand-new names on ${esc(nb.only_channel)}: new names there are being held.</b> ${esc(nb.reason||"")}. People SpamGuard knows, and names you trusted, get through. A genuine newcomer is held too until the flood stops; they are not judged to be spam. Started ${fresh} min ago, it ends in about ${mins} min unless the flood carries on.</div>${btn("It is fine, remove it","/unblock",{key:nb.key},"danger")}</div>`;
+  }
   const hid=Number(store.get("sgDismissUnread")||0);
   if(d.summary.unreadable>0 && d.summary.unreadable>=d.summary.channel_messages*0.5 && d.summary.channel_messages>10 && Date.now()-hid>30*86400000)
     b+=`<div class="banner info dismissable ov-only"><div><b>Most channel messages are on channels SpamGuard can't read.</b>Add them on the <a href="#/channels">Channels</a> page.</div><button type="button" class="quiet" onclick="store.set('sgDismissUnread',String(Date.now()));this.closest('.banner').remove()" aria-label="Dismiss this notice for 30 days">Dismiss</button></div>`;
@@ -1802,7 +1812,7 @@ function renderBlocks(d){
     <div class="why">${x.names} brand-new name${x.names===1?"":"s"} started on it in the last ${x.minutes} minutes (${x.messages} message${x.messages===1?"":"s"}). Blocking would last ${dur(x.ttl)}.</div></div>
     <div class="acts">${btn("Block it","/accept_route",{route:x.route},"go")}${btn("Not now","/dismiss_route",{route:x.route},"quiet")}</div></li>`).join("");
   const list=d.blocks.filter(b=>b.source!=="dedupe"), dups=d.blocks.filter(b=>b.source==="dedupe");
-  const kindTag=b=>({manual:"<span class='tag plain'>added by you</span>",dedupe:"<span class='tag plain'>duplicate</span>",campaign:"<span class='tag plain'>campaign</span>",links:"<span class='tag plain'>links</span>",lockdown:"<span class='tag would'>lockdown</span>",rotation:"<span class='tag plain'>changing identity</span>","route-auto":"<span class='tag plain'>automatic route block</span>","hop-route":"<span class='tag plain'>automatic route block</span>","type-auto":"<span class='tag plain'>automatic hold</span>","source-auto":"<span class='tag would'>congestion hold</span>",pubbot:"<span class='tag plain'>bot on Public</span>",repeat:"<span class='tag plain'>repeating</span>",slowrepeat:"<span class='tag plain'>repeating all day</span>",replay:"<span class='tag plain'>replay</span>",budget:"<span class='tag plain'>too many messages</span>",linkhost:"<span class='tag plain'>link campaign</span>",junk:"<span class='tag plain'>symbol junk</span>",imposter:"<span class='tag would'>copied name?</span>",spoof:"<span class='tag would'>copied name</span>",hop:""}[b.source]||"");
+  const kindTag=b=>({manual:"<span class='tag plain'>added by you</span>",dedupe:"<span class='tag plain'>duplicate</span>",campaign:"<span class='tag plain'>campaign</span>",links:"<span class='tag plain'>links</span>",lockdown:"<span class='tag would'>lockdown</span>","newname-flood":"<span class='tag would'>flood of new names</span>",rotation:"<span class='tag plain'>changing identity</span>","route-auto":"<span class='tag plain'>automatic route block</span>","hop-route":"<span class='tag plain'>automatic route block</span>","type-auto":"<span class='tag plain'>automatic hold</span>","source-auto":"<span class='tag would'>congestion hold</span>",pubbot:"<span class='tag plain'>bot on Public</span>",repeat:"<span class='tag plain'>repeating</span>",slowrepeat:"<span class='tag plain'>repeating all day</span>",replay:"<span class='tag plain'>replay</span>",budget:"<span class='tag plain'>too many messages</span>",linkhost:"<span class='tag plain'>link campaign</span>",junk:"<span class='tag plain'>symbol junk</span>",imposter:"<span class='tag would'>copied name?</span>",spoof:"<span class='tag would'>copied name</span>",hop:""}[b.source]||"");
   const eff=b=>b.effective==="drop"?"<span class='tag stop'>blocking</span>":b.effective==="paused"?"<span class='tag plain'>paused</span>":"<span class='tag would'>watching only</span>";
   const item=b=>{
     const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
@@ -1810,6 +1820,7 @@ function renderBlocks(d){
       :b.kind==="links"&&b.source==="junk"?"Keyboard-symbol junk in the message or the name, on Public, from names SpamGuard doesn't know"
       :b.kind==="links"&&b.source!=="linkhost"?"Links from names SpamGuard doesn't know"
       :b.kind==="lockdown"?"Lockdown: only names SpamGuard knows get through"
+      :b.kind==="newnames"?`Flood of brand-new names on ${esc(b.only_channel)}: only names SpamGuard knows get through there`
       :b.kind==="text"?`Messages containing “${esc(b.value)}”`+(b.channel==="*"?" on every channel":"")
       :b.kind==="words"?`Messages containing all of ${b.value.map(w=>"“"+esc(w)+"”").join(", ")}`
       :b.kind==="ptype"?`Flooded ${esc(({0:"requests",6:"group data",7:"anonymous requests"})[b.value.ptype]||"packets")} that came in through repeater <span class="route">${esc(b.value.hop)}</span>`
@@ -1848,7 +1859,9 @@ function renderBlocks(d){
       <div class="acts">${btn("Remove","/unblock",{key:b.key},"danger")}</div>${(()=>{ const keep=b.permanent||b.kind==="text"||b.kind==="words"||(b.kind==="hop"&&b.mode==="contains")?"":btn("Keep until I remove it","/extend",{key:b.key,permanent:true},"quiet");
         return chSel||keep||extra?`<details class="blk-change" data-k="${esc(b.key)}"${BLKOPEN.has(b.key)?" open":""}><summary>Change</summary><div class="blk-panel">${chSel||keep?`<div class="inline-form">${chSel}${keep}</div>`:""}${extra}</div></details>`:""; })()}</li>`;
   };
-  const items=list.map(item);
+  const quietB=list.filter(b=>!b.hits&&b.source!=="manual"&&b.kind!=="lockdown"&&Date.now()/1000-b.created>86400), qb=$("#blocksQuiet");
+  if(qb){ qb.hidden=!quietB.length; if(quietB.length){ qb.innerHTML=`${quietB.length} of ${list.length} blocks have not caught anything in over a day. They end by themselves; this only shows them so you can look. <button type="button" class="quiet" id="blocksQuietBtn">${window.BLK_QUIET?"Show all blocks":"Show only these"}</button>`; $("#blocksQuietBtn").onclick=()=>{ window.BLK_QUIET=!window.BLK_QUIET; renderBlocks(d); }; } else window.BLK_QUIET=false; }
+  const items=(window.BLK_QUIET?quietB:list).map(item);
   const fg=(d.metrics||{}).floodguard||{}, fgEff=d.paused?"<span class='tag plain'>paused</span>":fg.acting?"<span class='tag stop'>blocking</span>":fg.learning?"<span class='tag would'>counting while learning</span>":"<span class='tag would'>watching only</span>";
   const fgRow=(title,why)=>`<li><div><div class="what">${title}${fgEff}<span class="tag fg">FloodGuard</span></div><div class="why">${why}${adv&&fg.rules&&fg.rules.length?` <span class="rulenum">openHop rule ${fg.rules.join(", ")}</span>`:""}</div></div><div class="acts"><a href="#/floodguard" class="quietlink">FloodGuard</a></div></li>`;
   const fgItems=[fg.limit?fgRow(`Flood packets from ${fg.limit} or more hops away`,`The radio is ${fg.busy==null?"–":Math.round(fg.busy)+"%"} busy with flood traffic. Direct messages and people SpamGuard knows still get through. Lifts by itself once the radio is quiet.`):"",
@@ -2033,7 +2046,7 @@ function pplRender(){
     ||`<li><p class="empty">${PPL.q?"No name matches.":PPL.show==="watch"?"Nobody is on watch.":PPL.show==="held"?"No name is held for spam.":PPL.show==="active"?"SpamGuard doesn't know anyone yet.":PPL.show==="worth"?"Nobody looks like a spammer right now.":PPL.show==="check"?"No name has come from a new direction this week.":PPL.show==="marked"?"You haven't marked anyone's message as spam.":PPL.show==="mixed"?"No name has marks both ways.":PPL.show==="renames"?"No device has changed its name in the last month.":"Nobody here."}</p></li>`;
   const leftN=d.total-d.offset-PPL.rows.length;
   $("#pplMore").innerHTML=(leftN>0?`<button type="button" class="quiet" id="pplMoreBtn">Show ${Math.min(20,leftN)} more</button> <span class="explain">${fmtN(leftN)} more</span>`:"")+(d.offset>0?` <button type="button" class="quiet" id="pplTop">Back to the start</button>`:"");
-  $("#pplAge").textContent=`A name goes through stages: new or learning (a name that never becomes known is dropped ${d.keep_learning_days} days after it was last heard), known (dropped ${d.keep_known_days} days after it was last heard), held (its messages are being held), then on watch until it has had enough normal days. Trusted names are kept until you remove them. Open a name to see its stage and when it ends.`;
+  $("#pplAge").textContent=`A name goes through stages: new or learning (a name that never becomes known is dropped ${d.keep_learning_days} days after it was last heard, or ${d.keep_once_days} if heard once and written like a crowd of other new names; at most ${d.keep_learning_max} are kept), known (dropped ${d.keep_known_days} days after it was last heard), held (its messages are being held), then on watch until it has had enough normal days. Trusted names are kept until you remove them. Open a name to see its stage and when it ends.`;
 }
 function renderKnown(d){ badge("people",(d.known||{}).watching||"","warn"); if(PAGE==="people"&&Date.now()-PPL.t>2500&&document.activeElement!==$("#pplFind")){ PPL.t=Date.now(); pplLoad(false,true); } }
 function renderAdvanced(d){
@@ -2488,7 +2501,7 @@ $("#qBulk").addEventListener("click",async e=>{ const b=e.target.closest("[data-
   if(ask.length){ if(confirm(ask.length===1?res[sel.indexOf(ask[0])].confirm:`${ask.length} of these answers go against what SpamGuard saw (for example: ${res[sel.indexOf(ask[0])].confirm}) Save them anyway?`)) await Promise.all(ask.map(r=>send(r,{confirm:true}))); else held=ask.length; }
   const n=sel.length-held;
   toast(held?`${n} saved, ${held} left unanswered`:(n===1?"Answer saved":`Answers saved for ${n} messages`)); Q.ticks={}; Q.sel=-1; load(true); qLoad();
-  const offers=new Map(); res.forEach((x,i)=>{ if(x&&x.offer_trust&&!offers.has(x.offer_trust.sender)) offers.set(x.offer_trust.sender,{o:x.offer_trust,r:sel[i]}); });
+  const offers=new Map(); res.forEach((x,i)=>{ if(x&&x.offer_trust&&!offers.has(x.offer_trust.sender+"\u0001"+(x.offer_trust.channel||""))) offers.set(x.offer_trust.sender+"\u0001"+(x.offer_trust.channel||""),{o:x.offer_trust,r:sel[i]}); });
   if(offers.size) qTrustAsk([...offers.values()]); });
 function qTrustAsk(list){
   const box=$("#qTrustAsk"); if(!box) return;
@@ -2499,9 +2512,13 @@ function qTrustAsk(list){
   $("#qTrustNo").onclick=()=>{ box.hidden=true; box.innerHTML=""; };
   $("#qTrustYes").onclick=async()=>{
     $("#qTrustYes").disabled=true;
-    await Promise.all(list.map(({o,r})=>fetch("/verdict",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},
-      body:JSON.stringify({verdict:"not_spam",sender:o.sender,text:r.text,path:r.path,packet:r.packet,channel:o.channel,status:"trust",trust:o.channel?"channel":"everywhere",confirm:true})}).catch(()=>null)));
-    box.hidden=true; box.innerHTML=""; toast(names.length===1?"Name trusted":names.length+" names trusted"); load(true); qLoad(); };
+    const got=await Promise.all(list.map(({o,r})=>fetch("/verdict",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},
+      body:JSON.stringify({verdict:"not_spam",sender:o.sender,text:r.text,path:r.path,packet:r.packet,channel:o.channel,status:"trust",trust:o.channel?"channel":"everywhere",confirm:true})})
+      .then(async x=>{ const j=await x.json().catch(()=>null); return x.ok&&j&&j.ok!==false; }).catch(()=>false)));
+    const done=got.filter(Boolean).length;
+    if(done===list.length){ box.hidden=true; box.innerHTML=""; toast(done===1?"Name trusted":done+" names trusted"); }
+    else { $("#qTrustYes").disabled=false; toast(done?done+" of "+list.length+" names trusted; the rest did not go through, try again":"Could not trust the names, try again"); }
+    load(true); qLoad(); };
 }
 setInterval(()=>{ if(PAGE==="messages"&&!document.hidden&&Date.now()-Q.t>30000) qLoad(); },5000);
 
