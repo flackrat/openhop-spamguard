@@ -48,8 +48,6 @@ async def main():
     ps=await popup("One sender")
     lines=await pg.evaluate("(()=>{let n=0;MAPLAYER.eachLayer(l=>{if(l instanceof L.Polyline&&!(l instanceof L.Polygon))n++});return n})()")
     radius_msgs=await pg.evaluate("(()=>{let r=0;MAPLAYER.eachLayer(l=>{if(l.getPopup&&l.getPopup()&&l.getPopup().getContent().includes('<b>Ridge Relay</b>'))r=l.getRadius()});return r})()")
-    await pg.click("#mapBy [data-v=senders]"); await pg.wait_for_timeout(600)
-    radius_snd=await pg.evaluate("(()=>{let r=0;MAPLAYER.eachLayer(l=>{if(l.getPopup&&l.getPopup()&&l.getPopup().getContent().includes('<b>Ridge Relay</b>'))r=l.getRadius()});return r})()")
     key2=await pg.text_content("#mapKey")
     pr=await popup("<b>Ridge Relay</b>")
     await pg.click("#mapPanelBody [data-msgs]"); await pg.wait_for_timeout(1200)
@@ -60,8 +58,7 @@ async def main():
       ("Fox One, Fox Two" in ps and "Heard first by 3 repeaters" in ps and "6.5 km" in ps, "the purple area says it is one sender heard by three repeaters: "+ps[:120]),
       ("17 messages in 7 days" in ps and "not only the copies held" in ps, "and that every message they sent counts"),
       (lines==3, f"lines join the area to each of the three repeaters: {lines}"),
-      (radius_snd<radius_msgs, f"sizing by senders shrinks the busy circle sent by only 2 names: {radius_msgs} -> {radius_snd}"),
-      ("number of senders" in key2, "the key says what the size means"),
+      (not await pg.query_selector("#mapBy"), "there is no size toggle: circles are sized by messages"),
       ("from 2 senders" in pr, "a circle's popup says how many senders"),
       (hashv.startswith("#/messages") and "Ridge Relay" in filt, f"Show these messages opens the message list filtered to that place: {hashv} {filt}"),
       (asked and asked[-1].get("codes")==["C4"] and asked[-1].get("days")==7, f"asking for that repeater's code over 7 days: {asked[-1] if asked else None}"),

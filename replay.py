@@ -212,6 +212,13 @@ def run(msgs, overrides: dict, channels: dict, quiet_step: float = 0, known_at_s
             if m.get("known_then"):
                 g.known[name] = [m["ts"] - 30 * 86400, m["ts"], 1000]
     g.cfg["channels"].update(channels)
+    channels = dict(channels)
+    # Every channel in the log gets a key of its own, so a message is never judged on another channel: a #name uses its
+    # hashtag key, and any other named channel a private stand-in key (the real one is not in the log).
+    for ch in {m.get("channel") for m in msgs}:
+        if ch and ch not in g.cfg["channels"] and not g.is_public_channel(ch):
+            channels[ch] = sg.hashtag_secret(ch) if ch.startswith("#") else hashlib.sha256(("replay:" + ch).encode()).hexdigest()[:32]
+    g.cfg["channels"].update(channels)
     keys = {name: key for name, key in g.cfg["channels"].items()}
     step = g.cfg["poll_seconds"]
     out = []

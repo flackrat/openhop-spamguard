@@ -83,7 +83,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.73.1"
+VERSION = "6.74.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.5"
@@ -2941,6 +2941,8 @@ class SpamGuard:
         self.busy_hold: dict[str, float] = {}      # channel name -> when the hold ends
         self.busy_allowed: set[str] = set()        # channels you said are fine
         self.busy_dismissed: dict[str, list] = {}  # channel -> [until, messages a day when dismissed]: hidden for a week
+        self.chan_new: dict[str, dict] = {}      # channel you read -> {day: new names that day}; counts only, never acts
+        self.chan_who: dict[str, dict] = {}      # channel you read -> {name: [first, messages, last]}; a record, never acts
         self.chan_cands: dict[str, float] = {}   # #names mentioned in readable messages, to try against traffic
         self.chan_ok: dict[str, int] = {}        # times a candidate name decrypted a message (2 = confirmed)
         self._chan_by_hash: Optional[dict] = None
@@ -3621,6 +3623,15 @@ class SpamGuard:
                     self.chan_heard[str(k)] = {"name": e.get("name") if isinstance(e.get("name"), str) else None,
                                                "hash": e["hash"] & 0xFF, "first": float(e.get("first") or 0),
                                                "last": float(e.get("last") or 0), "days": days}
+        cn = st.get("chan_new")
+        if isinstance(cn, dict):
+            self.chan_new = {str(c)[:64]: {str(d)[:10]: int(n) for d, n in v.items() if isinstance(n, int)}
+                             for c, v in list(cn.items())[:200] if isinstance(v, dict)}
+        cw = st.get("chan_who")
+        if isinstance(cw, dict):
+            self.chan_who = {str(c)[:64]: {str(n)[:64]: [float(x[0]), int(x[1]), float(x[2])] for n, x in list(v.items())[:self.CHAN_WHO_MAX]
+                                           if isinstance(x, list) and len(x) == 3}
+                             for c, v in list(cw.items())[:200] if isinstance(v, dict)}
         cc = st.get("chan_cands")
         if isinstance(cc, dict):
             self.chan_cands = {str(k)[:32].lower(): float(v) for k, v in list(cc.items())[:300]
@@ -3835,15 +3846,60 @@ class SpamGuard:
         important = self._important
         t_save = time.monotonic()
         try:
+            d = self.state_dict()
+            t_built = time.monotonic()
+            d["save_seq"] = 0
+            raw0 = json.dumps(d, separators=(",", ":")).encode("utf-8")
+            t_dumped = time.monotonic()
+            digest = hashlib.blake2b(raw0, digest_size=16).digest()
+            if not force and not final and not important and digest == getattr(self, "_saved_digest", None):
+                # nothing has changed since the last copy on the card: a routine save writes nothing
+                self._last_save = now
+                self.saves_skipped = getattr(self, "saves_skipped", 0) + 1
+                self.save_parts = {"build_ms": round((t_built - t_save) * 1000), "dump_ms": round((t_dumped - t_built) * 1000), "skipped": True}
+                return
+            self.save_seq = self.__dict__.get("save_seq", 0) + 1   # which save is newest, whatever the file dates say
+            d["save_seq"] = self.save_seq
+            raw = json.dumps(d, separators=(",", ":")).encode("utf-8") if self.save_seq else raw0
+            parts = {"build_ms": round((t_built - t_save) * 1000), "dump_ms": round((time.monotonic() - t_built) * 1000)}
+        except Exception as e:
+            log.warning("Could not save state: %s", e)
+            self._important = self._important or important
+            self._save_failed_at, self._save_error = now, str(e)[:200]
+            self._save_failures = getattr(self, "_save_failures", 0) + 1
+            return
+        prev_last = self._last_save
+        self._last_save = now
+        self._important = False
+        job = (path, raw, digest, parts, important, now, prev_last)
+        if force or final or not self.SAVE_ASYNC:
+            self._save_join()
+            self._write_state(*job)
+        else:
+            # a routine save is compressed and written by a helper thread, so the checks and the page are not held up
+            self._save_join()
+            self._save_thread = threading.Thread(target=self._write_state, args=job, daemon=True, name="sg-save")
+            self._save_thread.start()
+
+    SAVE_ASYNC = True
+    SAVE_LEVEL = 3
+
+    def _save_join(self) -> None:
+        th = getattr(self, "_save_thread", None)
+        if th is not None and th.is_alive():
+            th.join(60)
+
+    def _write_state(self, path, raw, digest, parts, important, now, prev_last=0.0) -> None:
+        """Compress and write one copy of the state: to a temporary file, on the card, then swapped in."""
+        t0 = time.monotonic()
+        try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             tmp = path + ".tmp"
             if os.path.lexists(tmp):
                 os.remove(tmp)
-            self.save_seq = self.__dict__.get("save_seq", 0) + 1   # which save is newest, whatever the file dates say
-            raw = json.dumps(self.state_dict(), separators=(",", ":")).encode("utf-8")
-            data = gzip.compress(raw, compresslevel=6, mtime=0)   # about a sixth of the size: far less written
+            data = gzip.compress(raw, compresslevel=self.SAVE_LEVEL, mtime=0)   # about a fifth of the size: far less written
+            t1 = time.monotonic()
             self.state_bytes = (len(raw), len(data))
-            self.save_ms = round((time.monotonic() - t_save) * 1000)
             # readable by SpamGuard only: it holds private channel keys and recent messages
             with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
                 f.write(data)
@@ -3863,11 +3919,17 @@ class SpamGuard:
         except Exception as e:
             log.warning("Could not save state: %s", e)
             self._important = self._important or important   # still to be saved: try again soon
+            self._last_save = prev_last   # a failed save is not a save
             self._save_failed_at, self._save_error = now, str(e)[:200]
             self._save_failures = getattr(self, "_save_failures", 0) + 1
             return
-        self._last_save = now
-        self._important = False
+        t2 = time.monotonic()
+        parts.update({"zip_ms": round((t1 - t0) * 1000), "write_ms": round((t2 - t1) * 1000), "skipped": False})
+        self.save_parts = parts
+        self.save_ms = sum(v for k, v in parts.items() if k.endswith("_ms"))
+        self._saved_digest = digest
+        self.saves_written = getattr(self, "saves_written", 0) + 1
+        self.bytes_written = getattr(self, "bytes_written", 0) + self.state_bytes[1]
         self._save_failures, self._save_error = 0, None
 
     def state_dict(self) -> dict:
@@ -3916,7 +3978,8 @@ class SpamGuard:
                     "routes": self.routes,
                     "relays": self.relays,
                     "logged_packets": list(self.logged_packets), "adv_ev_mark": round(self.adv_ev_mark, 2),
-                    "chan_heard": self.chan_heard, "chan_cands": {k: round(v) for k, v in self.chan_cands.items()},
+                    "chan_heard": self.chan_heard, "chan_new": self.chan_new, "chan_who": self.chan_who,
+                    "chan_cands": {k: round(v) for k, v in self.chan_cands.items()},
                     "chan_ok": self.chan_ok,
                     **({"sigstore_seen": self.sigstore_seen} if self.sigstore_seen else {}),
                     "counted_packets": list(self.counted_packets),
@@ -5613,7 +5676,7 @@ class SpamGuard:
         except (TypeError, ValueError):
             pts = time.time()
         fresh = pts > self._adv_prev_mark   # not already written by the last run
-        if adv and adv["type"] == 1 and adv["name"] and self.cfg.get("spoof_watch") and fresh:
+        if adv and adv["type"] == 1 and adv["name"] and (self.cfg.get("spoof_watch") or self.evidence is not None) and fresh:
             # A companion's advert (signed by its own key in standard MeshCore): where it was heard from, for the
             # copied-name check to learn from later. At most once every 30 minutes per companion.
             t = time.time()
@@ -5623,7 +5686,7 @@ class SpamGuard:
                     self._adv_logged.pop(next(iter(self._adv_logged)))
                 path = parse_path(p.get("original_path"))
                 self.ev({"type": "advert", "ts": round(float(p.get("timestamp") or t), 2), "name": adv["name"],
-                         "key": adv["key"][:8], "adv_time": adv.get("time"), "path": path, "hops": len(path)})
+                         "key": adv["key"][:8], "adv_time": adv.get("time"), "path": path, "hops": len(path), "contact": True})
                 self.adv_ev_mark = max(self.adv_ev_mark, pts)
         if adv and adv["type"] in (2, 3) and re.fullmatch(r"[0-9A-F]{64}", adv["key"] or "") and adv["lat"] is not None \
                 and self.evidence is not None and (adv["lat"] or adv["lon"]) and abs(adv["lat"]) <= 90 and abs(adv["lon"]) <= 180 \
@@ -8338,6 +8401,7 @@ class SpamGuard:
                         "history": self.stage_history(n),
                         "known": self.is_known(n), "trusted": n in self.allow_senders,
                         "trusted_on": sorted(self.trust_on.get(n) or ()) if n not in self.allow_senders else [],
+                        "on_channels": sorted(([c, w[n][1]] for c, w in self.chan_who.items() if n in w), key=lambda x: -x[1])[:4],
                         "marks": self._marks_of(n), "progress": self._known_progress(n, v, now) if st == "learning" else None,
                         "usual": usual, "ways": sorted(hm.items(), key=lambda kv: -kv[1])[:5],
                         "last_route": lw[1] if lw else None, "last_route_at": lw[0] if lw else None,
@@ -8355,7 +8419,14 @@ class SpamGuard:
                                    "days": max(0, min(int(w.get("need", self.WATCH_DAYS)), int((now - w["clean_from"]) // 86400))),
                                    "ok": int(w.get("ok", 0)), "min_msgs": self.WATCH_MIN_MSGS, "times": int(w.get("times", 1)),
                                    "due": w["clean_from"] + int(w.get("need", self.WATCH_DAYS)) * 86400} if w else None)})
-        return {"rows": out, "total": total, "counts": counts, "show": show, "sort": sort, "offset": offset, "letters": letters[:40],
+        crowd = None
+        if show == "crowd" and rows:   # how big the group is and how recent: counts only, nothing acts on it
+            firsts = [r[1][0] for r in rows if r[1][0]]
+            lasts = [r[1][1] for r in rows if r[1][1]]
+            crowd = {"names": len(rows), "newest_first": max(firsts) if firsts else None, "oldest_first": min(firsts) if firsts else None,
+                     "last_heard": max(lasts) if lasts else None,
+                     "recent_24h": sum(1 for f in firsts if f > now - 86400)}
+        return {"rows": out, "total": total, "counts": counts, "show": show, "sort": sort, "offset": offset, "letters": letters[:40], "crowd": crowd,
                 "limit": limit, "keep_learning_days": self.LEARNING_KEEP_DAYS, "keep_once_days": self.LEARNING_ONCE_DAYS, "keep_learning_max": self.LEARNING_MAX, "keep_known_days": int(self.cfg.get("known_days", 30)),
                 "quiet_days": self.QUIET_DAYS}
 
@@ -8863,6 +8934,8 @@ class SpamGuard:
                 while len(self.counted_packets) > 3000:
                     self.counted_packets.popitem(last=False)
             h["hops"].add(e.first_hop)
+            if not again and not e.replay and e.sender not in ("?", "Unknown") and e.channel in self.cfg["channels"]:
+                self._chan_record(e, ts)
             if e.known_then is None:
                 e.known_then = self.is_known(e.sender)
             if e.mode_then is None:
@@ -11718,8 +11791,9 @@ class SpamGuard:
             known_here: dict[str, set] = collections.defaultdict(set)   # people SpamGuard knows, by channel they have spoken on
             if per_ch:
                 kn_cache: dict[str, bool] = {}
+                recent = now - 7 * 86400   # people who spoke here lately: a name heard once, long ago, doesn't make a channel mature
                 for e in self.events:
-                    if e.channel in per_ch and e.sender not in ("?", "Unknown"):
+                    if e.channel in per_ch and e.ts >= recent and e.sender not in ("?", "Unknown"):
                         if e.sender not in kn_cache:
                             kn_cache[e.sender] = self.is_known(e.sender)
                         if kn_cache[e.sender]:
@@ -13058,6 +13132,17 @@ class SpamGuard:
                            "clear_history", "hide_source"})
     SYNC_BATCH_SECONDS = 120   # changes that only loosen or tidy the rules wait this long to go together
 
+    def _sync_report(self, now: float) -> Optional[dict]:
+        """Rule writes in the last day: how many, how many rules each wrote and how many of those had changed, and
+        the time they took. Counts only."""
+        rows = [r for r in (self.__dict__.get("sync_log") or []) if r["t"] > now - 86400]
+        if not rows:
+            return None
+        n = len(rows)
+        return {"writes": n, "rules": rows[-1]["rules"], "changed_avg": round(sum(r["changed"] for r in rows) / n, 1),
+                "changed_last": rows[-1]["changed"], "write_ms_avg": round(sum(r["write_ms"] for r in rows) / n),
+                "read_ms_avg": round(sum(r["read_ms"] for r in rows) / n), "kb": round(rows[-1]["bytes"] / 1024)}
+
     def request_sync(self) -> None:
         """After a change on the page: save and write the rules as soon as possible. With the main loop running
         that is done there, a moment later, so the page answers straight away instead of waiting for the state
@@ -13084,7 +13169,20 @@ class SpamGuard:
         if not plan:
             return False
         pe, n_ours, n_user = plan
+        t_get = time.monotonic()
         self._api("POST", "/api/policy", {"policy_engine": pe})
+        t_post = time.monotonic()
+        try:   # report only: how many of SpamGuard's rules differ from the last write, and where the time goes
+            mine = {str(r.get("id")): hashlib.blake2b(json.dumps(r, sort_keys=True).encode(), digest_size=8).hexdigest()
+                    for r in (pe.get("rules") or []) if isinstance(r, dict) and self.is_our_rule(r)}
+            prev = self.__dict__.get("_last_written_rules")
+            changed = len(mine) if prev is None else sum(1 for k, v in mine.items() if prev.get(k) != v) + sum(1 for k in prev if k not in mine)
+            self._last_written_rules = mine
+            self.sync_log = (self.__dict__.get("sync_log") or [])[-199:] + [
+                {"t": time.time(), "rules": len(mine), "changed": changed, "read_ms": round((t_get - t0) * 1000),
+                 "write_ms": round((t_post - t_get) * 1000), "bytes": len(json.dumps(pe))}]
+        except Exception:
+            pass
         with self.lock:
             self.rules_expected = self.rules_seen = n_ours
             self.last_sync = self.rules_confirmed = time.time()   # openHop accepted the write
@@ -14010,6 +14108,38 @@ class SpamGuard:
         del self.chan_heard[k]
         return True
 
+    CHAN_WHO_MAX = 1500
+
+    def _chan_record(self, e, ts: float) -> None:
+        """Record only: who has spoken on each channel you read (a count and when), and how many names are new there each
+        day. Nothing here holds, blocks or judges anything."""
+        who = self.chan_who.setdefault(e.channel, {})
+        rec = who.get(e.sender)
+        if rec is None:
+            kn = self.known.get(e.sender)
+            if kn is None or (kn[0] or 0) >= ts - 300:   # a name met for the first time just now, not one the table had forgotten
+                day = time.strftime("%Y-%m-%d", time.localtime(ts))
+                cn = self.chan_new.setdefault(e.channel, {})
+                cn[day] = cn.get(day, 0) + 1
+                for old in sorted(cn)[:-30]:
+                    cn.pop(old, None)
+            if len(who) >= self.CHAN_WHO_MAX:
+                who.pop(min(who, key=lambda k: who[k][2]), None)
+            who[e.sender] = [ts, 1, ts]
+        else:
+            rec[1] += 1
+            rec[2] = max(rec[2], ts)
+
+    def chan_new_view(self, now: float) -> dict:
+        """Per channel you read: new names a day over the last 30 days (a typical day and the busiest), counts only."""
+        out = {}
+        for ch, days in self.chan_new.items():
+            vals = sorted(days.values())
+            if len(vals) >= 3:
+                out[ch] = {"days": len(vals), "median": vals[len(vals) // 2], "busiest": vals[-1],
+                           "today": days.get(time.strftime("%Y-%m-%d", time.localtime(now)), 0)}
+        return out
+
     def _chan_note(self, payload: bytes, dec: Optional[dict], ts: float) -> None:
         """Count one channel message under its channel: its name when known, otherwise its one-byte tag."""
         if not payload:
@@ -14070,11 +14200,27 @@ class SpamGuard:
         return sum(1 for pl in (self.__dict__.get("chan_samples") or {}).get(tag, ()) if decrypt_group_text(pl, {name: sec}))
 
     def _chan_merge(self, name: str, tag: int) -> None:
-        """A name has been confirmed: what was counted under the bare tag now counts under the name."""
+        """A name has been confirmed. A tag is only one byte, so other channels can share it. What was counted under the
+        bare tag moves to the name only when every message kept on that tag decrypts with the name (as far as can be
+        seen, the tag is that channel alone). Otherwise the bare tag keeps its counts, and the name starts with the
+        messages confirmed so far and counts what decrypts from now on."""
+        smp = (self.__dict__.get("chan_samples") or {}).get(tag, ())
+        good = self._chan_verify(name, tag)
+        k = f"n:{name}"
+        whole = bool(smp) and good == len(smp)
+        old = self.chan_heard.get(f"h:{tag:02x}")
+        if not whole:
+            if k not in self.chan_heard and good:
+                now = time.time()
+                if len(self.chan_heard) < self.CHAN_HEARD_MAX or self._chan_make_room(True):
+                    day = time.strftime("%Y-%m-%d", time.localtime(now))
+                    self.chan_heard[k] = {"name": name, "hash": tag, "first": now, "last": now, "days": {day: [good, 0, []]}}
+                    if old:
+                        old["shared"] = True   # another channel uses this tag too: its counts stay with the tag
+            return
         old = self.chan_heard.pop(f"h:{tag:02x}", None)
         if not old:
             return
-        k = f"n:{name}"
         e = self.chan_heard.get(k)
         if e is None:
             old["name"] = name
@@ -14146,12 +14292,17 @@ class SpamGuard:
             self._chan_gen = None
         if not targets:
             return
+        samples = sum(len(smp.get(t, ())) for t in targets)
+        if st.get("done") and st.get("done_for") == (tuple(targets), samples) and now - st["done"] < 6 * 3600:
+            return   # every name has been tried against exactly these messages: trying again would find nothing new
         gen = self.__dict__.get("_chan_gen")
         if gen is None:
             gen = self._chan_gen = self._chan_names()
             st["tried"] = 0
+            st.pop("done", None)
         tset = set(targets)
-        end = time.monotonic() + self.CHAN_SEARCH_BUDGET
+        t0 = time.monotonic()
+        end = t0 + self.CHAN_SEARCH_BUDGET
         sha = hashlib.sha256
         for nm in gen:
             st["tried"] += 1
@@ -14171,11 +14322,17 @@ class SpamGuard:
         else:
             self._chan_gen = None
             st["done"] = now
+            st["done_for"] = (tuple(targets), samples)
+        st["cpu"] = st.get("cpu", 0.0) + (time.monotonic() - t0)
 
     def chan_search_view(self) -> dict:
         st = self.__dict__.get("chan_search") or {}
+        n = self.CHAN_SEARCH_MAXLEN
+        total = sum(37 ** k for k in range(1, n + 1))   # names of up to five letters, numbers and dashes (a close upper bound)
         return {"on": bool(self.cfg.get("find_channel_names")), "tried": st.get("tried", 0), "found": st.get("found", []),
-                "targets": len(st.get("targets") or []), "max_length": self.CHAN_SEARCH_MAXLEN}
+                "targets": len(st.get("targets") or []), "max_length": n, "done": bool(st.get("done")),
+                "percent": 100 if st.get("done") else min(99, round(100 * st.get("tried", 0) / total)),
+                "cpu_seconds": round(st.get("cpu", 0.0), 1)}
 
     def _chan_code(self, chan: str, sender: str, day: str) -> str:
         """A short code for counting different senders on one channel today. Keyed with a random key that is
@@ -14255,6 +14412,17 @@ class SpamGuard:
                 return "a few names send most of its messages, as bots do"
         return None
 
+    @staticmethod
+    def public_lookalike(name: str) -> bool:
+        """A hashtag channel called #public: a different channel from the main Public one, which is always read."""
+        return name != "Public" and name.lower().lstrip("#") == "public" and name.startswith("#")
+
+    def _public_lookalike(self, names: list) -> str:
+        if not any(self.public_lookalike(n) for n in names):
+            return ""
+        return (". #public is not the main Public channel: that one is always read already. "
+                "This one is a different channel, so it will hear very little")
+
     def _bot_channel_watch(self, names: list) -> str:
         """Channels just added that look like bot channels get bot-safe protection, unless the guard is off."""
         if self.cfg.get("bot_channel_guard", "ask") == "off":
@@ -14280,25 +14448,29 @@ class SpamGuard:
             return got[1]
         span = 60 * int(self.cfg.get("newname_flood_minutes", 30))
         evs = [e for e in self.events if e.channel in self.cfg["channels"] and e.sender not in ("?", "Unknown")]
-        lo = min((e.ts for e in evs), default=None)
-        hi = max((e.ts for e in evs), default=None)
-        names: dict[str, dict[str, float]] = collections.defaultdict(dict)
-        for e in evs:   # a name first heard inside the kept messages arrived here; earlier ones did not
-            h = self.sender_history.get(e.sender)
-            first = h["first"] if h else e.ts
-            if first >= lo:
-                names[e.channel].setdefault(e.sender, first)
+        by_ch: dict[str, list] = collections.defaultdict(list)
+        for e in evs:
+            by_ch[e.channel].append(e)
         out: dict[str, dict] = {}
-        if lo is not None and hi - lo >= 6 * 3600:
+        for ch, ce in by_ch.items():   # each channel's own stretch of messages, so a quiet one is not judged on a busy one's hours
+            lo = min(e.ts for e in ce)
+            hi = max(e.ts for e in ce)
+            if hi - lo < 6 * 3600:
+                continue
+            nm: dict[str, float] = {}
+            for e in ce:   # a name first heard inside the kept messages arrived here; earlier ones did not
+                h = self.sender_history.get(e.sender)
+                first = h["first"] if h else e.ts
+                if first >= lo:
+                    nm.setdefault(e.sender, first)
             nb = max(1, int((hi - lo) // span))
-            for ch, nm in names.items():
-                buckets = [0] * nb
-                for t in nm.values():
-                    i = int((t - lo) // span)
-                    if 0 <= i < nb:
-                        buckets[i] += 1
-                p90 = sorted(buckets)[min(nb - 1, int(nb * 0.9))]
-                out[ch] = {"typical": p90, "suggest": max(8, min(60, 3 * p90))}
+            buckets = [0] * nb
+            for t in nm.values():
+                i = int((t - lo) // span)
+                if 0 <= i < nb:
+                    buckets[i] += 1
+            p90 = sorted(buckets)[min(nb - 1, int(nb * 0.9))]
+            out[ch] = {"typical": p90, "suggest": max(8, min(60, 3 * p90))}
         self._nn_adv = (now, out)
         return out
 
@@ -14384,7 +14556,15 @@ class SpamGuard:
                             "bots_by": "name" if self.bot_name(name) else None,
                             "watch": name in self.watch_channels, "botsafe": name in self.botsafe_channels})
         out.sort(key=lambda r: (-r["d7"], -r["d30"], r["name"]))
+        shown = 0
+        for r in out:   # the 30-day graph is only drawn for surging channels and the busiest unnamed ones: the rest keep the 14-day line
+            if r.get("alert") or (r["kind"] == "unnamed" and shown < self.CHAN_GRAPHS):
+                shown += r["kind"] == "unnamed"
+            else:
+                r.pop("spark30", None)
         return out
+
+    CHAN_GRAPHS = 12
 
     BUSY_HOLD_AFTER = 2 * 3600    # how long a channel must keep looking like abuse before it is held
     BUSY_HOLD_FOR = 6 * 3600      # a hold ends by itself after this, and is renewed only while the abuse goes on
@@ -14560,6 +14740,31 @@ class SpamGuard:
                 shared = True
             forms[size] = form
         return forms, narrowed, shared
+
+    def idle_blocks(self, now: float) -> dict:
+        """Report only: blocks in place for at least three days that have never caught a message, for tidying up. Nothing
+        is removed or changed by this list."""
+        old = [(k, b) for k, b in self.blocks.items()
+               if not b.get("hits") and now - float(b.get("created") or now) >= 3 * 86400 and b.get("source") != "manual"]
+        old.sort(key=lambda kb: float(kb[1].get("created") or now))
+        return {"count": len(old), "rows": [{"key": k, "what": self.describe(b)[:90], "days": int((now - float(b.get("created") or now)) // 86400)}
+                                          for k, b in old[:10]]}
+
+    def shared_hop_blocks(self) -> list:
+        """The route blocks written on a one-byte hop that more than one repeater heard here uses (what the Health
+        warning counts), so each can be looked at and removed by hand."""
+        idx = getattr(self, "_id_index", None) or collections.Counter()
+        out = []
+        for key, b in self.blocks.items():
+            if b["kind"] not in ("hop", "route", "stem", "suffix", "ptype"):
+                continue
+            vals = b["value"] if isinstance(b["value"], (list, tuple)) else [b["value"]["hop"] if isinstance(b["value"], dict) else b["value"]]
+            for v in vals:
+                v = str(v or "").upper()
+                if len(v) == 2 and idx.get(v, 0) >= 2:
+                    out.append({"key": key, "hop": v, "repeaters": int(idx[v]), "what": self.describe(b)[:80]})
+                    break
+        return out[:12]
 
     def _route_count(self, narrowed: bool, shared: bool, written: bool):
         if narrowed:
@@ -14765,7 +14970,8 @@ class SpamGuard:
         if not watchdog and restarts is not None and install_kind() == "normal":
             warnings.append("Automatic restart-on-hang is not active. Re-run the installer to enable it.")
         state = "bad" if problems else ("warn" if warnings else "ok")
-        return {"state": state, "problems": problems, "warnings": warnings, "engine_off": bool(getattr(self, "engine_off", False)),
+        return {"state": state, "problems": problems, "warnings": warnings, "shared_hops": self.shared_hop_blocks() if self.hops_shared else [],
+                "engine_off": bool(getattr(self, "engine_off", False)),
                 "commands": [commands.get(i) for i in range(len(warnings))],
                 "uptime": round(now - self.started), "restarts": int(restarts) if (restarts or "").isdigit() else None,
                 "watchdog": watchdog, "last_check": self.loop_beat, "checks": self.loop_count,
@@ -14781,7 +14987,12 @@ class SpamGuard:
                 "kind": install_kind(), "last_sync": self.last_sync, "last_save": self._last_save or None,
                 "status_ms": getattr(self, "status_ms", None), "evidence_mb": self._evidence_mb(),
                 "save_failures": getattr(self, "_save_failures", 0), "state_bytes": getattr(self, "state_bytes", None),
-                "save_ms": getattr(self, "save_ms", None), "sync_ms": getattr(self, "sync_ms", None), "restored_from_backup": bool(getattr(self, "_restored_from_backup", False)),
+                "save_ms": getattr(self, "save_ms", None), "save_parts": getattr(self, "save_parts", None),
+                "saves_written": getattr(self, "saves_written", 0), "saves_skipped": getattr(self, "saves_skipped", 0),
+                "bytes_written": getattr(self, "bytes_written", 0), "sync_report": self._sync_report(now),
+                "status_sizes_kb": getattr(self, "status_sizes", None), "status_built_ms": getattr(self, "status_built_ms", None),
+                "status_parts": dict(sorted((getattr(self, "status_parts", None) or {}).items(), key=lambda kv: -kv[1])[:8]),
+                "sync_ms": getattr(self, "sync_ms", None), "restored_from_backup": bool(getattr(self, "_restored_from_backup", False)),
                 "jobs_failing": sorted(k for k, f in (getattr(self, "task_fails", None) or {}).items() if f["n"] >= 5),
                 "released_week": sum(1 for k, v in self.labels.items() if v == "not_spam" and float(self.label_at.get(k) or 0) > now - 7 * 86400),
                 "can_apply_fix": install_kind() == "normal"
@@ -14791,7 +15002,8 @@ class SpamGuard:
     DIAG_HEALTH = ("check_ms", "cpus", "disk_free_mb", "engine_off", "errors_hour", "evidence_mb", "jobs_failing", "kind",
                    "live_feed", "load", "mem_avail_pct", "openhop_lag_s", "openhop_ms", "openhop_ok", "openhop_service",
                    "pi_uptime", "released_week", "restarts", "restored_from_backup", "rss_mb", "rules_expected",
-                   "rules_seen", "save_failures", "save_ms", "self_heals", "state", "state_bytes", "status_ms", "sync_ms",
+                   "rules_seen", "save_failures", "save_ms", "save_parts", "sync_report", "status_parts", "status_sizes_kb", "status_built_ms", "saves_skipped", "saves_written", "bytes_written",
+                   "self_heals", "state", "state_bytes", "status_ms", "sync_ms",
                    "uptime", "watchdog")
 
     def diagnostics(self) -> dict:
@@ -15529,7 +15741,17 @@ class SpamGuard:
             if not self.lock.acquire(timeout=self.STATUS_START_WAIT):
                 return None   # still starting up and nothing to show yet: the page says so and asks again
         try:
+            t0 = time.monotonic()
             self._last_status = self.status()
+            built = time.monotonic() - t0
+            if time.time() - getattr(self, "_status_sized", 0) > 600:   # the biggest parts of the page data, now and then
+                self._status_sized = time.time()
+                try:
+                    sz = {k: (len(json.dumps(v, separators=(",", ":"))) + 1023) // 1024 for k, v in self._last_status.items()}
+                    self.status_sizes = dict(sorted(sz.items(), key=lambda kv: -kv[1])[:8])
+                    self.status_built_ms = round(built * 1000)
+                except Exception:
+                    pass
             return self._last_status
         finally:
             self.lock.release()
@@ -15537,6 +15759,7 @@ class SpamGuard:
     def _section(self, name: str, fn, default=None):
         """One part of the page data failing must not blank every page: that part comes back empty, the rest is
         shown, and the log says which part and where (at most once every five minutes)."""
+        t0 = time.monotonic()
         try:
             return fn()
         except Exception as e:
@@ -15551,6 +15774,8 @@ class SpamGuard:
                             f" in {tb.tb_frame.f_code.co_name}, line {tb.tb_lineno}" if tb is not None else "")
             log.debug("page data part failure: %s", name, exc_info=True)
             return default
+        finally:
+            self.__dict__.setdefault("status_parts", {})[name] = round((time.monotonic() - t0) * 1000, 1)
 
     def status(self) -> dict:
         with self.lock:
@@ -15687,7 +15912,7 @@ class SpamGuard:
                                        "messages": v["messages"], "minutes": ROUTE_SURGE_SECONDS // 60,
                                        "ttl": int(c.get("route_surge_ttl", 7200))}
                                       for k, v in sorted(self.route_suggest.items(), key=lambda kv: -kv[1]["names"])],
-                "blocks": blocks, "rule_report": self.rule_report(), "quality": self.quality_report(), "hops": hops[:40], "campaigns": campaigns[:15], "campaign_links": campaign_links, "links_hidden": sorted(k for k, v in self.links_dismissed.items() if v > now - 7 * 86400), "recent": recent,
+                "blocks": blocks, "rule_report": self.rule_report(), "idle_blocks": self.idle_blocks(now), "quality": self.quality_report(), "hops": hops[:40], "campaigns": campaigns[:15], "campaign_links": campaign_links, "links_hidden": sorted(k for k, v in self.links_dismissed.items() if v > now - 7 * 86400), "recent": recent,
                 "evidence": dict(self.evidence.summary(), enabled=True) if self.evidence else
                             {"enabled": False, **EvidenceLog(c["evidence_dir"]).summary()},
                 "own": self.own_summary(),
@@ -15702,7 +15927,7 @@ class SpamGuard:
                 "trust_review": self._trust_review_rows(),
                 "to_review": self.to_review(), "to_review_stale": bool(getattr(self, "_review_count_failed", None)),
                 "channels_heard": self._channels_heard_cached(now),
-                "newname_guard": self.newname_guard_view(now),
+                "newname_guard": self.newname_guard_view(now), "chan_new": self.chan_new_view(now),
                 "chan_search": self.chan_search_view(),
                 "channels_diag": self.__dict__.get("chan_diag"),
                 "held": [dict(h, time=time.strftime("%H:%M", time.localtime(h["ts"])))
@@ -16427,7 +16652,7 @@ class SpamGuard:
                 for p in names:
                     self.extra_channels[p] = hashtag_secret(p)
                 self.rebuild_cfg()
-                msg = f"SpamGuard can now read {len(names)} more channels" + self._bot_channel_watch(names)
+                msg = f"SpamGuard can now read {len(names)} more channels" + self._bot_channel_watch(names) + self._public_lookalike(names)
             elif op == "add_channel":
                 name = str(body.get("name", "")).strip()
                 key = str(body.get("key", "")).strip().lower()
@@ -16437,7 +16662,7 @@ class SpamGuard:
                     raise ValueError("Give a #hashtag name, or a name plus its 32-character hex key")
                 self.extra_channels[name] = key
                 self.rebuild_cfg()
-                msg = f"SpamGuard can now read {name}" + self._bot_channel_watch([name])
+                msg = f"SpamGuard can now read {name}" + self._bot_channel_watch([name]) + self._public_lookalike([name])
             elif op == "add_openhop_channel":
                 names = body.get("names") or [body.get("name")]
                 added = [n for n in names if isinstance(n, str) and n in self.openhop_channels]
@@ -16666,7 +16891,7 @@ def load_page() -> str:
     for p in (os.path.join(HERE, "ui.html"), "/opt/openhop_spamguard/ui.html"):
         if os.path.exists(p):
             with open(p, encoding="utf-8") as f:
-                return f.read()
+                return f.read().replace("@@SG_VERSION@@", VERSION)
     return "<h1>SpamGuard</h1><p>ui.html is missing - reinstall SpamGuard.</p>"
 
 
