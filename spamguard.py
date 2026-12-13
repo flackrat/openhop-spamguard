@@ -83,7 +83,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.73.0"
+VERSION = "6.73.1"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.5"
@@ -13993,6 +13993,23 @@ class SpamGuard:
                     return n, got.get("sender")
         return None, None
 
+    CHAN_HEARD_MAX = 400
+
+    def _chan_make_room(self, named: bool) -> bool:
+        """The table of channels heard is full. A channel with a name (one you read, or one found) always gets a row:
+        the quietest unnamed tag is dropped to make room. A new unnamed tag only gets one if an even quieter unnamed
+        tag can go; there are only 256 tags, so this settles at a few hundred rows."""
+        def weight(e):
+            return (sum(v[0] for v in e["days"].values()), e["last"])
+        cands = [(weight(e), k) for k, e in self.chan_heard.items() if not e.get("name")]
+        if not cands:
+            return named
+        w, k = min(cands)
+        if not named and w[0] > 3:
+            return False
+        del self.chan_heard[k]
+        return True
+
     def _chan_note(self, payload: bytes, dec: Optional[dict], ts: float) -> None:
         """Count one channel message under its channel: its name when known, otherwise its one-byte tag."""
         if not payload:
@@ -14014,7 +14031,7 @@ class SpamGuard:
         k = f"n:{name}" if name else f"h:{h:02x}"
         e = self.chan_heard.get(k)
         if e is None:
-            if len(self.chan_heard) >= 200:
+            if len(self.chan_heard) >= self.CHAN_HEARD_MAX and not self._chan_make_room(bool(name)):
                 return
             e = self.chan_heard[k] = {"name": name, "hash": h, "first": ts, "last": ts, "days": {}}
         e["last"] = max(e["last"], ts)
