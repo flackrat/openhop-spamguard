@@ -17,9 +17,16 @@ The detail is below, newest first. In short:
 
 ## v6.72.0
 
-Small fix to the trust prompt after a bulk "Not spam". FloodGuard is unchanged (1.7.5).
+Trust prompt fixes, review-page clarity and a hold for floods of brand-new names. FloodGuard is unchanged (1.7.5).
 
-- **Trust prompt:** a name seen on more than one channel now gets a separate offer for each, and the page says "trusted" only when every request went through, otherwise it says how many did not.
+- **Trust prompt:** a name seen on more than one channel gets a separate offer for each, and the page says "trusted" only when every request went through, otherwise it says how many did not.
+- **People:** a name trusted on one channel says where and since when, and how the trust ends.
+- **Blocks:** a note shows how many blocks have not caught anything in over a day, with a button to show only those. They end by themselves; this is for looking only.
+- **Campaigns:** acting on a campaign, blocking its text and listing it now share one rule in the code.
+- **Busy channels you don't filter:** the Overview now warns when a channel that is not on your list suddenly gets very busy with many new names. By default it only warns, and you can mark the channel as fine. A new setting can also hold a named #hashtag channel for a few hours when it keeps up; holds end by themselves, and private channels are never held.
+- **Flood of new names:** when many names nobody has heard before post on one of your channels within minutes, new names on that channel are held for an hour at a time while it carries on. People SpamGuard knows and names you trusted get through, other channels are untouched, and it ends by itself. Remove it on the Blocks page to stop it coming back for a day, or set it to warn only or off under Settings.
+- **People list:** a crowd of names written alike, heard once and arriving the same way, is forgotten after two days, and at most 300 names still being learnt are kept (the crowd goes first), so a flood of disposable names cannot fill the list. Names written differently keep the full week.
+- **Overview:** the source panel says that a place is named only when SpamGuard can back it up.
 
 ## v6.71.0
 

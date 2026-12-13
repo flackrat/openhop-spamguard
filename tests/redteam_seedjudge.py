@@ -11,6 +11,10 @@ def judge(seed, out, rc, pinned=PINNED):
         return False, f"FAIL seed {seed}: unexpected error (exit {rc}): {(stray or out[-1:] or ['no output'])[0][:120]}"
     if len(checks) < 7:
         return False, f"FAIL seed {seed}: only {len(checks)} checks reported"
+    if pinned is None:   # pinned as a clean pass
+        if not bad and rc == 0:
+            return True, f"seed {seed}: as pinned (clean pass)"
+        return False, f"FAIL seed {seed}: outcome changed (worse): {bad or out[-1:]}"
     if not bad and rc == 0:
         return False, f"FAIL seed {seed}: outcome changed (better): update the pinned expectation"
     if bad != [f"FAIL {pinned}"]:
