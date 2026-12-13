@@ -83,7 +83,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.72.0"
+VERSION = "6.73.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.5"
@@ -283,6 +283,10 @@ SETTINGS_META: list[dict] = [
      "risk": "Off: only the channels SpamGuard reads are counted.",
      "label": "Find and rank busy channels",
      "help": "Counts messages on every channel heard, and names #hashtag channels that people mention or that are well known. Messages on channels you haven't chosen aren't logged or blocked. Kept for 30 days: message counts and how many names sent them. To count names, today's senders get a short code that changes every day and can't be matched across channels; it is deleted when the day ends."},
+    {"key": "find_channel_names", "group": "Privacy", "type": "bool",
+     "risk": "Uses a little of the Pi's spare time. It only names a #hashtag channel when messages on it have been decrypted cleanly, and never holds or blocks anything.",
+     "label": "Try to find the names of busy unnamed channels (experimental)",
+     "help": "When a channel you haven't added is surging and SpamGuard has no name for it, this tries short #hashtag names in the background, a few seconds at a time, and names the channel once two of its messages decrypt cleanly. It shows the name and offers to add it. Nothing is held because of it, and message text is not kept."},
     {"key": "review_missed", "group": "Evidence log", "type": "bool",
      "risk": "On: more to answer, most of it ordinary chat. Off: those messages are still listed under Missed spam.",
      "label": "Ask me about messages that looked like spam but went out",
@@ -720,6 +724,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "evidence_log": False,
     "review_missed": False,
     "channel_discovery": True,
+    "find_channel_names": False,
     "bot_channel_guard": "ask",
     "busy_channel_action": "warn",
     "newname_flood_action": "hold",
@@ -974,7 +979,14 @@ def channel_hash_byte(secret_hex: str) -> int:
 # Well-known public #hashtag channels, tried against traffic SpamGuard can't read so busy ones can be named.
 CHANNEL_STARTERS = ("#test", "#testing", "#ping", "#bot", "#wardriving", "#mc-radar", "#hamradio", "#weather", "#chat",
                     "#emergency", "#help", "#local", "#uk", "#london", "#scotland", "#wales", "#yorkshire", "#northwest",
-                    "#northeast", "#midlands", "#southwest", "#southeast", "#eastanglia", "#lincolnshire", "#essex", "#kent")
+                    "#northeast", "#midlands", "#southwest", "#southeast", "#eastanglia", "#lincolnshire", "#essex", "#kent",
+                    "#mesh", "#meshcore", "#uk-mesh", "#ukmesh", "#general", "#public", "#social", "#news", "#sos", "#traffic",
+                    "#surrey", "#sussex", "#hampshire", "#dorset", "#devon", "#cornwall", "#somerset", "#wiltshire",
+                    "#oxfordshire", "#berkshire", "#bucks", "#hertfordshire", "#herts", "#cambridgeshire", "#norfolk", "#suffolk",
+                    "#northamptonshire", "#leicestershire", "#nottinghamshire", "#derbyshire", "#staffordshire", "#warwickshire",
+                    "#birmingham", "#manchester", "#liverpool", "#leeds", "#sheffield", "#bristol", "#newcastle", "#cumbria",
+                    "#lancashire", "#cheshire", "#durham", "#northumberland", "#ireland", "#northernireland", "#glasgow",
+                    "#edinburgh", "#cardiff", "#nottingham", "#norwich", "#cambridge", "#oxford", "#brighton", "#plymouth")
 # Blocks that bots and test pings set off just by working (repeating themselves, the same reply from several bots,
 # many messages from one name, bursts of new names). On bot-safe channels these aren't made or applied; the rest
 # (links, junk, copied and spoofed names, replays, routes, floods and your own blocks) still are.
@@ -2162,6 +2174,25 @@ def noise_name(name: str, callsigns: bool = False) -> bool:
 PUNCT_NAME = re.compile(r"(?=.*\d)(?=.*[!-,:-@\[-\^`{-~])[!-`{-~]{8}")
 
 
+_META_CACHE: dict = {}
+
+
+def _settings_meta() -> list:
+    """The fixed description of every setting the page shows. It only changes with a new version, so it is
+    built once per hidden-settings set and the page is told its hash so it can keep its own copy."""
+    hid = tuple(sorted(hidden_settings()))
+    ent = _META_CACHE.get(hid)
+    if ent is None:
+        meta = [m for m in SETTINGS_META if m["key"] not in hid]
+        ent = _META_CACHE[hid] = (meta, hashlib.sha256(json.dumps(meta, sort_keys=True, default=str).encode()).hexdigest()[:12])
+    return ent[0]
+
+
+def _settings_meta_hash() -> str:
+    _settings_meta()
+    return _META_CACHE[tuple(sorted(hidden_settings()))][1]
+
+
 def name_score(name: str, patterns: list, punct: bool = False) -> int:
     """0-6: how machine-generated a sender name looks. Emoji are ignored, so adding one
     ("UD6DWREK🔥") doesn't hide a random name, and emoji in a genuine name don't count against it.
@@ -2905,9 +2936,11 @@ class SpamGuard:
         # channels heard: counts per day for every channel tag, named where the name is known or worked out
         self.chan_heard: dict = {}
         self.newname_warned: dict[str, float] = {}
+        self.newname_here: dict[str, int] = {}     # people SpamGuard knows who have spoken on each filtered channel, from the last check
         self.busy_since: dict[str, float] = {}     # channel name -> when it started looking like abuse (not saved)
         self.busy_hold: dict[str, float] = {}      # channel name -> when the hold ends
         self.busy_allowed: set[str] = set()        # channels you said are fine
+        self.busy_dismissed: dict[str, list] = {}  # channel -> [until, messages a day when dismissed]: hidden for a week
         self.chan_cands: dict[str, float] = {}   # #names mentioned in readable messages, to try against traffic
         self.chan_ok: dict[str, int] = {}        # times a candidate name decrypted a message (2 = confirmed)
         self._chan_by_hash: Optional[dict] = None
@@ -3469,6 +3502,8 @@ class SpamGuard:
         self.allow_hops = set(st.get("allow_hops", []))
         self.busy_hold = {str(k): float(v) for k, v in (st.get("busy_hold") or {}).items() if isinstance(v, (int, float))}
         self.busy_allowed = {str(x) for x in (st.get("busy_allowed") or []) if isinstance(x, str)}
+        self.busy_dismissed = {str(k): [float(v[0]), float(v[1])] for k, v in (st.get("busy_dismissed") or {}).items()
+                               if isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v)}
         self.allow_senders = set(st.get("allow_senders", []))
         self.trust_on = {str(n): {str(c): float(t) for c, t in v.items() if isinstance(t, (int, float))}
                          for n, v in (st.get("trust_on") or {}).items() if isinstance(v, dict) and v}
@@ -3847,7 +3882,7 @@ class SpamGuard:
                     "suppressed": self.suppressed,
                     "released": self.released,
                     "allow_hops": sorted(self.allow_hops),
-                    "busy_hold": self.busy_hold, "busy_allowed": sorted(self.busy_allowed),
+                    "busy_hold": self.busy_hold, "busy_allowed": sorted(self.busy_allowed), "busy_dismissed": self.busy_dismissed,
                     "allow_senders": sorted(self.allow_senders),
                     "trust_on": self.trust_on,
                     "trust_v": 2,
@@ -5278,6 +5313,8 @@ class SpamGuard:
         anything else is counted in the total only."""
         if not b:
             return "ko"
+        if b.get("kind") == "newnames":
+            return "kn"   # newcomers held in a flood of new names: counted apart from spam
         if b.get("kind") in ("hop", "route", "stem", "suffix", "ptype") or b.get("source") in ("hop", "rotation", "type-auto", "source-auto"):
             return "kr"
         if b.get("kind") in ("text", "words", "repeat", "burst", "imposter", "links"):
@@ -5312,7 +5349,7 @@ class SpamGuard:
         week = {self._day_key(now - i * 86400) for i in range(7)}
 
         def total(days):
-            t = {"held": 0, "released": 0, "expired": 0, "campaigns": 0, "flood": 0, "routes": 0, "days": 0, "seeded_days": 0}
+            t = {"held": 0, "released": 0, "expired": 0, "campaigns": 0, "flood": 0, "routes": 0, "newcomers": 0, "days": 0, "seeded_days": 0}
             for k, d in self.daily.items():
                 if k not in days:
                     continue
@@ -5322,9 +5359,10 @@ class SpamGuard:
                 t["flood"] += d.get("fc", 0)
                 t["campaigns"] += d.get("kc", 0)
                 t["routes"] += d.get("kr", 0)
+                t["newcomers"] += d.get("kn", 0)
                 t["released"] += d.get("rl", 0)
                 t["expired"] += d.get("bx", 0)
-            t["other"] = max(0, t["held"] - t["flood"] - t["campaigns"] - t["routes"])
+            t["other"] = max(0, t["held"] - t["flood"] - t["campaigns"] - t["routes"] - t["newcomers"])
             t["share_released"] = round(100 * t["released"] / t["held"], 1) if t["held"] else None
             return t
         keys = list(self.daily)
@@ -8100,7 +8138,7 @@ class SpamGuard:
 
     NEW_ARRIVAL_DAYS = 7
     PEOPLE_SHOW = ("active", "new", "worth", "copied", "check", "watch", "held", "marked", "mixed", "renames", "trusted", "known",
-                   "learning", "quiet", "all")
+                   "learning", "quiet", "crowd", "all")
 
     STAGE_LOG_DAYS = 30
     STAGE_LOG_KEEP = 8
@@ -8221,6 +8259,7 @@ class SpamGuard:
             if len(set(recent)) > 1:
                 renamed.update(recent)
         counts = dict.fromkeys(self.PEOPLE_SHOW, 0)
+        crowds = self._crowds()
         rows = []
         for n in names:
             v = self.known.get(n) or [None, None, 0]
@@ -8237,6 +8276,8 @@ class SpamGuard:
                 groups.append("new")   # first heard this week: new arrivals, kept apart from everyone else
             if n in checking:
                 groups.append("check")
+            if st == "learning" and self._in_crowd(n, crowds):
+                groups.append("crowd")   # unproven names written alike, the look of a flood of disposable names
             if n in renamed:
                 groups.append("renames")
             mc = self.mark_counts.get(n) or (0, 0)
@@ -9966,6 +10007,7 @@ class SpamGuard:
 
     PASS_MIN_MSGS = 10  # ordinary messages before a name is safe from being held by name for repeating
     NEWNAME_MIN_KNOWN = 15   # known names SpamGuard must have before a flood of new names can be told from a cold start
+    NEWNAME_CHAN_KNOWN = 3   # and people it knows must have been heard on the channel itself, so a quiet channel isn't held on the repeater's say-so
     BIG_FLOOD_NAMES = 30   # made-up names in two minutes that start a lockdown even while they are paused
     BIG_LOCKDOWNS_PER_HOUR = 4   # 15-minute lockdowns for a real flood while automatic ones are paused
     NEAR_SHARE = 0.75   # of the longer message's words
@@ -10629,6 +10671,7 @@ class SpamGuard:
         self.record_stages(now)
         try:
             self.busy_channels_tick(now)
+            self.chan_search_tick(now)
         except Exception as e:   # a warning extra: never get in the way of the poll
             log.debug("Busy channel check skipped: %s", e)
         horizon = now - self.cfg["route_memory_days"] * 86400
@@ -11672,6 +11715,16 @@ class SpamGuard:
                 if e.ts >= now - span and e.channel in c["channels"] and e.channel not in self.watch_channels \
                         and e.channel not in self.botsafe_channels:
                     per_ch[e.channel].append(e)
+            known_here: dict[str, set] = collections.defaultdict(set)   # people SpamGuard knows, by channel they have spoken on
+            if per_ch:
+                kn_cache: dict[str, bool] = {}
+                for e in self.events:
+                    if e.channel in per_ch and e.sender not in ("?", "Unknown"):
+                        if e.sender not in kn_cache:
+                            kn_cache[e.sender] = self.is_known(e.sender)
+                        if kn_cache[e.sender]:
+                            known_here[e.channel].add(e.sender)
+            self.newname_here = {ch: len(known_here.get(ch, ())) for ch in per_ch}
             for ch, evs in per_ch.items():
                 fresh = set()
                 for e in evs:
@@ -11685,6 +11738,13 @@ class SpamGuard:
                     continue   # too few new names, or ordinary chat from people it knows makes up nearly all of the channel
                 if self.suppressed.get(key, 0) > now:
                     continue   # you removed the hold: it is not put back for a day
+                if len(known_here.get(ch, ())) < self.NEWNAME_CHAN_KNOWN:
+                    # Few people SpamGuard knows have spoken on this channel, so a flood there can't be told from a
+                    # channel that is simply new or quiet. Nothing is held; it is noted once an hour.
+                    if now - self.newname_warned.get(ch + "|few", 0) > 3600:
+                        self.newname_warned[ch + "|few"] = now
+                        self.note(f"{len(fresh)} new names on {ch} in {span // 60} minutes, but SpamGuard knows too few people on that channel to tell a flood from ordinary arrivals, so nothing is held")
+                    continue
                 why = f"{len(fresh)} brand-new names on {ch} in {span // 60} minutes"
                 if mode == "hold":
                     if self._add_block(key, "newnames", None, why, "newname-flood", channel=ch, ttl=3600,
@@ -13949,6 +14009,8 @@ class SpamGuard:
                 self.chan_cands.pop(min(self.chan_cands, key=self.chan_cands.get))
         else:
             name, sender = self._chan_try(payload)
+            if not name:
+                self._chan_sample(h, payload)
         k = f"n:{name}" if name else f"h:{h:02x}"
         e = self.chan_heard.get(k)
         if e is None:
@@ -13965,6 +14027,138 @@ class SpamGuard:
             if sh not in d[2] and len(d[2]) < 500:
                 d[2].append(sh)
                 d[1] += 1
+
+    CHAN_SAMPLES = 6
+    CHAN_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
+
+    def _chan_sample(self, tag: int, payload: bytes) -> None:
+        """Keep a few scrambled payloads of each channel SpamGuard cannot read, in memory only (never saved), so a
+        name someone tries can be checked against them. They are unreadable without the right name."""
+        smp = self.__dict__.setdefault("chan_samples", {})
+        dq = smp.get(tag)
+        if dq is None:
+            if len(smp) >= 200:
+                return
+            dq = smp[tag] = collections.deque(maxlen=self.CHAN_SAMPLES)
+        if payload not in dq and len(payload) >= 19:
+            dq.append(bytes(payload))
+
+    def _chan_verify(self, name: str, tag: int) -> int:
+        """How many kept payloads of this tag decrypt cleanly with the key that name makes."""
+        if AES is None:
+            return 0
+        sec = hashtag_secret(name)
+        if channel_hash_byte(sec) != tag:
+            return 0
+        return sum(1 for pl in (self.__dict__.get("chan_samples") or {}).get(tag, ()) if decrypt_group_text(pl, {name: sec}))
+
+    def _chan_merge(self, name: str, tag: int) -> None:
+        """A name has been confirmed: what was counted under the bare tag now counts under the name."""
+        old = self.chan_heard.pop(f"h:{tag:02x}", None)
+        if not old:
+            return
+        k = f"n:{name}"
+        e = self.chan_heard.get(k)
+        if e is None:
+            old["name"] = name
+            self.chan_heard[k] = old
+            return
+        e["first"] = min(e["first"], old["first"])
+        e["last"] = max(e["last"], old["last"])
+        for day, v in old["days"].items():
+            d = e["days"].setdefault(day, [0, 0, []])
+            d[0] += v[0]
+            d[1] = max(d[1], v[1])
+
+    def chan_try_name(self, raw: str) -> dict:
+        """You typed a name for an unnamed channel. Checked against its tag and, if some of its messages have been
+        kept, decrypted with it. Two clean decryptions name the channel; otherwise it is remembered and tried as
+        messages arrive. Nothing is added or changed on the repeater."""
+        nm = str(raw or "").strip().lower().lstrip("#")
+        if not self.CHAN_NAME_RE.fullmatch(nm) or "--" in nm or nm.endswith("-"):
+            raise ValueError("A hashtag channel name uses letters, numbers and dashes, like #chat")
+        name = "#" + nm
+        tag = channel_hash_byte(hashtag_secret(name))
+        heard = {e["hash"] for e in self.chan_heard.values() if e.get("days")}
+        if tag not in heard:
+            return {"ok": False, "tag": tag, "message": f"{name} uses tag {tag:02X}, which this repeater hasn't heard lately, so there is nothing to check it against."}
+        have = len((self.__dict__.get("chan_samples") or {}).get(tag, ()))
+        good = self._chan_verify(name, tag)
+        if good >= 2:
+            self.chan_ok[name] = max(self.chan_ok.get(name, 0), good)
+            self.chan_cands[name] = time.time()
+            self._chan_by_hash = None
+            self._chan_merge(name, tag)
+            self.note(f"Channel with tag {tag:02X} is {name}: {good} of its messages decrypt with that name")
+            return {"ok": True, "named": True, "name": name, "tag": tag, "message": f"Yes: {good} of {have} messages on tag {tag:02X} decrypt with {name}. It is a public hashtag channel."}
+        self.chan_cands[name] = time.time()   # tried on every message that arrives from now on
+        self._chan_by_hash = None
+        if have >= 2:
+            return {"ok": False, "tag": tag, "message": f"{name} has tag {tag:02X}, but {have} kept messages on that tag do not decrypt with it, so it is not the name (or the channel is private)."}
+        return {"ok": False, "tag": tag, "message": f"{name} has tag {tag:02X}, which matches. Too few messages are kept yet to be sure, so SpamGuard will check each new one and name it once two decrypt."}
+
+    CHAN_SEARCH_EVERY = 60      # seconds between turns of the search
+    CHAN_SEARCH_BUDGET = 3.0    # seconds of work in each turn
+    CHAN_SEARCH_MAXLEN = 5      # longest name tried, letters and numbers
+
+    def _chan_names(self):
+        """Every short hashtag name in turn: letters, numbers and inner dashes, shortest first."""
+        alpha = "abcdefghijklmnopqrstuvwxyz0123456789-"
+        for n in range(1, self.CHAN_SEARCH_MAXLEN + 1):
+            for tup in itertools.product(alpha, repeat=n):
+                if tup[0] == "-" or tup[-1] == "-" or any(a == b == "-" for a, b in zip(tup, tup[1:])):
+                    continue
+                yield "".join(tup)
+
+    def chan_search_tick(self, now: float) -> None:
+        """Experimental. For channels that are surging and have no name, tries short names a few seconds at a time and
+        names one only once two of its kept messages decrypt cleanly. Never holds anything."""
+        st = self.__dict__.setdefault("chan_search", {"tried": 0, "found": [], "at": 0.0, "targets": [], "length": 0})
+        if not (self.cfg.get("find_channel_names") and self.cfg.get("channel_discovery", True)) or AES is None:
+            self._chan_gen = None
+            st["targets"] = []
+            return
+        if now - st["at"] < self.CHAN_SEARCH_EVERY:
+            return
+        st["at"] = now
+        smp = self.__dict__.get("chan_samples") or {}
+        targets = sorted({r["hash"] for r in self._channels_heard_cached(now)
+                          if r["kind"] == "unnamed" and r.get("alert") and len(smp.get(r["hash"], ())) >= 2})
+        if targets != st["targets"]:
+            st["targets"] = targets
+            self._chan_gen = None
+        if not targets:
+            return
+        gen = self.__dict__.get("_chan_gen")
+        if gen is None:
+            gen = self._chan_gen = self._chan_names()
+            st["tried"] = 0
+        tset = set(targets)
+        end = time.monotonic() + self.CHAN_SEARCH_BUDGET
+        sha = hashlib.sha256
+        for nm in gen:
+            st["tried"] += 1
+            full = "#" + nm
+            t = sha(sha(full.encode()).digest()[:16]).digest()[0]
+            if t in tset and self._chan_verify(full, t) >= 2:
+                st["found"] = (st["found"] + [full])[-20:]
+                self.chan_ok[full] = 2
+                self.chan_cands[full] = now
+                self._chan_by_hash = None
+                self._chan_merge(full, t)
+                self.note(f"Experimental search named channel {t:02X}: {full}")
+                self._chan_gen = None   # the targets have changed
+                break
+            if st["tried"] % 2000 == 0 and time.monotonic() > end:
+                break
+        else:
+            self._chan_gen = None
+            st["done"] = now
+
+    def chan_search_view(self) -> dict:
+        st = self.__dict__.get("chan_search") or {}
+        return {"on": bool(self.cfg.get("find_channel_names")), "tried": st.get("tried", 0), "found": st.get("found", []),
+                "targets": len(st.get("targets") or []), "max_length": self.CHAN_SEARCH_MAXLEN}
 
     def _chan_code(self, chan: str, sender: str, day: str) -> str:
         """A short code for counting different senders on one channel today. Keyed with a random key that is
@@ -14060,6 +14254,63 @@ class SpamGuard:
                 "so it gets bot-safe protection: spam like links, junk and copied names is blocked, and bots are left "
                 "alone. If it's an ordinary channel, choose Block spam for it below")
 
+    def newname_advice(self, now: float) -> dict:
+        """For each channel you filter: how many brand-new names ordinarily arrive in one hold window (the busiest tenth
+        of the windows heard, counted from the messages kept), and a limit that sits well above it. Advice only; it
+        changes nothing. Worked out at most every five minutes, and only from at least six hours of messages."""
+        got = self.__dict__.get("_nn_adv")
+        if got and now - got[0] < 300:
+            return got[1]
+        span = 60 * int(self.cfg.get("newname_flood_minutes", 30))
+        evs = [e for e in self.events if e.channel in self.cfg["channels"] and e.sender not in ("?", "Unknown")]
+        lo = min((e.ts for e in evs), default=None)
+        hi = max((e.ts for e in evs), default=None)
+        names: dict[str, dict[str, float]] = collections.defaultdict(dict)
+        for e in evs:   # a name first heard inside the kept messages arrived here; earlier ones did not
+            h = self.sender_history.get(e.sender)
+            first = h["first"] if h else e.ts
+            if first >= lo:
+                names[e.channel].setdefault(e.sender, first)
+        out: dict[str, dict] = {}
+        if lo is not None and hi - lo >= 6 * 3600:
+            nb = max(1, int((hi - lo) // span))
+            for ch, nm in names.items():
+                buckets = [0] * nb
+                for t in nm.values():
+                    i = int((t - lo) // span)
+                    if 0 <= i < nb:
+                        buckets[i] += 1
+                p90 = sorted(buckets)[min(nb - 1, int(nb * 0.9))]
+                out[ch] = {"typical": p90, "suggest": max(8, min(60, 3 * p90))}
+        self._nn_adv = (now, out)
+        return out
+
+    def newname_guard_view(self, now: float) -> dict:
+        """Where the flood-of-new-names hold stands, for the Overview: off, waiting for enough people to be known,
+        or ready, with how many known people each filtered channel has and how long any hold there has run.
+        Counts only."""
+        mode = self.cfg.get("newname_flood_action", "hold")
+        total = sum(1 for k in self.known if self.is_known(k))
+        state = "off" if mode == "off" else "waiting" if total < self.NEWNAME_MIN_KNOWN else "ready"
+        chans = []
+        for ch in self.cfg["channels"]:
+            if ch in self.watch_channels or ch in self.botsafe_channels:
+                continue
+            b = self.blocks.get(f"newnames:{ch}")
+            held = round((now - b["created"]) / 60) if b and b["expires"] > now else None
+            here = self.newname_here.get(ch)
+            if held is None and here is None:
+                continue
+            chans.append({"channel": ch, "known_here": here, "held_minutes": held,
+                          "thin": here is not None and here < self.NEWNAME_CHAN_KNOWN,
+                          "thin_flood": now - self.newname_warned.get(ch + "|few", 0) < 3600})
+        adv = self.newname_advice(now)
+        for c in chans:
+            c.update(adv.get(c["channel"]) or {})
+        return {"mode": mode, "state": state, "known": total, "need": self.NEWNAME_MIN_KNOWN,
+                "need_here": self.NEWNAME_CHAN_KNOWN, "limit": int(self.cfg.get("newname_flood_names", 12)),
+                "advice": adv, "channels": chans[:20]}
+
     def _channels_heard_cached(self, now: float) -> list:
         got = getattr(self, "_chh_cache", None)
         if not got or now - got[0] > 60:
@@ -14070,6 +14321,7 @@ class SpamGuard:
         """Every channel heard in the last 30 days, busiest first over the last 7 days."""
         self._chan_tidy(now)
         days = [time.strftime("%Y-%m-%d", time.localtime(now - i * 86400)) for i in range(13, -1, -1)]
+        days30 = [time.strftime("%Y-%m-%d", time.localtime(now - i * 86400)) for i in range(29, -1, -1)]
         known = {channel_hash_byte(v): n for n, v in self.cfg["channels"].items()}
         out = []
         for e in self.chan_heard.values():
@@ -14090,8 +14342,15 @@ class SpamGuard:
                     alert = "names"
                 elif d1 >= 300 and d1 >= 5 * max(base, 20):
                     alert = "surge"
+            if alert and kind == "unnamed" and e["hash"] in known:
+                alert = None   # a channel you read now uses this tag: what is counted here is from before you added it
+            disp = name or f"Unnamed ({e['hash']:02X})"
+            dis = self.busy_dismissed.get(disp)
+            if alert and dis and dis[0] > now and d1 < 2 * max(dis[1], 1):
+                alert = None   # hidden for a week; it comes back early if the channel gets twice as busy again
             until = self.busy_hold.get(name) if name else None
-            out.append({"alert": alert, "busy_held": round(until) if until and until > now else None, "d1": d1 if alert else 0, "base": round(base) if alert else 0, "names_1d": nm if alert else 0,
+            out.append({"alert": alert, "hash": e["hash"], "spark30": [e["days"].get(dd, [0, 0])[0] for dd in days30],
+                        "dismissed": bool(dis and dis[0] > now), "busy_held": round(until) if until and until > now else None, "d1": d1 if alert else 0, "base": round(base) if alert else 0, "names_1d": nm if alert else 0,
                         "name": name or f"Unnamed ({e['hash']:02X})", "kind": kind, "d7": d7, "d30": d30,
                         "names_day": max([v[1] for k2, v in e["days"].items() if k2 in days[-7:]] or [0]),
                         "last": round(e["last"]), "spark": spark,
@@ -15385,7 +15644,7 @@ class SpamGuard:
                             "channel_messages": self.stats.get("channel_messages", 0),
                             "unreadable": self.stats.get("unreadable", 0)},
                 "direct_spam": direct,
-                "settings": settings, "meta": [m for m in SETTINGS_META if m["key"] not in hidden_settings()],
+                "settings": settings, "meta": _settings_meta(), "meta_hash": _settings_meta_hash(),
                 "presets": PRESETS,
                 "overridden": sorted(k for k in self.settings if k in META_BY_KEY),
                 "site": str(self.cfg.get("site_label") or (self.me or {}).get("name") or "")[:40],
@@ -15426,6 +15685,8 @@ class SpamGuard:
                 "trust_review": self._trust_review_rows(),
                 "to_review": self.to_review(), "to_review_stale": bool(getattr(self, "_review_count_failed", None)),
                 "channels_heard": self._channels_heard_cached(now),
+                "newname_guard": self.newname_guard_view(now),
+                "chan_search": self.chan_search_view(),
                 "channels_diag": self.__dict__.get("chan_diag"),
                 "held": [dict(h, time=time.strftime("%H:%M", time.localtime(h["ts"])))
                          for h in reversed(self.held)
@@ -16049,6 +16310,14 @@ class SpamGuard:
                 self.busy_hold.pop(name, None)
                 self.busy_since.pop(name, None)
                 msg = f"{name} is allowed. SpamGuard won't warn about it or hold it."
+            elif op == "busy_dismiss":
+                name = str(body.get("name") or "").strip()[:80]
+                if not name:
+                    raise ValueError("Which channel?")
+                now_d = time.time()
+                row = next((r for r in self.channels_heard(now_d) if r["name"] == name), None)
+                self.busy_dismissed[name] = [now_d + 7 * 86400, float(row["d1"]) if row else 0.0]
+                msg = f"Hidden for 7 days. It comes back sooner if {name} gets twice as busy again."
             elif op == "busy_unallow":
                 self.busy_allowed.discard(str(body.get("name") or ""))
                 msg = "SpamGuard will watch that channel again."
@@ -16206,7 +16475,14 @@ class SpamGuard:
                 self.dirty = True
                 msg = f"{name} stays bot-safe"
                 self.note(msg)
+            elif op == "chan_try":
+                res = self.chan_try_name(body.get("name"))
+                msg = res["message"]
             elif op == "remove_channel":
+                rm = str(body.get("name", "")).strip().lower()
+                if rm.startswith("#") and self.CHAN_NAME_RE.fullmatch(rm[1:]):
+                    self.chan_cands[rm] = time.time()   # a channel you took off is still tried against what is heard
+                    self._chan_by_hash = None
                 self.watch_channels.discard(str(body.get("name", "")))
                 self.botsafe_channels.discard(str(body.get("name", "")))
                 self.extra_channels.pop(str(body.get("name", "")), None)
@@ -16381,7 +16657,7 @@ ACTIONS = {"dismiss_link", "oh_advert_limit", "trust_review", "accept_signer", "
            "forget_path", "allow_hop", "unallow_hop", "allow_sender", "unallow_sender", "forget_known", "allow_text",
            "unallow_text", "spoofed", "botsafe_keep", "add_channel", "add_openhop_channel", "profile_save", "profile_import", "profile_apply", "profile_delete", "remove_channel", "clear_auto", "clear_suppressed", "fg_start_now", "fg_auto", "fg_relearn",
            "allow_origin", "unallow_origin", "lockdown", "reset_all", "clear_history", "clear_held", "clear_recent",
-           "hide_source", "label", "preview_now", "busy_allow", "busy_unallow"}
+           "hide_source", "label", "preview_now", "busy_allow", "busy_unallow", "busy_dismiss", "chan_try"}
 
 
 class QuietServer(ThreadingHTTPServer):
@@ -16633,6 +16909,10 @@ def make_handler(guard: SpamGuard):
                 guard.status_ms = round((time.monotonic() - t0) * 1000)
                 if out is None:
                     return self._send(503, {"error": "starting", "starting": True})
+                from urllib.parse import parse_qs, urlparse
+                have = (parse_qs(urlparse(self.path).query).get("m") or [""])[0]
+                if have and have == out.get("meta_hash") and "meta" in out:
+                    out = {k: v for k, v in out.items() if k != "meta"}   # the page already holds this copy
                 return self._send(200, out)
             if path == "/diagnostics":
                 return self._send(200, guard.diagnostics())

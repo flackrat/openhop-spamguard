@@ -90,6 +90,8 @@ if k2:
     k2 = g2.cfg["channels"]["#other"]
     for r in range(20):
         g2.known[f"Regular {r}"] = [time.time() - 12 * 86400, time.time() - 3600, 40]
+    for i in range(3):
+        m2.add(f"Regular {i}", f"chat on other number {i}", ["6E", "2F"], ago=1100 - 20 * i, key=k2)
     for i in range(14):
         m2.add(newname(), f"this is message{i}", ["C4", "9D", "E1"], ago=1000 - 30 * i, key=k2)
     g2.poll_once(); g2.poll_once(); g2.decide()
@@ -100,6 +102,7 @@ if k2:
 m4 = mock(); g4 = guard(m4, floodguard=False); g4.apply_settings({"mode": "protect"})
 for r in REGULARS + [f"Regular {i}" for i in range(20)]:
     g4.known[r] = [time.time() - 12 * 86400, time.time() - 3600, 40]
+for i in range(3): m4.add(f"Regular {i}", f"chat number {i} about lunch", ["6E", "2F"], ago=1700 - 20 * i)
 for i in range(14):
     nm = newname()
     for k in range(4):

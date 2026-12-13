@@ -196,7 +196,7 @@ def run(msgs, overrides: dict, channels: dict, quiet_step: float = 0, known_at_s
     scrambled = all(m["sender"].startswith("N-") for m in msgs[:50]) if msgs else False
     if scrambled:
         # Names were scrambled: use the scores worked out on the Pi from the real names.
-        sg.name_score = lambda name, pats: recorded.get(name, 0)
+        sg.name_score = lambda name, pats, punct=False: recorded.get(name, 0)
     state = os.path.join(tempfile.mkdtemp(prefix="sg-replay-"), "state.json")  # a private folder, not a guessable name
     # never the real state file or evidence log, whatever the settings say
     cfg = {"mode": "protect", "vary_limits": False, **overrides, "state_file": state, "evidence_log": False}

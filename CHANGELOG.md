@@ -15,6 +15,18 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.73.0
+
+Channel naming, clearer channel warnings and a closer check on the hold for new names. FloodGuard is unchanged (1.7.5).
+
+- **Unnamed channels:** a channel SpamGuard has no name or key for is now called unnamed, not private, because it may be a public #hashtag channel. Type a name on its row to check it: two of its messages must decrypt with that name before it is named. A channel you remove is remembered as a name to try.
+- **Busy-channel notice:** it can be hidden for seven days, and comes back sooner if the channel gets twice as busy.
+- **Channels page:** a 30-day graph for unnamed and busy channels, a "Surging now" filter, and for each channel you filter a note on how many new names ordinarily arrive against the limit for the new-names hold.
+- **Experimental, off by default: try to find the names of busy unnamed channels.** It tries short names in the background, a few seconds at a time, and names a channel only when its messages decrypt cleanly. It never holds or blocks anything.
+- **New-names hold:** also needs a few people SpamGuard knows to have spoken on that channel, the Overview says what the hold covers and how long it has run, and newcomers held this way are counted apart from spam.
+- **People:** a filter for names written alike, the look of a flood of disposable names.
+- **Campaigns:** the repeater codes an entry came through open the Spam sources map.
+
 ## v6.72.0
 
 Trust prompt fixes, review-page clarity and a hold for floods of brand-new names. FloodGuard is unchanged (1.7.5).
