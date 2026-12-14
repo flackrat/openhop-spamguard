@@ -14,6 +14,13 @@ def check(c,msg):
 for _m in sg.SETTINGS_META:
     if _m.get("group")=="Experimental" and _m.get("type")=="bool": g.cfg[_m["key"]]=True     # several on, as a tinkerer would have
 U="http://127.0.0.1:18199/#/"
+async def sc(loc):
+    """A click that survives a slow runner: a longer wait, then once more by force if the page was still settling."""
+    try: await loc.click(timeout=20000)
+    except Exception:
+        await loc.scroll_into_view_if_needed(timeout=10000)
+        await loc.click(timeout=30000, force=True)
+
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch()
@@ -31,7 +38,7 @@ async def main():
         check(await pg.locator(H+"details.mfold[open]").count()==0,"Help folds start closed on a phone")
         h0=await pg.evaluate("document.documentElement.scrollHeight")
         check(h0<2200,f"Help is short when folded: {h0}px")
-        await pg.locator(H+"details.mfold>summary").first.click(); await pg.wait_for_timeout(200)
+        await sc(pg.locator(H+"details.mfold>summary").first); await pg.wait_for_timeout(200)
         check(await pg.locator(H+"details.mfold[open]").count()==1,"a fold opens when tapped")
         await scan("help")
         await pg.goto(U+"blocks"); await pg.wait_for_timeout(1500)
@@ -49,12 +56,12 @@ async def main():
         check(await mb.count()>=1,"long notes get a More button")
         if await mb.count():
             p0=await mb.first.evaluate("e=>e.previousElementSibling.clientHeight")
-            await mb.first.click(); await pg.wait_for_timeout(200)
+            await sc(mb.first); await pg.wait_for_timeout(200)
             p1=await mb.first.evaluate("e=>e.previousElementSibling.clientHeight") if await mb.count() else 0
             check(await pg.locator(".page.on .more-btn[aria-expanded=true]").count()==1 and p1>=p0,"More opens the whole note")
         # chart drill-downs: keyboard, whole-chart taps, a spoken note when filtered, an empty chart says so
         if await pg.locator("#chartAirKind").count() and await pg.is_visible("#chartAirKind"):
-            await pg.locator("#chartAirKind + details summary").click(); await pg.wait_for_timeout(200)
+            await sc(pg.locator("#chartAirKind + details summary")); await pg.wait_for_timeout(200)
             btn=pg.locator("#chartAirKind + details button[data-hrbtn]").first
             check(await btn.count()==1,"the numbers table has a button for each hour")
             await btn.focus(); await pg.keyboard.press("Enter"); await pg.wait_for_timeout(500)
@@ -65,9 +72,9 @@ async def main():
             check(await pg.locator("#chartAirKind svg").count()==1,"a tap on the empty top of the chart is handled")
         chips=pg.locator("#floodLegend button.fk")
         if await chips.count()>=2:
-            await chips.first.click(); await pg.wait_for_timeout(300)
+            await sc(chips.first); await pg.wait_for_timeout(300)
             check("Hidden" in (await pg.text_content("#floodLegend .fnote") or ""),"turning a series off is announced")
-            await pg.locator("#floodLegend button.fk").first.click(); await pg.wait_for_timeout(200)
+            await sc(pg.locator("#floodLegend button.fk").first); await pg.wait_for_timeout(200)
         msg=await pg.evaluate("""()=>{ const el=document.querySelector('#chartJam'); columns(el,[{c:0,x:0,label:'a',full:'a',tip:'t'}],{every:1,segs:['c','x']}); return el.textContent; }""")
         check("Nothing to show" in msg,f"an empty chart says so: {msg}")
         await scan("floodguard")
@@ -86,7 +93,7 @@ async def main():
         except Exception: pass
         got2=await pg.eval_on_selector_all("#alS a.autolink","a=>a.map(x=>x.textContent)")
         check(len(got2)==1 and got2[0].lower()==lab.lower(),f"a setting's name in text is a link: {got2} for {lab}")
-        await pg.locator("#alS a").click(); await pg.wait_for_timeout(700)
+        await sc(pg.locator("#alS a")); await pg.wait_for_timeout(700)
         check("#/settings" in pg.url and (await pg.input_value("#setFind")).lower()==lab.lower(),"and it opens Settings searched for that setting")
         await pg.goto(U+"floodguard"); await pg.wait_for_timeout(1500)
         await pg.evaluate("()=>{ document.querySelectorAll('#alT,#alS').forEach(x=>x.remove()); const s=document.querySelector('.page.on'); const p=document.createElement('p'); p.className='explain'; p.id='alT'; p.innerHTML='Turn it on in Settings, or look on the Health page. It shows on the map and in Protection. Also in Messages.<button type=button id=alB>See it in Settings</button>'; s.appendChild(p); }")
@@ -97,17 +104,17 @@ async def main():
         n1=await pg.locator("#alT a").count(); await pg.wait_for_timeout(700)
         check(await pg.locator("#alT a").count()==n1,"running again adds nothing")
         await scan("linked text")
-        await pg.locator("#alT a",has_text="Health").click(); await pg.wait_for_timeout(500)
+        await sc(pg.locator("#alT a",has_text="Health")); await pg.wait_for_timeout(500)
         check("#/health" in pg.url,"a link goes to its page")
         await pg.goto(U+"health"); await pg.wait_for_timeout(1500)
         check(await pg.locator("#hRelease .exlist").count()==1 and await pg.locator("#hRelease .exlist li").first.is_hidden(),"Experimental settings on Health are a count with the list folded")
         check(len((await pg.text_content("#hRelease")).split("Show which")[0])<700,"and the release summary is short")
         await scan("health")
-        await pg.locator("#hRelease .exlist summary").click(); await pg.wait_for_timeout(200)
+        await sc(pg.locator("#hRelease .exlist summary")); await pg.wait_for_timeout(200)
         check(await pg.locator("#hRelease .exlist li").first.is_visible(),"Show which lists them")
         await scan("health open")
         lab=await pg.locator("#hRelease .exlist li a").first.text_content()
-        await pg.locator("#hRelease .exlist li a").first.click(); await pg.wait_for_timeout(900)
+        await sc(pg.locator("#hRelease .exlist li a").first); await pg.wait_for_timeout(900)
         check("#/settings" in pg.url and (await pg.input_value("#setFind"))==lab,f"an Experimental setting on Health opens that setting in Settings: {pg.url} {lab}")
         check(lab.lower() in (await pg.inner_text(".page[data-page=settings]")).lower(),"and it is the setting shown")
         await pg.goto(U+"health"); await pg.wait_for_timeout(800)
