@@ -83,7 +83,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.74.0"
+VERSION = "6.75.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.5"
@@ -3026,6 +3026,8 @@ class SpamGuard:
         self.last_verify = 0.0
         self.self_heals = 0
         self._last_save = 0.0
+        self._save_lock = threading.Lock()         # one state writer at a time, and the check of which save is newest
+        self._written_seq = 0                      # the newest save number that has reached the card
         self.clusters: dict[int, dict] = {}
         # Learnt network shape: route -> [first_seen, last_seen, good, bad]; hash -> last time it relayed
         self.routes: dict[str, list] = {}
@@ -3467,6 +3469,10 @@ class SpamGuard:
                     if not os.path.exists(keep):
                         shutil.copy2(p, keep)
                 self._apply_state(st)
+                try:
+                    self._loaded_gap_h = max(0.0, (time.time() - os.path.getmtime(p)) / 3600)   # how long SpamGuard was off
+                except OSError:
+                    self._loaded_gap_h = 0.0
                 self._state_newer = sch if sch > STATE_SCHEMA else None
             except FileNotFoundError:
                 continue
@@ -3632,6 +3638,7 @@ class SpamGuard:
             self.chan_who = {str(c)[:64]: {str(n)[:64]: [float(x[0]), int(x[1]), float(x[2])] for n, x in list(v.items())[:self.CHAN_WHO_MAX]
                                            if isinstance(x, list) and len(x) == 3}
                              for c, v in list(cw.items())[:200] if isinstance(v, dict)}
+            self._chan_who_prune(now)   # names unheard for a long time are gone after a restart too
         cc = st.get("chan_cands")
         if isinstance(cc, dict):
             self.chan_cands = {str(k)[:32].lower(): float(v) for k, v in list(cc.items())[:300]
@@ -3844,8 +3851,16 @@ class SpamGuard:
             return   # failed a moment ago (card full or read-only?): try again shortly rather than on every check
         path = (self.cfg.get("state_file") or self.file_cfg.get("state_file", DEFAULT_CONFIG["state_file"])) + ".gz"
         important = self._important
+        th = getattr(self, "_save_thread", None)
+        if not final and th is not None and th.is_alive():
+            # the card is still busy with the last copy: don't wait for it on the checking loop. This save is
+            # simply tried again shortly, and whichever copy goes next holds everything up to date.
+            self._important = self._important or force
+            self.saves_deferred = getattr(self, "saves_deferred", 0) + 1
+            return
         t_save = time.monotonic()
         try:
+            self._chan_who_prune(now)
             d = self.state_dict()
             t_built = time.monotonic()
             d["save_seq"] = 0
@@ -3871,13 +3886,11 @@ class SpamGuard:
         prev_last = self._last_save
         self._last_save = now
         self._important = False
-        job = (path, raw, digest, parts, important, now, prev_last)
+        job = (path, raw, digest, parts, important, now, prev_last, self.save_seq)
         if force or final or not self.SAVE_ASYNC:
-            self._save_join()
-            self._write_state(*job)
+            self._write_state(*job, wait=60 if final else 5)
         else:
             # a routine save is compressed and written by a helper thread, so the checks and the page are not held up
-            self._save_join()
             self._save_thread = threading.Thread(target=self._write_state, args=job, daemon=True, name="sg-save")
             self._save_thread.start()
 
@@ -3889,14 +3902,29 @@ class SpamGuard:
         if th is not None and th.is_alive():
             th.join(60)
 
-    def _write_state(self, path, raw, digest, parts, important, now, prev_last=0.0) -> None:
-        """Compress and write one copy of the state: to a temporary file, on the card, then swapped in."""
+    def _write_state(self, path, raw, digest, parts, important, now, prev_last=0.0, seq=0, wait=None) -> None:
+        """Compress and write one copy of the state: to a temporary file, on the card, then swapped in. Only one
+        copy is written at a time, and a copy older than one already on the card is dropped, so a slow card can
+        never put an older state over a newer one."""
         t0 = time.monotonic()
+        if not self._save_lock.acquire(timeout=wait if wait is not None else -1):
+            log.warning("Could not save state: an earlier save is still being written")
+            self._important = self._important or important
+            self._last_save = prev_last
+            self._save_failed_at, self._save_error = now, "an earlier save is still being written"
+            self._save_failures = getattr(self, "_save_failures", 0) + 1
+            return
+        tmp = f"{path}.{seq}.tmp"
         try:
+            if seq and seq <= self._written_seq:
+                self.saves_stale = getattr(self, "saves_stale", 0) + 1   # a newer copy is already on the card
+                return
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            tmp = path + ".tmp"
-            if os.path.lexists(tmp):
-                os.remove(tmp)
+            for old in glob.glob(glob.escape(path) + ".*.tmp") + [path + ".tmp"]:   # left by a stopped write
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
             data = gzip.compress(raw, compresslevel=self.SAVE_LEVEL, mtime=0)   # about a fifth of the size: far less written
             t1 = time.monotonic()
             self.state_bytes = (len(raw), len(data))
@@ -3908,6 +3936,7 @@ class SpamGuard:
             if os.path.exists(path):
                 os.replace(path, path + ".bak")   # the last good copy, in case this one is ever damaged
             os.replace(tmp, path)
+            self._written_seq = max(self._written_seq, seq)
             try:   # and the rename itself on the card, so a power cut straight after can't undo it
                 dfd = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
                 try:
@@ -3918,11 +3947,17 @@ class SpamGuard:
                 pass
         except Exception as e:
             log.warning("Could not save state: %s", e)
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
             self._important = self._important or important   # still to be saved: try again soon
             self._last_save = prev_last   # a failed save is not a save
             self._save_failed_at, self._save_error = now, str(e)[:200]
             self._save_failures = getattr(self, "_save_failures", 0) + 1
             return
+        finally:
+            self._save_lock.release()
         t2 = time.monotonic()
         parts.update({"zip_ms": round((t1 - t0) * 1000), "write_ms": round((t2 - t1) * 1000), "skipped": False})
         self.save_parts = parts
@@ -9025,6 +9060,9 @@ class SpamGuard:
                             3600) - 60   # the link-campaign check looks back an hour
         while self.events and self.events[0].ts < horizon:
             self.events.popleft()
+        while len(self.events) > self.EVENTS_MAX:   # a burst far beyond any real hour: memory and work stay bounded
+            self.events.popleft()
+            self.events_capped = now
         # Forget a name a day after it was last heard, not a day after it was first heard: a regular who is
         # still chatting must not turn back into a newcomer at the 24-hour mark.
         for s in [s for s, h in self.sender_history.items() if float(h.get("last") or h["first"]) < now - 86400]:
@@ -13135,13 +13173,19 @@ class SpamGuard:
     def _sync_report(self, now: float) -> Optional[dict]:
         """Rule writes in the last day: how many, how many rules each wrote and how many of those had changed, and
         the time they took. Counts only."""
+        since = self.__dict__.get("started") or 0
         rows = [r for r in (self.__dict__.get("sync_log") or []) if r["t"] > now - 86400]
         if not rows:
             return None
         n = len(rows)
-        return {"writes": n, "rules": rows[-1]["rules"], "changed_avg": round(sum(r["changed"] for r in rows) / n, 1),
-                "changed_last": rows[-1]["changed"], "write_ms_avg": round(sum(r["write_ms"] for r in rows) / n),
-                "read_ms_avg": round(sum(r["read_ms"] for r in rows) / n), "kb": round(rows[-1]["bytes"] / 1024)}
+        later = [r for r in rows if not r.get("first")]   # changes are counted from the second write on
+        return {"writes": n, "rules": rows[-1]["rules"],
+                "changed_avg": round(sum(r["changed"] for r in later) / len(later), 1) if later else None,
+                "changed_last": rows[-1]["changed"] if not rows[-1].get("first") else None,
+                "write_ms_avg": round(sum(r["write_ms"] for r in rows) / n),
+                "read_ms_avg": round(sum(r["read_ms"] for r in rows) / n), "kb": round(rows[-1]["bytes"] / 1024),
+                "since_start_hours": round(max(0.0, (now - since) / 3600), 1) if since else None,
+                "failed": int(self.__dict__.get("sync_failed", 0))}
 
     def request_sync(self) -> None:
         """After a change on the page: save and write the rules as soon as possible. With the main loop running
@@ -13170,16 +13214,21 @@ class SpamGuard:
             return False
         pe, n_ours, n_user = plan
         t_get = time.monotonic()
-        self._api("POST", "/api/policy", {"policy_engine": pe})
+        try:
+            self._api("POST", "/api/policy", {"policy_engine": pe})
+        except Exception:
+            self.sync_failed = self.__dict__.get("sync_failed", 0) + 1   # counted for Health, then handled as before
+            raise
         t_post = time.monotonic()
         try:   # report only: how many of SpamGuard's rules differ from the last write, and where the time goes
             mine = {str(r.get("id")): hashlib.blake2b(json.dumps(r, sort_keys=True).encode(), digest_size=8).hexdigest()
                     for r in (pe.get("rules") or []) if isinstance(r, dict) and self.is_our_rule(r)}
             prev = self.__dict__.get("_last_written_rules")
-            changed = len(mine) if prev is None else sum(1 for k, v in mine.items() if prev.get(k) != v) + sum(1 for k in prev if k not in mine)
+            first = prev is None   # the first write after a start sets the baseline: it is not a change
+            changed = 0 if first else sum(1 for k, v in mine.items() if prev.get(k) != v) + sum(1 for k in prev if k not in mine)
             self._last_written_rules = mine
             self.sync_log = (self.__dict__.get("sync_log") or [])[-199:] + [
-                {"t": time.time(), "rules": len(mine), "changed": changed, "read_ms": round((t_get - t0) * 1000),
+                {"t": time.time(), "rules": len(mine), "changed": changed, "first": first, "read_ms": round((t_get - t0) * 1000),
                  "write_ms": round((t_post - t_get) * 1000), "bytes": len(json.dumps(pe))}]
         except Exception:
             pass
@@ -14109,6 +14158,22 @@ class SpamGuard:
         return True
 
     CHAN_WHO_MAX = 1500
+    EVENTS_MAX = 60000   # recent messages kept in memory at most, whatever the burst
+    CHAN_WHO_DAYS = 90   # a name not heard on a channel for this long is forgotten there (a record only)
+
+    def _chan_who_prune(self, now: float) -> int:
+        """Forget names not heard on a channel for CHAN_WHO_DAYS, and channels left empty. Counts how many went."""
+        cut = now - self.CHAN_WHO_DAYS * 86400
+        gone = 0
+        for ch in list(self.chan_who):
+            who = self.chan_who[ch]
+            old = [n for n, r in who.items() if r[2] < cut]
+            for n in old:
+                del who[n]
+            gone += len(old)
+            if not who:
+                del self.chan_who[ch]
+        return gone
 
     def _chan_record(self, e, ts: float) -> None:
         """Record only: who has spoken on each channel you read (a count and when), and how many names are new there each
@@ -14470,7 +14535,7 @@ class SpamGuard:
                 if 0 <= i < nb:
                     buckets[i] += 1
             p90 = sorted(buckets)[min(nb - 1, int(nb * 0.9))]
-            out[ch] = {"typical": p90, "suggest": max(8, min(60, 3 * p90))}
+            out[ch] = {"typical": p90, "suggest": max(8, min(60, 3 * p90)), "sample": len(nm), "hours": round((hi - lo) / 3600, 1)}
         self._nn_adv = (now, out)
         return out
 
@@ -14992,6 +15057,10 @@ class SpamGuard:
                 "bytes_written": getattr(self, "bytes_written", 0), "sync_report": self._sync_report(now),
                 "status_sizes_kb": getattr(self, "status_sizes", None), "status_built_ms": getattr(self, "status_built_ms", None),
                 "status_parts": dict(sorted((getattr(self, "status_parts", None) or {}).items(), key=lambda kv: -kv[1])[:8]),
+                "saves_deferred": getattr(self, "saves_deferred", 0), "saves_stale": getattr(self, "saves_stale", 0),
+                "records": {"channel_names": sum(len(v) for v in self.chan_who.values()), "channels_counted": len(self.chan_who),
+                            "messages_in_memory": len(self.events), "messages_cap": self.EVENTS_MAX},
+                "history_gaps": self.history_gaps(now),
                 "sync_ms": getattr(self, "sync_ms", None), "restored_from_backup": bool(getattr(self, "_restored_from_backup", False)),
                 "jobs_failing": sorted(k for k, f in (getattr(self, "task_fails", None) or {}).items() if f["n"] >= 5),
                 "released_week": sum(1 for k, v in self.labels.items() if v == "not_spam" and float(self.label_at.get(k) or 0) > now - 7 * 86400),
@@ -14999,7 +15068,24 @@ class SpamGuard:
                 and os.path.exists("/etc/systemd/system/openhop-spamguard-update.path"),
                 "fresh": self.freshness(now), **sysr}
 
-    DIAG_HEALTH = ("check_ms", "cpus", "disk_free_mb", "engine_off", "errors_hour", "evidence_mb", "jobs_failing", "kind",
+    def history_gaps(self, now: float) -> list:
+        """Plain reasons the history on the page may be incomplete: a damaged or missing save, time spent stopped,
+        no packets from openHop, or a burst so large that old messages were set aside. Report only."""
+        out = []
+        if getattr(self, "_state_unreadable", False):
+            out.append("Saved data could not be read, so history starts from the last start.")
+        elif getattr(self, "_restored_from_backup", False) and now - self.started < 7 * 86400:
+            out.append("Started from the last good copy, so the last few minutes before that start may be missing.")
+        gap = getattr(self, "_loaded_gap_h", 0.0)
+        if gap >= 1 and now - self.started < 86400:
+            out.append(f"SpamGuard was stopped for about {round(gap)} hour{'s' if round(gap) != 1 else ''} before the last start; nothing was counted then.")
+        if getattr(self, "openhop_down_since", None) and now - self.openhop_down_since > 120:
+            out.append("openHop has not been answering, so messages since then are not counted yet.")
+        if now - getattr(self, "events_capped", 0) < 3600:
+            out.append("A very large burst of messages arrived; the oldest were set aside to keep memory in check.")
+        return out
+
+    DIAG_HEALTH = ("saves_deferred", "saves_stale", "records", "history_gaps", "check_ms", "cpus", "disk_free_mb", "engine_off", "errors_hour", "evidence_mb", "jobs_failing", "kind",
                    "live_feed", "load", "mem_avail_pct", "openhop_lag_s", "openhop_ms", "openhop_ok", "openhop_service",
                    "pi_uptime", "released_week", "restarts", "restored_from_backup", "rss_mb", "rules_expected",
                    "rules_seen", "save_failures", "save_ms", "save_parts", "sync_report", "status_parts", "status_sizes_kb", "status_built_ms", "saves_skipped", "saves_written", "bytes_written",
