@@ -41,7 +41,18 @@ for i in range(6):
 msgs.sort(key=lambda m: m["ts"])
 caught, g = R.run(msgs, {"newname_flood_action": "hold", "newname_flood_names": 12}, {}, quiet_step=60, known_at_start=True)
 keys = set(g.blocks)
-check(any(k.startswith("newnames:") for k in keys) or True, "run completes")
+check("newnames:#zzalpha" in keys, f"the flood on #zzalpha is held, and the hold is on #zzalpha: {sorted(keys)}")
+held_alpha = [m for i, m in enumerate(msgs) if m["channel"] == "#zzalpha" and m["text"].startswith("Offer number") and caught.get(f"r{i}", (None,))[0]]
+check(held_alpha, f"the flood messages on #zzalpha are held: {len(held_alpha)}")
+# the same log with the hold switched off must hold none of it: proves this test notices detection
+caught_off, g_off = R.run(msgs, {"newname_flood_action": "off"}, {}, quiet_step=60, known_at_start=True)
+check("newnames:#zzalpha" not in g_off.blocks, "with the hold off there is no hold on #zzalpha")
+off_alpha = [m for i, m in enumerate(msgs) if m["channel"] == "#zzalpha" and m["text"].startswith("Offer number") and caught_off.get(f"r{i}", (None,))[0] and caught_off[f"r{i}"][1] == "newnames"]
+check(not off_alpha, "and none of the flood is held by the new-names hold")
+# a flood on #zzbeta only (the other way round): alpha's rule does not hold it
+flip = [dict(m, channel=("#zzbeta" if m["channel"] == "#zzalpha" and m["text"].startswith("Offer number") else m["channel"])) for m in msgs]
+caught_f, g_f = R.run(flip, {"newname_flood_action": "hold"}, {}, quiet_step=60, known_at_start=True)
+check("newnames:#zzbeta" in g_f.blocks and "newnames:#zzalpha" not in g_f.blocks, f"a flood on #zzbeta holds #zzbeta, not #zzalpha: {sorted(k for k in g_f.blocks if k.startswith('newnames:'))}")
 check("newnames:#zzbeta" not in keys, f"no hold on the channel with no flood: {sorted(keys)}")
 held_beta = [m for i, m in enumerate(msgs) if m["channel"] == "#zzbeta" and caught.get(f"r{i}", (None,))[0]]
 check(not held_beta, f"ordinary chat on the other channel is not held: {len(held_beta)}")
@@ -51,5 +62,10 @@ msgs2 = [dict(m, channel=("Hertford Private" if m["channel"] == "#zzbeta" else m
 caught2, g2 = R.run(msgs2, {"newname_flood_action": "hold"}, {}, quiet_step=60, known_at_start=True)
 check("Hertford Private" in g2.cfg["channels"], "a named private channel gets its own stand-in key")
 check("newnames:Hertford Private" not in g2.blocks, "and a flood elsewhere does not hold it")
+# a channel with no protection configured (not read at all) inherits no hold
+msgs3 = [dict(m, channel=("#zzquiet" if m["channel"] == "#zzbeta" else m["channel"])) for m in msgs]
+caught3, g3 = R.run(msgs3, {"newname_flood_action": "hold"}, {}, quiet_step=60, known_at_start=True)
+held_quiet = [m for i, m in enumerate(msgs3) if m["channel"] == "#zzquiet" and caught3.get(f"r{i}", (None,))[0]]
+check("newnames:#zzquiet" not in g3.blocks and not held_quiet, "a third channel with no flood inherits no hold")
 print("ok" if not fail else "FAILED", ok, "checks passed", fail, "failed")
 sys.exit(1 if fail else 0)
