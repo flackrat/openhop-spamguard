@@ -124,7 +124,7 @@ ul.q-list>li.sel{background:var(--signal-tint)}
 .ch-rank{color:var(--soft);font-variant-numeric:tabular-nums;text-align:right;align-self:start;padding-top:2px}
 .ch-main{flex:1;min-width:0}.ch-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .ch-bar{height:8px;border-radius:4px;background:var(--line);margin:6px 0 4px;overflow:hidden}.ch-bar i{display:block;height:100%;border-radius:4px;background:var(--heat2)}
-.ch-spark{color:var(--soft)}.ov-more{margin:6px 0 0;font-size:0.875rem}.ov-more summary{cursor:pointer;color:var(--soft)}.ov-more p{margin:6px 0 0}
+.ch-spark{color:var(--soft)}.ov-more{margin:6px 0 0;font-size:0.875rem;color:var(--soft)}.ov-more b{color:var(--ink);font-weight:600}
 .ch-big{display:block;width:100%;max-width:380px;height:auto;color:var(--soft);margin:6px 0 2px}.ch-try{margin:6px 0 0;gap:8px}.ch-try input{max-width:11em}.ov-btns{display:flex;flex-direction:column;gap:6px}.ch-prot{min-height:32px;padding:0 10px;font-size:.8125rem;margin-left:auto}
 .q-badge{font-size:0.75rem;font-weight:650;padding:3px 9px;border-radius:var(--r-pill,999px);white-space:nowrap}
 .q-stopped{background:var(--signal-tint);color:var(--signal-text)}
@@ -483,6 +483,14 @@ main{min-width:0}
 body.advanced .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (min-width:1300px){.kpis,body.advanced .kpis{grid-template-columns:repeat(var(--n,6),minmax(0,1fr))}}
 @media (max-width:560px){.kpis,body.advanced .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Wider screens too: the four plain answers come straight after the headline, then the controls, then the detail. */
+@media (min-width:561px){
+  .page[data-page=overview].on{display:flex;flex-direction:column}
+  .page[data-page=overview] > *{order:3}
+  .page[data-page=overview] > .hero,.page[data-page=overview] > [id$=Callout],.page[data-page=overview] > #chHint{order:0}
+  .page[data-page=overview] > #plainSec{order:1}
+  .page[data-page=overview] > .controls{order:2}
+}
 /* Phones: the numbers first, less reading. Mode and Sensitivity move below the tiles and lose their
    explanations (the buttons say enough; the full text is on wider screens and in Help). */
 @media (max-width:560px){
@@ -563,7 +571,7 @@ body.advanced .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
 .mp-list{list-style:none;margin:6px 0;padding:0}
 .mp-c{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 8px}
 .mp-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.mp-c .tag{white-space:normal;max-width:100%}
-.map-about{margin:0 0 8px}.map-about summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--soft);font-size:.8125rem}
+.map-about{margin:0 0 8px;font-size:.8125rem}.map-about b{color:var(--ink);font-weight:600}
 .map-lbl{background:var(--panel);color:var(--ink);border:1px solid var(--line);font-size:.75rem;padding:1px 6px;box-shadow:none}
 @media (max-width:900px){.map-wrap{grid-template-columns:minmax(0,1fr)}.map{height:clamp(300px,58vh,560px)}.map-side{max-height:none}}
 .map{position:relative;z-index:0;isolation:isolate}
@@ -828,7 +836,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
     <a href="#/messages" data-nav="messages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg><span>Messages</span><b class="badge" id="nb-messages"></b></a><a href="#/blocks" data-nav="blocks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5zM8 12l8 0"/></svg><span>Blocks</span><b class="badge" id="nb-blocks"></b></a><a href="#/floodguard" data-nav="floodguard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10c1.5-1.3 3-1.3 4.5 0s3 1.3 4.5 0 3-1.3 4.5 0 3 1.3 4.5 0M3 15c1.5-1.3 3-1.3 4.5 0s3 1.3 4.5 0 3-1.3 4.5 0 3 1.3 4.5 0"/></svg><span>FloodGuard</span><b class="badge" id="nb-floodguard"></b></a></div></div>
 
   <div class="grp"><button class="grp-h" aria-expanded="true">Insight</button><div class="grp-b">
-    <a href="#/people" data-nav="people"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5M16 5.2a3 3 0 0 1 0 5.6M18 14.3c1.8.7 3 2.300 3 4.700"/></svg><span>People</span><b class="badge" id="nb-people"></b></a><a href="#/sources" data-nav="sources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5"/></svg><span>Spam sources</span><b class="badge" id="nb-sources"></b></a><a class="adv-nav" href="#/activity" data-nav="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18"/></svg><span>Logs</span><b class="badge" id="nb-activity"></b></a></div></div>
+    <a href="#/people" data-nav="people"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5M16 5.2a3 3 0 0 1 0 5.6M18 14.3c1.8.7 3 2.300 3 4.700"/></svg><span>People</span><b class="badge" id="nb-people"></b></a><a href="#/sources" data-nav="sources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5"/></svg><span>Spam sources</span><b class="badge" id="nb-sources"></b></a><a class="adv-nav" href="#/activity" data-nav="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18"/></svg><span>Activity</span><b class="badge" id="nb-activity"></b></a></div></div>
 
   <div class="grp"><button class="grp-h" aria-expanded="true">System</button><div class="grp-b">
     <a href="#/channels" data-nav="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg><span>Settings</span><b class="badge" id="nb-settings"></b></a><a href="#/health" data-nav="health"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span>Health</span><b class="badge" id="nb-health"></b></a><a href="#/help" data-nav="help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v.01M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7v.5M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20"/></svg><span>Help</span><b class="badge" id="nb-help"></b></a></div></div>
@@ -1064,7 +1072,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 <section>
   <h2>Spam sources</h2>
   <p class="lead">Where spam entered the mesh, last 7 days. A dot is the first repeater that passed spam on. Choose a dot or a row in the list for the evidence and to see where the sender can be: within that repeater's hearing.</p>
-  <details class="map-about"><summary>How sure is each place?</summary><p class="explain">Places are estimates. Routes name repeaters by a short code that several repeaters can share, and a repeater can advertise any location, so “How sure” says how far to trust each one.</p></details>
+  <p class="map-about explain"><b>How sure is each place?</b> Places are estimates. Routes name repeaters by a short code that several repeaters can share, and a repeater can advertise any location, so “How sure” says how far to trust each one.</p>
   <div class="map-ctl">
     <label class="switch"><input type="checkbox" id="mapSenders" checked> Show repeat spammers</label>
     <label class="switch"><input type="checkbox" id="mapCopies" checked> Show copied names</label>
@@ -1462,7 +1470,7 @@ function renderTop(d){
   const max=Math.max(1,...sm.by_hour);
   const bars=sm.by_hour.map((v,i)=>`<i class="${v?"":"zero"}" style="height:${v?Math.max(8,v/max*100):4}%" title="${v} caught, ${23-i} h ago"></i>`).join("");
   const subMore=sub.slice(subBase.length).trim(); sub=subBase;
-  $("#hero").innerHTML=`<h1>${esc(h1)}</h1><p>${esc(sub)}</p>`+(subMore?`<details class="ov-more"><summary>Also in the last 24 hours</summary><p>${esc(subMore)}</p></details>`:"");
+  $("#hero").innerHTML=`<h1>${esc(h1)}</h1><p>${esc(sub)}</p>`+(subMore?`<p class="ov-more"><b>Also in the last 24 hours:</b> ${esc(subMore)}</p>`:"");
 
   let b="";
   if(d.service&&d.service.state==="bad") b+=`<div class="banner bad"><b>SpamGuard needs attention.</b>${esc(d.service.problems[0])}</div>`;
@@ -1763,9 +1771,9 @@ function renderHealth(d){
       st("Engines",`${esc(by("mode").text||"–")}; FloodGuard ${esc((by("floodguard").text||"–").toLowerCase())}`)+
       st("Repeater adverts",(d.advert_check||{}).on?`Signatures checked${(d.advert_check||{}).ignored?`, ${fmtN(d.advert_check.ignored)} forged ignored`:""}`:((d.advert_check||{}).state==="off"?"Signature checking is switched off, so adverts are taken as sent":"Signatures can't be checked here (a library is missing), so adverts are taken as sent"))+
       st("Saving what it learnt",h.save_ms!=null?`${fmtN(h.save_ms)} ms, last save fine`:"–")+
-      (ex.length?`<div class="wide"><dt>Experimental settings on</dt><dd>${ex.length}<details class="exlist"><summary>Show which</summary><ul>${ex.map(x=>`<li><a href="#/settings" class="quietlink" onclick="return openSettings(${esc(JSON.stringify(x))})" aria-label="Change setting: ${esc(x)}">${esc(x)}</a></li>`).join("")}</ul></details></dd></div>`:st("Experimental settings on","None"))+
+      (ex.length?`<div class="wide"><dt>Experimental settings on</dt><dd>${ex.length}${(lk=>ex.length>3?`<details class="exlist"><summary>Show which</summary><ul>${ex.map(x=>`<li>${lk(x)}</li>`).join("")}</ul></details>`:`: ${ex.map(lk).join(", ")}`)(x=>`<a href="#/settings" class="quietlink" onclick="return openSettings(${esc(JSON.stringify(x))})" aria-label="Change setting: ${esc(x)}">${esc(x)}</a>`)}</dd></div>`:st("Experimental settings on","None"))+
       st("Warnings",warn?`<a href="#/" class="quietlink">${warn} to look at</a> (below and in Protection)`:"None")+
-      st("History",ql.from==="memory"?`<a href="#/evidence" class="quietlink">Incomplete</a>: the evidence log is off, so reports only cover what is still in memory`:since&&now-since<7*86400?"Counting since "+new Date(since*1000).toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+", so weekly figures are partial":"Complete for the last 7 days"); }
+      st("History",(h.history_gaps||[]).length?`Incomplete: ${(h.history_gaps||[]).map(esc).join(" ")}`:ql.from==="memory"?`<a href="#/evidence" class="quietlink">Incomplete</a>: the evidence log is off, so reports only cover what is still in memory`:since&&now-since<7*86400?"Counting since "+new Date(since*1000).toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+", so weekly figures are partial":"Complete for the last 7 days"); }
   const rules=h.rules_expected==null?"–":(h.rules_seen===h.rules_expected?`${h.rules_expected}, all in place`:`${h.rules_seen} of ${h.rules_expected}`);
   $("#hStats").innerHTML=
     st("openHop", h.openhop_ok?`answering${h.openhop_ms!=null?" ("+h.openhop_ms+" ms)":""}`:"not answering")+
@@ -1799,7 +1807,7 @@ function renderHealth(d){
     st("Where a save's time goes", h.save_parts&&!h.save_parts.skipped?`gather ${fmtN(h.save_parts.build_ms)}, write out ${fmtN(h.save_parts.dump_ms)}, compress ${fmtN(h.save_parts.zip_ms||0)}, store ${fmtN(h.save_parts.write_ms||0)} ms`:"–")+
     st("Saves since restart", `${fmtN(h.saves_written||0)} written (${((h.bytes_written||0)/1048576).toFixed(0)} MB), ${fmtN(h.saves_skipped||0)} skipped as unchanged`)+
     st("Writing rules to openHop", h.sync_ms!=null?`${fmtN(h.sync_ms)} ms`:"–")+
-    st("Rule writes in the last day", h.sync_report?`${fmtN(h.sync_report.writes)} writes of ${fmtN(h.sync_report.rules)} rules (${fmtN(h.sync_report.kb)} KB); on average ${h.sync_report.changed_avg} had changed; openHop took ${fmtN(h.sync_report.write_ms_avg)} ms to accept one`:"none yet")+
+    st("Rule writes in the last day", h.sync_report?`${fmtN(h.sync_report.writes)} writes of ${fmtN(h.sync_report.rules)} rules (${fmtN(h.sync_report.kb)} KB); ${h.sync_report.changed_avg==null?"changes are counted from the second write":`on average ${h.sync_report.changed_avg} had changed`} since the last restart (${h.sync_report.since_start_hours==null?"":fmtN(h.sync_report.since_start_hours)+" hours"})${h.sync_report.failed?`, ${h.sync_report.failed} failed`:""}; openHop took ${fmtN(h.sync_report.write_ms_avg)} ms to accept one`:"none yet")+
     st("Disk free", h.disk_free_mb!=null?(h.disk_free_mb>2048?(h.disk_free_mb/1024).toFixed(1)+" GB":h.disk_free_mb+" MB"):"–")+
     st("Pi up for", dur(h.pi_uptime));
 }
@@ -1981,8 +1989,8 @@ function renderChHeard(d){
 }
 function nnAdvice(d,c,m){ const g=d.newname_guard, a=g&&g.advice&&g.advice[c]; if(!a||m!=="full"||g.mode==="off") return "";
   const lim=g.limit, mins=(d.settings&&d.settings.newname_flood_minutes)||30;
-  if(a.typical*2>lim) return `. Up to ${a.typical} brand-new names ordinarily arrive here in ${mins} minutes, close to your limit of ${lim} for the new-names hold; around ${a.suggest} would suit this channel (a setting under Blocking by message text)`;
-  if(a.suggest<=lim-4) return `. Few new names ordinarily arrive here (up to ${a.typical} in ${mins} minutes); a limit near ${a.suggest} would catch a flood of them sooner`;
+  if(a.typical*2>lim) return `. Up to ${a.typical} brand-new names ordinarily arrive here in ${mins} minutes, close to your limit of ${lim} for the new-names hold; around ${a.suggest} would suit this channel (a setting under Blocking by message text). Based on ${a.sample} names over ${a.hours} hours`;
+  if(a.suggest<=lim-4) return `. Few new names ordinarily arrive here (up to ${a.typical} in ${mins} minutes); a limit near ${a.suggest} would catch a flood of them sooner. Based on ${a.sample} names over ${a.hours} hours`;
   return ""; }
 function renderChannels(d){
   const choices=d.channel_choices||[], q=($("#chFind").value||"").trim().toLowerCase();
@@ -2189,7 +2197,7 @@ function settingRow(d,m){
   const changed=d.overridden.includes(m.key);
   const fga=FG_AUTO.includes(m.key)?(changed?` <span class="tag plain">yours</span> ${btn("Back to automatic","/fg_auto",{key:m.key},"quiet")}`:` <span class="tag ok">automatic</span>`):"";
   return `<div class="setting ${changed?"changed":""}" ${m.type==="list"?'style="grid-template-columns:1fr"':""}><div><label for="${id}">${esc(m.label)}${m.preset?" *":""}</label>${fga}
-    <p class="help">${esc(m.help)}</p>${(d.experimental_week||{})[m.key]&&d.experimental_week[m.key].on?`<p class="def">${esc(d.experimental_week[m.key].text)}</p>`:""}<details class="risk"><summary>Side-effects</summary>${esc(m.risk)}</details>
+    <p class="help">${esc(m.help)}</p>${(d.experimental_week||{})[m.key]&&d.experimental_week[m.key].on?`<p class="def">${esc(d.experimental_week[m.key].text)}</p>`:""}${m.risk?(m.risk.length>240?`<details class="risk"><summary>Side-effects</summary>${esc(m.risk)}</details>`:`<p class="risk"><b>Side-effects:</b> ${esc(m.risk)}</p>`):""}
     ${m.unit==="s"?`<p class="def">Currently ${esc(fmtDefault(m,v))}</p>`:""}</div><div class="ctl">${ctl}</div></div>`;
 }
 function watchSettings(box,d){
@@ -2675,8 +2683,8 @@ const ADV_PAGES=["campaigns","activity","settings","fgsettings","evidence"];
 document.addEventListener("toggle",e=>{ if(e.target&&e.target.id==="hourBox"&&e.target.open&&S) renderOverview(S); },true);
 let PAGE="overview";
 // Pages that live together under one menu entry, shown as tabs at the top of each.
-const GROUPS={blocks:["blocks","campaigns"],settings:["settings","fgsettings","channels","display"],health:["health","updates"],activity:["activity","evidence"]};
-const TABNAME={blocks:"Blocks",campaigns:"Campaigns",channels:"Channels",display:"Display",settings:"SpamGuard",fgsettings:"FloodGuard",health:"Health",updates:"Updates",activity:"Activity",evidence:"Evidence log"};
+const GROUPS={blocks:["blocks","campaigns"],settings:["channels","settings","fgsettings","display"],health:["health","updates"],activity:["activity","evidence"]};
+const TABNAME={blocks:"Blocks",campaigns:"Campaigns",channels:"Channels",display:"Display",settings:"General",fgsettings:"FloodGuard",health:"Health",updates:"Updates",activity:"Activity",evidence:"Evidence log"};
 const PARENT={}; Object.entries(GROUPS).forEach(([g,ps])=>ps.forEach(x=>PARENT[x]=g));
 function renderSubTabs(p){ const el=$("#subTabs"), g=PARENT[p]; if(!el) return;
   const adv=document.body.classList.contains("advanced"), ps=g?GROUPS[g].filter(x=>adv||!ADV_PAGES.includes(x)):[];
