@@ -89,7 +89,7 @@ g.apply_settings({"paused":False,"mode":"monitor"}); run(m,g)
 check("monitor -> lockdown rule watch-only", all(r["then"]["action"]=="log_only" for r in m.policy["policy_engine"]["rules"] if r["name"].startswith("spamguard:lockdown")))
 
 print("== state survives restart")
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg)); g2.rebuild_cfg()
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg)); g2.rebuild_cfg()
 check("known names kept over restart", g2.is_known("Dave M"))
 check("rule ids kept over restart", g2.rule_ids==g.rule_ids)
 print(f"\n{sum(c for _,c in RESULTS)}/{len(RESULTS)} passed")

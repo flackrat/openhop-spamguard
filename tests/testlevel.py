@@ -50,7 +50,7 @@ st=g.status()
 check(st["level"]["value"]==70 and st["level"]["name"]=="Firm" and "preview" in st["level"], "the page is told the level")
 check("level" in g.current_profile() and g.current_profile()["level"]==70, "a saved profile holds the level")
 # it survives a restart, and an old saved 'strict' becomes 100
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg)); check(g2.cfg["level"]==70, "the level survives a restart")
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg)); check(g2.cfg["level"]==70, "the level survives a restart")
 m3=mock(); g3=guard(m3, sensitivity="strict"); check(g3.cfg["level"]==100, "a config file saying strict means level 100")
 # profiles: an old profile with only a sensitivity, and a new one with a level
 p_old=sg.SpamGuard.check_profile({"format":"spamguard-profile","version":1,"sensitivity":"relaxed","values":{}})

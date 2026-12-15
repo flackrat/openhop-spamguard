@@ -49,7 +49,7 @@ check(len(g.settings_history)==n,"nothing recorded when nothing changed")
 before=len(g.settings_history)
 sg._set_hist_who("Auto level"); g.settings["level"]=40; g.rebuild_cfg(); sg._set_hist_who(None)
 check(len(g.settings_history)==before+1 and g.settings_history[0]["by"]=="Auto level","automatic changes say who made them")
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check(len(g2.settings_history)==len(g.settings_history) and g2.settings_history[0]["by"]=="Auto level","history survives a restart")
 check(len(g2.settings_history)==len(g.settings_history),"and a restart itself isn't a change")
 for i in range(sg.SETTINGS_HISTORY_MAX+20):

@@ -41,7 +41,7 @@ async def main():
         await b.close()
 asyncio.run(main())
 g.action("label",{"label":"spam","sender":"Loud Larry","text":rows[0]["text"],"packet":"llpk1"})
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check(g2.labels.get("llpk1")=="spam" and g2.label_at.get("llpk1"), "the label and its time survive a restart")
 print(f"{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

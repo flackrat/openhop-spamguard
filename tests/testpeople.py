@@ -62,7 +62,7 @@ g.review_watch([e2,e3],time.time())
 check((w["need"],w["clean_from"])==before,"a hold elsewhere, or by a block meant for strangers, doesn't count against them")
 g.action("watch",{"name":"Ann Hill","on":False})
 check("Ann Hill" not in g.on_watch and g.is_known("Ann Hill"),"you can take a name off watch yourself")
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check("Tom Reed" in g2.on_watch and g2.last_way.get("Ann Hill"),"remembered after a restart")
 
 # Ageing: a name that never became known is dropped after a week unheard; known people after the usual time

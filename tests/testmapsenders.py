@@ -28,7 +28,7 @@ check({"E1","7B"} <= firsts, f"their other messages are remembered too, to show 
 check("Hilltop Hiker" not in g.sender_paths, "nothing is remembered about people who aren't repeat spammers")
 check(all(len(k.split(">"))<=g.SENDER_PATH_HOPS for k in sp), "only the start of each route is kept")
 # survives a restart
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check(g2.sender_paths.get("Bargain Barry")==sp, "what's remembered survives a restart")
 
 # --- one sender, placed from several repeaters (locations made up, around an invented town)

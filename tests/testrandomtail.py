@@ -54,7 +54,7 @@ check(not any(e.matched for e in g.events if e.text=="@[Pat-Radio] you still her
 # the rule openHop is given
 rules=[r for r in g.build_rules() if "repeat" in r["name"].lower() or "repeats" in r["name"].lower()] if hasattr(g,"build_rules") else []
 # survives a restart
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check(any(k.rsplit("|",2)[-1].startswith("T") for k in g2.slow_sends), "the count survives a restart")
 
 # --- the same link again and again, with different words round it
@@ -113,7 +113,7 @@ ev={e.text[:12]+e.sender:e for e in g.events}
 check(ev["New picture Lee Linker"].matched, "a brand-new link on that site from the offender is held at once")
 check(not ev["Plain chat, Lee Linker"].matched, "their plain chat is not")
 check(not ev["New picture Pat Regular"].matched, "someone else posting the same site is not")
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check(g2.repeat_offender("Lee Linker"), "being an offender survives a restart")
 
 # --- a name that rotates who it addresses is still counted as one template

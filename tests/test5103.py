@@ -15,6 +15,6 @@ check("Let through trusts them and clears the list", g.status()["held"]==[] and 
 check("repeater block kept", "hop:82" in g.blocks)
 g.apply_settings({"hop_block_ttl_seconds":21600})
 check("setting can be changed", g.cfg["hop_block_ttl_seconds"]==21600)
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check("held list survives restart", len(g2.held)==len(g.held))
 print(f"\n{sum(c for _,c in RESULTS)}/{len(RESULTS)} passed")
