@@ -20,5 +20,5 @@ rows,_=g._q_rows(1); check(len(rows)==7 and rows[-1]["packet"]=="p6","the rest o
 rows,_=g._q_rows(1); check(len(rows)==7,"nothing read twice")
 os.remove(f); open(f,"w").write(line(9))
 rows,_=g._q_rows(1); check([r["packet"] for r in rows]==["p9"],"a rewritten file is read again from the start")
-check(sg.normalise("Héllo  WORLD!!")==sg.normalise("hello world"),"normalising still folds text (now cached)")
+check(sg.normalise("Qüarry  BELL!!")==sg.normalise("quarry bell"),"normalising still folds text (now cached)")
 print(f"{ok} passed, {fail} failed"); sys.exit(1 if fail else 0)

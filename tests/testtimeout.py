@@ -11,14 +11,14 @@ def check(c,msg):
 
 def E(name, text, ago=600):
     return sg.Event(time.time()-ago, ["A1","B2"], name, text, "Public")
-SPAM="Quarry giveaway tonight, free gravel for everyone at the pit"
+SPAM="Quarry giveaway tonight, free gravel for everyone at the yard"
 check(sg.DEFAULT_CONFIG["auto_timeout"] is False and sg.DEFAULT_CONFIG["auto_review"] is False, "both off by default")
 
 m=mock(); g=guard(m, auto_timeout=True); g.apply_settings({"mode":"protect"}); g.poll_once()
 g.spam_marked["Quarry Spam"]=[time.time()-600]
 for n in ("Quarry Spam","Quarry Alt1","Quarry Alt2"): g.events.append(E(n, SPAM))
 g.events.append(E("Quarry Ann", "good morning all")); g.events.append(E("Quarry Spam", "good morning all"))   # greetings never tie names together
-g.events.append(E("Quarry Bob", "morning all, anyone at the pit later?"))
+g.events.append(E("Quarry Bob", "morning all, anyone at the quarry later?"))
 cand=g.timeout_candidates(time.time())
 check(set(cand)=={"Quarry Spam","Quarry Alt1","Quarry Alt2"}, "the marked name and new names with the same message are picked")
 check("same message" in cand["Quarry Alt1"][1], "the reason says why")
