@@ -6,32 +6,32 @@ _For SpamGuard on openHop Repeater · October 2026_
 
 **Most people should install SpamGuard as an openHop plugin instead: see [openhop-plugin.md](openhop-plugin.md).** This guide is for the older install, which is only needed on openHop older than 1.1.2 (`install.sh` points you to the plugin on newer openHop; add `--legacy` to install this way anyway).
 
-SpamGuard installs in about 10 minutes on a Pi that already runs openHop Repeater natively. You need SSH access to the Pi and an openHop API token. If openHop isn't installed yet, follow [openHop Repeater: prerequisites and fresh install](openhop-fresh-install.md) first.
+SpamGuard installs in about 10 minutes on a Pi that already runs openHop Repeater natively. You need SSH access to the repeater computer and an openHop API token. If openHop isn't installed yet, follow [openHop Repeater: prerequisites and fresh install](openhop-fresh-install.md) first.
 
 Commands in this guide use two placeholders. Swap in your own values when you type them, without the `< >`.
 
 | Placeholder | Means | Example |
 |---|---|---|
 | `<pi-ip>` | Your Pi's address on your network | `192.168.1.50` |
-| `<user>` | The username you log in to the Pi with | `pi` |
+| `<user>` | The username you log in to the repeater computer with | `pi` |
 
-To find `<pi-ip>`, run `hostname -I` on the Pi (use the first address), or look at your router's list of connected devices. Many networks also accept the Pi's hostname with `.local` on the end instead, for example `raspberrypi.local`.
+To find `<pi-ip>`, run `hostname -I` on the repeater computer (use the first address), or look at your router's list of connected devices. Many networks also accept the repeater computer's hostname with `.local` on the end instead, for example `raspberrypi.local`.
 
-The address only matters for reaching the Pi from your PC or phone. SpamGuard talks to openHop on `127.0.0.1` inside the Pi, so if the Pi's IP changes nothing breaks; you just use the new address. To stop it changing, reserve the address for the Pi in your router's DHCP settings.
+The address only matters for reaching the repeater computer from your PC or phone. SpamGuard talks to openHop on `127.0.0.1` inside the repeater computer, so if the repeater computer's IP changes nothing breaks; you just use the new address. To stop it changing, reserve the address for the repeater computer in your router's DHCP settings.
 
 | What | Address |
 |---|---|
 | openHop dashboard | `http://<pi-ip>:8000` |
 | SpamGuard page | `http://<pi-ip>:8091` |
 
-On Windows, PuTTY gives you `ssh` access and `pscp` for copying files; WinSCP is a drag-and-drop alternative. Commands below are typed on the Pi unless they say "on your PC".
+On Windows, PuTTY gives you `ssh` access and `pscp` for copying files; WinSCP is a drag-and-drop alternative. Commands below are typed on the repeater computer unless they say "on your PC".
 
 ## Install, step by step
 
 A fresh install ends with SpamGuard running in Monitor mode, so nothing is blocked until you choose Protect.
 
 1. **Create an openHop API token.** In the openHop dashboard go to System > API Tokens, create one and copy it. The token is shown only once and gives full admin access, so treat it like a password.
-2. **Download and install** (on the Pi):
+2. **Download and install** (on the repeater computer):
 
     ```
     cd ~
@@ -88,7 +88,7 @@ Upgrading from a version installed from a .tar.gz file: install once with the gi
 
 ## Everyday commands
 
-All run on the Pi; the `sudo` ones ask for your password.
+All run on the repeater computer; the `sudo` ones ask for your password.
 
 | To do this | Run |
 |---|---|
@@ -115,7 +115,7 @@ Start with the Health panel on the page and the last 50 log lines; most problems
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Page won't load | Service stopped, or wrong address/port | `systemctl is-active openhop-spamguard`; if not active, `sudo systemctl start openhop-spamguard` and read the log. Use port 8091 and the Pi's current IP. |
+| Page won't load | Service stopped, or wrong address/port | `systemctl is-active openhop-spamguard`; if not active, `sudo systemctl start openhop-spamguard` and read the log. Use port 8091 and the repeater computer's current IP. |
 | Page shows an old version after updating | Browser cache | Press Ctrl+F5. |
 | Update button says the updater isn't set up | Installed before v5.8 | Install once from GitHub by hand (see Install); the button works from then on. |
 | "Couldn't reach GitHub" | Pi offline, or GitHub blocked | Updates need internet; spam blocking doesn't. |

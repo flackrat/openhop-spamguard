@@ -250,11 +250,11 @@ SETTINGS_META: list[dict] = [
      "label": "Don't repeat wardriving pings",
      "help": "Wardriving apps like MeshMapper map repeaters by logging which ones echo their GPS pings. On, this repeater still hears the pings but doesn't repeat them. Nothing else is affected."},
     {"key": "evidence_log", "group": "Evidence log", "type": "bool",
-     "risk": "Stores names and text on the Pi for the days below. Use the scrambled download when sharing: it hides people's names and private channels' names. Channel keys are never in either download.",
+     "risk": "Stores names and text on the repeater computer for the days below. Use the scrambled download when sharing: it hides people's names and private channels' names. Channel keys are never in either download.",
      "label": "Keep an evidence log",
      "help": "Records every channel message SpamGuard reads, what it did and your labels, for review or replaying against other settings."},
     {"key": "evidence_days", "group": "Evidence log", "type": "int", "min": 1, "max": 30, "unit": "days",
-     "risk": "Longer = more history for tuning, but more of people's messages kept on the Pi (about 1-3 MB per busy day).",
+     "risk": "Longer = more history for tuning, but more of people's messages kept on the repeater computer (about 1-3 MB per busy day).",
      "label": "Keep the evidence log for",
      "help": "Older days are deleted automatically."},
     {"key": "bot_channel_guard", "group": "Blocking by message text", "type": "choice",
@@ -285,7 +285,7 @@ SETTINGS_META: list[dict] = [
      "label": "Find and rank busy channels",
      "help": "Counts messages on every channel heard, and names #hashtag channels that people mention or that are well known. Messages on channels you haven't chosen aren't logged or blocked. Kept for 30 days: message counts and how many names sent them. To count names, today's senders get a short code that changes every day and can't be matched across channels; it is deleted when the day ends."},
     {"key": "find_channel_names", "group": "Privacy", "type": "bool",
-     "risk": "Uses a little of the Pi's spare time. It only names a #hashtag channel when messages on it have been decrypted cleanly, and never holds or blocks anything.",
+     "risk": "Uses a little of the repeater computer's spare time. It only names a #hashtag channel when messages on it have been decrypted cleanly, and never holds or blocks anything.",
      "label": "Try to find the names of busy unnamed channels (experimental)",
      "help": "When a channel you haven't added is surging and SpamGuard has no name for it, this tries short #hashtag names in the background, a few seconds at a time, and names the channel once two of its messages decrypt cleanly. It shows the name and offers to add it. Nothing is held because of it, and message text is not kept."},
     {"key": "review_missed", "group": "Evidence log", "type": "bool",
@@ -293,7 +293,7 @@ SETTINGS_META: list[dict] = [
      "label": "Ask me about messages that looked like spam but went out",
      "help": "Messages already sent on can't be called back, so answering them only teaches SpamGuard. Off by default: they stay under Missed spam for a glance, and To review keeps held messages plus any with a link or garbled text."},
     {"key": "level_preview", "group": "Evidence log", "type": "bool",
-     "risk": "Uses a few minutes of the Pi's spare time each day.",
+     "risk": "Uses a few minutes of the repeater computer's spare time each day.",
      "label": "Work out what each protection level would have held",
      "help": "Once a day, replays the last two days at eleven protection levels so the Overview can show what each would have held. Changes nothing."},
     {"key": "max_paths_per_hop", "risk": "Higher = more routes blocked for a stubborn spammer, but more rules for openHop to check on every message. Lower = once the limit is hit, new routes from that repeater are not blocked.", "group": "Blocking by source repeater", "type": "int", "min": 1, "max": 500,
@@ -414,7 +414,7 @@ SETTINGS_META: list[dict] = [
      "label": "Time before a name counts as known",
      "help": "A name must also have been heard for at least this long, as well as sending enough genuine messages. Trusted names always count."},
     {"key": "known_days", "group": "Known people", "type": "int", "min": 1, "max": 365, "unit": "days",
-     "risk": "Shorter = occasional users are forgotten and treated as unknown again. Longer = a longer list kept on the Pi and in openHop.",
+     "risk": "Shorter = occasional users are forgotten and treated as unknown again. Longer = a longer list kept on the repeater computer and in openHop.",
      "label": "Remember known names for",
      "help": "A name is forgotten if it hasn't sent anything for this long."},
     {"key": "hold_links", "group": "Known people", "type": "choice",
@@ -462,7 +462,7 @@ SETTINGS_META: list[dict] = [
     {"key": "spam_text_days", "risk": "Longer = a spam text the spammer brings back days later is stopped from its very first copy, even when openHop is running behind. Anyone quoting that exact text is also blocked until it ends (you can remove it on the page).", "group": "Timing", "type": "int", "min": 0, "max": 60, "unit": "days",
      "label": "Remember spam texts for",
      "help": "Text blocks for campaigns sent under made-up or disguised names stay in place this many days (0 = use the normal block time)."},
-    {"key": "update_check", "risk": "Checking means the Pi asks github.com for the newest version number, once a day (every 6 hours with automatic updates on). Nothing about your repeater is sent. Off = SpamGuard only contacts GitHub when you press Check or Update; automatic updates and the daily count wait.", "group": "Updates", "type": "choice",
+    {"key": "update_check", "risk": "Checking means the repeater computer asks github.com for the newest version number, once a day (every 6 hours with automatic updates on). Nothing about your repeater is sent. Off = SpamGuard only contacts GitHub when you press Check or Update; automatic updates and the daily count wait.", "group": "Updates", "type": "choice",
      "choices": [["daily", "By itself"], ["off", "Only when I press Check"]],
      "label": "Look for new versions on GitHub",
      "help": "SpamGuard can tell you when a new version is out. It installs one when you press Update, or by itself if automatic updates are on."},
@@ -487,7 +487,7 @@ SETTINGS_META: list[dict] = [
      "label": "Install new versions automatically",
      "help": "Spammers change their tricks within days, and each new version answers the latest ones. With this on, your repeater is protected as soon as a fix is out, without you having to check."},
     {"key": "map_directory", "group": "Spam sources map", "type": "bool",
-     "risk": "Once a day the Pi downloads the public MeshCore map's repeater list from map.meshcore.dev (a few MB, nothing is sent). Turned off, the map only knows repeaters whose adverts your openHop has heard, so spam entering far away is placed less precisely.",
+     "risk": "Once a day the repeater computer downloads the public MeshCore map's repeater list from map.meshcore.dev (a few MB, nothing is sent). Turned off, the map only knows repeaters whose adverts your openHop has heard, so spam entering far away is placed less precisely.",
      "label": "Use the public MeshCore map for repeater locations",
      "help": "Adds the locations of repeaters too far away for your openHop to hear their adverts, so spam routes can be traced back closer to where they started."},
     {"key": "openhop_autofix", "group": "Updates", "type": "bool",
@@ -518,7 +518,7 @@ SETTINGS_META: list[dict] = [
      "risk": "Off, every repeater at the same level uses exactly the same limits, which anyone can read in the code.",
      "label": "Vary limits slightly on this repeater",
      "help": "Some limits are shifted a little around your level, differently on each repeater and each week, so a trick tuned to the published numbers isn't reliable. The values shown are the ones in use. Your own settings are never changed."},
-    {"key": "poll_seconds", "risk": "Lower = blocks land faster, but the Pi does a little more work. Higher = more spam copies slip through before a rule exists.", "group": "Timing", "type": "int", "min": 1, "max": 300, "unit": "s",
+    {"key": "poll_seconds", "risk": "Lower = blocks land faster, but the repeater computer does a little more work. Higher = more spam copies slip through before a rule exists.", "group": "Timing", "type": "int", "min": 1, "max": 300, "unit": "s",
      "label": "Check for new packets every",
      "help": "Lower is faster to react. 3 seconds is a good balance."},
     {"key": "live_feed", "risk": "Turned off, SpamGuard only looks for new packets on the timer above, so it reacts a second or two later.", "group": "Timing", "type": "bool",
@@ -527,7 +527,7 @@ SETTINGS_META: list[dict] = [
     {"key": "rules_after_yours", "risk": "On, a broad 'allow' rule of yours is checked first and can let spam through. Off, SpamGuard's text and campaign blocks come first.", "group": "Timing", "type": "bool",
      "label": "Put SpamGuard's rules after your own openHop rules",
      "help": "Only changes the order in openHop's policy list. Your rules are never changed."},
-    {"key": "max_total_rules", "risk": "Higher = nothing is dropped during a very heavy attack, but every rule is checked against every channel message, which costs CPU on small Pis. Lower = the oldest duplicate rules are dropped first.", "group": "Timing", "type": "int", "min": 20, "max": 500,
+    {"key": "max_total_rules", "risk": "Higher = nothing is dropped during a very heavy attack, but every rule is checked against every channel message, which costs CPU on small computers. Lower = the oldest duplicate rules are dropped first.", "group": "Timing", "type": "int", "min": 20, "max": 500,
      "label": "Most rules at once",
      "help": "Safety limit on rules written to openHop. The oldest duplicate rules are dropped first."},
     {"key": "show_experimental", "group": "Experimental", "type": "bool",
@@ -936,7 +936,7 @@ def fix_hint(which: str) -> Optional[str]:
         return ("press Apply openHop fix on the Health page, or run sudo bash /opt/openhop_spamguard/tune-openhop.sh"
                 + flag) if which == "rule" else "sudo bash /opt/openhop_spamguard/tune-openhop.sh"
     if IN_PLUGIN and not openhop_in_container():
-        return f"run this on the Pi (or whatever computer runs openHop): curl -fsSL {TUNE_URL} -o tune-openhop.sh && sudo bash tune-openhop.sh{flag}"
+        return f"run this on the computer that runs openHop: curl -fsSL {TUNE_URL} -o tune-openhop.sh && sudo bash tune-openhop.sh{flag}"
     return None
 
 
@@ -1360,7 +1360,7 @@ MENTION = re.compile(r"@\[[^\]\n]{1,48}\]")  # "@[Sam-N0CALL]": who a reply is t
 
 
 class TextSense:
-    """EXPERIMENTAL. A very small text classifier that runs on the Pi and learns only from this repeater's own
+    """EXPERIMENTAL. A very small text classifier that runs on the repeater computer and learns only from this repeater's own
     "spam" and "fine" marks and its ordinary chat. It keeps counts of short letter groups, never the messages,
     and never sends anything anywhere. Its score is one extra sign: on its own it holds nothing."""
     BITS = 14
@@ -2574,7 +2574,7 @@ def read_state_file(p: str) -> dict:
 
 class EvidenceLog:
     """One JSON line per channel message (plus your labels, block changes and settings), written to a
-    file per day. Writes are batched to spare the SD card; old days are deleted automatically."""
+    file per day. Writes are batched to spare the disk; old days are deleted automatically."""
 
     def __init__(self, folder: str):
         self.folder = folder
@@ -3905,7 +3905,7 @@ class SpamGuard:
 
     def _save_state(self, force=False, final=False):
         """Written straight away for important changes, otherwise at most every 15 minutes, compressed, to spare
-        the SD card. Short-lived duplicate rules don't count: losing them in a power cut is harmless.
+        the disk. Short-lived duplicate rules don't count: losing them in a power cut is harmless.
         A clean stop (restart, update) always saves."""
         now = time.time()
         if final and self.cfg.get("replay_watch") and self.rw_seen:
@@ -4630,7 +4630,7 @@ class SpamGuard:
     def _fg_compact(self, now: float):
         """Route counts older than a day and a bit are folded into one entry per day (the last day stays
         hourly for fg_reach). Only calm traffic is ever stored, so the learnt values come out the same, and
-        the state file written to the SD card stays small."""
+        the state file written to the disk stays small."""
         cut = now - 26 * 3600
         for store in (self.fg_hops, self.fg_adv):
             for k in [k for k in store if int(k) < cut and int(k) % 86400]:
@@ -8924,7 +8924,7 @@ class SpamGuard:
 
     def _rw_save(self) -> None:
         """Six bytes of each packet's id and when it was first heard: written every few hours and on a clean stop
-        (about 400 KB at most), so it adds little to SD card wear."""
+        (about 400 KB at most), so it adds little to disk wear."""
         self._rw_saved = time.time()
         path = self._rw_file()
         try:
@@ -14003,7 +14003,7 @@ class SpamGuard:
                    "option, or manage.sh upgrade), then come back here.")
         elif p.get("supported") == "down":
             why = ("openHop can run plugins, but its plugin manager isn't running (common after updating openHop). "
-                   "On the Pi run: sudo systemctl enable --now openhop-plugin-manager. If that says the service "
+                   "On the repeater computer run: sudo systemctl enable --now openhop-plugin-manager. If that says the service "
                    "doesn't exist, see the plugin guide's \"Plugin manager isn't running\" section.")
         elif p.get("supported") is None:
             why = "Checking whether this openHop can run plugins..." if not p else \
@@ -15024,7 +15024,7 @@ class SpamGuard:
                         hashlib.sha256).hexdigest()[:8]
 
     def chan_rotate(self, today: Optional[str] = None) -> None:
-        """Once the day changes, by the Pi's clock: drop the key and every earlier day's sender codes, keeping the
+        """Once the day changes, by the repeater computer's clock: drop the key and every earlier day's sender codes, keeping the
         counts. Runs with the regular checks, so it happens even when no channel message arrives after midnight."""
         today = today or time.strftime("%Y-%m-%d")
         key = self.__dict__.get("chan_key")
@@ -15053,7 +15053,7 @@ class SpamGuard:
 
     def private_channels(self) -> list:
         """Channels read with their own key rather than a hashtag's: their names are private, like people's names,
-        and their keys never leave the Pi."""
+        and their keys never leave the repeater computer."""
         out = []
         for n, k in self.cfg["channels"].items():
             if n == "Public":
@@ -15513,7 +15513,7 @@ class SpamGuard:
                             + ("it has saved a fresh copy since." if self._last_save else "it hasn't saved a fresh copy yet."))
         if getattr(self, "_save_failures", 0):
             warnings.append(f"SpamGuard couldn't save its data ({self._save_error}). It keeps trying; until it works, a "
-                            "restart would lose recent changes. A full or read-only SD card is the usual cause.")
+                            "restart would lose recent changes. A full or read-only disk is the usual cause.")
         jobs = {"refresh_openhop_info": "reading openHop's settings", "refresh_neighbours": "reading the neighbour list",
                 "refresh_own_identities": "reading this repeater's own identities", "refresh_public_map": "reading the public map",
                 "fetch_noise": "reading the radio's noise level", "backfill_adverts": "reading adverts",
@@ -15554,7 +15554,7 @@ class SpamGuard:
                        if OPENHOP_FIXED_IN else ""))
             if cmd:
                 commands[len(warnings)] = cmd
-                warnings.append(lead + "Running this one command on the Pi (or whichever computer runs openHop) fixes it. "
+                warnings.append(lead + "Running this one command on the computer that runs openHop fixes it. "
                                 "It changes one line, keeps a backup, and can be undone with --undo.")
             elif install_kind() == "normal":
                 warnings.append(lead + "Press Apply openHop fix below. It changes one line, keeps a backup, and can be undone.")
@@ -15588,7 +15588,7 @@ class SpamGuard:
         if radio:
             problems.append(f"openHop's radio isn't transmitting: {radio} sends failed in the last 15 minutes and none "
                             "got out. Messages from your own companion won't leave the repeater, and nothing is "
-                            "being repeated. If the radio is a USB board, it has probably dropped off the Pi: check "
+                            "being repeated. If the radio is a USB board, it has probably dropped off the repeater computer: check "
                             "the cable and the power supply (a weak supply often makes USB radios disconnect), then "
                             + ("restart openHop's container." if IN_DOCKER else
                                "restart openHop (sudo systemctl restart openhop-repeater)."))
@@ -15603,7 +15603,7 @@ class SpamGuard:
         failed, sent = self.send_counts(now)
         if not radio and failed >= 3 and failed * 5 >= failed + sent:
             warnings.append(f"{failed} of {failed + sent} transmits failed in the last 15 minutes, though some got out. "
-                            "Messages from your companion and some relayed packets are being lost. Check the Pi's power "
+                            "Messages from your companion and some relayed packets are being lost. Check the repeater computer's power "
                             "and the radio's USB cable, and see if the radio is busy with interference.")
         try:
             _ = self.undo_salt   # reads the secret now, so a lost one shows up without waiting for the next answer
@@ -15778,7 +15778,7 @@ class SpamGuard:
                  ("rules", "Rules confirmed in openHop", getattr(self, "rules_confirmed", None), RULES_CONFIRM_DUE),
                  ("ohmode", "openHop's mode read", getattr(self, "oh_mode_ok", None), OH_MODE_DUE),
                  ("sync", "Rules last written", self.last_sync, None),
-                 ("save", "Data saved to the SD card", self._last_save or None, self.SAVE_EVERY * 2 + 120)]
+                 ("save", "Data saved to the disk", self._last_save or None, self.SAVE_EVERY * 2 + 120)]
         out = []
         for key, label, ts, due in parts:
             age = None if ts is None else max(0, round(now - ts))
@@ -15908,7 +15908,7 @@ class SpamGuard:
                 # behind the same router or mobile network). The ordinary release page has no such limit.
                 info.update(self._latest_from_web(repo, f"GitHub answered HTTP {e.code}."))
         except Exception:
-            info.update(self._latest_from_web(repo, "Couldn't reach GitHub (is the Pi online?)."))
+            info.update(self._latest_from_web(repo, "Couldn't reach GitHub (is the repeater computer online?)."))
         if info.get("latest") and info.get("latest") != (self.update_info.get("seen") or {}).get("version"):
             info["seen"] = {"version": info["latest"], "ts": time.time()}   # when this version was first noticed
         self.update_info = info
@@ -16329,7 +16329,7 @@ class SpamGuard:
         vt = lambda v: tuple(int(x) for x in re.findall(r"\d+", v)[:4])   # noqa: E731
         if vt(want) < vt(VERSION):
             raise ValueError(f"The page only installs newer versions than this one ({VERSION}). To go back to an "
-                             "older one, run the updater on the Pi itself.")
+                             "older one, run the updater on the repeater computer itself.")
         if managed_update():
             raise ValueError(managed_update())
         if IN_PLUGIN:

@@ -226,6 +226,7 @@ textarea{width:100%;min-height:60px;font-family:ui-monospace,Consolas,monospace;
 .ppl-warn{background:var(--amber-tint);color:var(--amber-text);border-radius:6px;padding:6px 9px;font-size:.8125rem}
 .map-sq span{display:block;width:14px;height:14px;border:2px solid #fff;border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
 #mapBox{scroll-margin-top:72px}
+.map-flood span{display:block;border-radius:4px;opacity:.75;border:1px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35);transform:translate(-50%,-50%);position:relative;left:50%;top:50%}
 .map-bot span{display:block;width:16px;height:16px;border-radius:4px;background:var(--ink);color:var(--paper);font:700 11px/16px system-ui,sans-serif;text-align:center;border:1px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
 .map-dia span{display:block;width:12px;height:12px;margin:2px;border:2px solid #fff;transform:rotate(45deg);box-shadow:0 0 0 1px rgba(0,0,0,.35)}
 .map-h{margin:16px 0 6px;font-size:.95rem}
@@ -840,7 +841,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
     <a href="#/messages" data-nav="messages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg><span>Messages</span><b class="badge" id="nb-messages"></b></a><a href="#/blocks" data-nav="blocks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5zM8 12l8 0"/></svg><span>Blocks</span><b class="badge" id="nb-blocks"></b></a><a href="#/floodguard" data-nav="floodguard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10c1.5-1.3 3-1.3 4.5 0s3 1.3 4.5 0 3-1.3 4.5 0 3 1.3 4.5 0M3 15c1.5-1.3 3-1.3 4.5 0s3 1.3 4.5 0 3-1.3 4.5 0 3 1.3 4.5 0"/></svg><span>FloodGuard</span><b class="badge" id="nb-floodguard"></b></a></div></div>
 
   <div class="grp"><button class="grp-h" aria-expanded="true">Insight</button><div class="grp-b">
-    <a href="#/people" data-nav="people"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5M16 5.2a3 3 0 0 1 0 5.6M18 14.3c1.8.7 3 2.300 3 4.700"/></svg><span>People</span><b class="badge" id="nb-people"></b></a><a href="#/sources" data-nav="sources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5"/></svg><span>Spam and flood sources</span><b class="badge" id="nb-sources"></b></a><a class="adv-nav" href="#/activity" data-nav="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18"/></svg><span>Activity</span><b class="badge" id="nb-activity"></b></a></div></div>
+    <a href="#/people" data-nav="people"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5M16 5.2a3 3 0 0 1 0 5.6M18 14.3c1.8.7 3 2.300 3 4.700"/></svg><span>People</span><b class="badge" id="nb-people"></b></a><a href="#/sources" data-nav="sources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5"/></svg><span>Spam and Flood Source</span><b class="badge" id="nb-sources"></b></a><a class="adv-nav" href="#/activity" data-nav="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18"/></svg><span>Activity</span><b class="badge" id="nb-activity"></b></a></div></div>
 
   <div class="grp"><button class="grp-h" aria-expanded="true">System</button><div class="grp-b">
     <a href="#/channels" data-nav="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg><span>Settings</span><b class="badge" id="nb-settings"></b></a><a href="#/health" data-nav="health"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span>Health</span><b class="badge" id="nb-health"></b></a><a href="#/help" data-nav="help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v.01M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7v.5M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20"/></svg><span>Help</span><b class="badge" id="nb-help"></b></a></div></div>
@@ -1075,10 +1076,12 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </section></div>
 <div class="page" data-page="sources">
 <section>
-  <h2>Spam and flood sources</h2>
+  <h2>Spam and Flood Source</h2>
   <p class="lead">Where spam entered the mesh, last 7 days. A dot is the first repeater that passed spam on. Choose a dot or a row in the list for the evidence and to see where the sender can be: within that repeater's hearing.</p>
   <p class="map-about explain"><b>How sure is each place?</b> Places are estimates. Routes name repeaters by a short code that several repeaters can share, and a repeater can advertise any location, so “How sure” says how far to trust each one.</p>
   <div class="map-ctl">
+    <label class="switch"><input type="checkbox" id="mapSpam" checked> Show spam</label>
+    <label class="switch"><input type="checkbox" id="mapFlood" checked> Show flood</label>
     <label class="switch"><input type="checkbox" id="mapSenders" checked> Show repeat spammers</label>
     <label class="switch"><input type="checkbox" id="mapCopies" checked> Show copied names</label>
     <label class="switch"><input type="checkbox" id="mapBots" checked> Show bots</label>
@@ -1153,7 +1156,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </section>
 <section id="floodSrcSec">
   <h2>Where floods come into the mesh</h2>
-  <p class="explain" id="floodSrcLine">Where flood packets came in is under <a href="#/sources">Spam and flood sources</a>.</p>
+  <p class="explain" id="floodSrcLine">Where flood packets came in is under <a href="#/sources">Spam and Flood Source</a>.</p>
 </section>
 <section id="busySec">
   <h2>How busy the radio was</h2>
@@ -1305,7 +1308,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </section>
 <section id="histSec">
   <h2>Settings changes</h2>
-  <p class="explain">The latest changes, by you on this page or by SpamGuard itself. Kept on the Pi only.</p>
+  <p class="explain">The latest changes, by you on this page or by SpamGuard itself. Kept on the repeater computer only.</p>
   <ul class="hist" id="histList"></ul>
   <p><button type="button" class="quiet" id="histMore" hidden>Show all</button></p>
 </section>
@@ -1313,7 +1316,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <h2>Diagnostic export</h2>
   <p class="explain">For someone helping you. It holds versions, settings, health and recent setting changes, and leaves out names, messages, keys, channel names, routes and locations. Check it before you share it.</p>
   <p><button type="button" class="quiet" id="diagShow">Preview</button> <button type="button" class="go" id="diagSave" hidden>Save to a file</button></p>
-  <p class="explain" id="diagWarn" hidden>It does include system and configuration details, such as settings, versions and how busy the Pi is. The file saved is exactly the preview shown.</p>
+  <p class="explain" id="diagWarn" hidden>It does include system and configuration details, such as settings, versions and how busy the repeater computer is. The file saved is exactly the preview shown.</p>
   <pre class="diag-pre" id="diagPre" hidden tabindex="0" aria-label="Diagnostic export preview"></pre>
 </section></div>
 <div class="page" data-page="updates"><section id="updSec">
@@ -1699,7 +1702,7 @@ window.addEventListener("hashchange",()=>{ if(lvlDrag!=null){ lvlDrag=null; if(S
 function dur(sec){ if(sec==null) return "–"; sec=Math.max(0,Math.round(sec)); const d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60);
   if(d) return `${d} d ${h} h`; if(h) return `${h} h ${m} min`; if(m) return `${m} min`; return `${sec} s`; }
 function copyCmd(el){
-  const t=el.dataset.cmd, done=()=>toast("Copied. Paste it into a terminal on the Pi");
+  const t=el.dataset.cmd, done=()=>toast("Copied. Paste it into a terminal on the repeater computer");
   if(navigator.clipboard&&window.isSecureContext){ navigator.clipboard.writeText(t).then(done,()=>fallbackCopy(t,done)); } else fallbackCopy(t,done);
 }
 function fallbackCopy(t,done){ const a=document.createElement("textarea"); a.value=t; a.setAttribute("readonly",""); a.style.position="fixed"; a.style.opacity="0";
@@ -2309,7 +2312,7 @@ $("#setFind").addEventListener("input",()=>{ if(S&&!Object.keys(dirty).length) r
 function clean(){ dirty={}; document.body.classList.remove("dirty"); }
 document.querySelectorAll(".saveSet").forEach(b=>b.onclick=()=>{ const x=dirty; clean(); post("/settings",x); });
 document.querySelectorAll(".cancelSet").forEach(b=>b.onclick=()=>{ clean(); renderSettings(S); toast("Changes discarded"); });
-$("#histBtn").onclick=()=>{ if(!confirm("Clear the spam history?\n\nThe charts, Spam and flood sources and Possibly genuine list start again from now. Blocks and settings are kept.")) return;
+$("#histBtn").onclick=()=>{ if(!confirm("Clear the spam history?\n\nThe charts, Spam and Flood Source and Possibly genuine list start again from now. Blocks and settings are kept.")) return;
   $("#histBox").hidden=false; $("#histBtn").hidden=true; $("#histWord").value=""; $("#histGo").disabled=true; $("#histWord").focus(); };
 $("#histWord").oninput=()=>{ $("#histGo").disabled=$("#histWord").value.trim().toUpperCase()!=="RESET"; };
 $("#histNo").onclick=()=>{ $("#histBox").hidden=true; $("#histBtn").hidden=false; };
@@ -2400,6 +2403,9 @@ $("#mapSenders").checked=store.get("sgsenders")!=="0";
 $("#mapCopies").checked=store.get("sgcopies")!=="0";
 $("#mapCopies").onchange=e=>{ store.set("sgcopies",e.target.checked?"1":"0"); if(S) renderSources(S); };
 $("#mapBots").checked=store.get("sgbots")!=="0";
+$("#mapSpam").checked=store.get("sgmapspam")!=="0"; $("#mapFlood").checked=store.get("sgmapflood")!=="0";
+$("#mapSpam").onchange=e=>{ store.set("sgmapspam",e.target.checked?"1":"0"); if(S) renderSources(S); };
+$("#mapFlood").onchange=e=>{ store.set("sgmapflood",e.target.checked?"1":"0"); if(S) renderSources(S); };
 $("#mapBots").onchange=e=>{ store.set("sgbots",e.target.checked?"1":"0"); if(S) renderSources(S); };
 $("#mapSenders").onchange=e=>{ store.set("sgsenders",e.target.checked?"1":"0"); if(S) renderSources(S); };
 // "Show these messages" in a map popup or the sources table: the spam behind that point, on the Messages page
@@ -2754,7 +2760,7 @@ let _lblRaf=0; new MutationObserver(()=>{ if(_lblRaf) return; _lblRaf=requestAni
 /* ---------- menu and pages ---------- */
 const isDark=()=>{ const t=document.documentElement.dataset.theme; return t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches); };
 const reduceMotion=()=>document.documentElement.dataset.motion==="reduce"||matchMedia("(prefers-reduced-motion: reduce)").matches;
-const TITLES={fgsettings:"FloodGuard settings",overview:"Overview",blocks:"Blocks",held:"Possibly genuine",channels:"Channels",floodguard:"FloodGuard",messages:"Messages",sources:"Spam and flood sources",
+const TITLES={fgsettings:"FloodGuard settings",overview:"Overview",blocks:"Blocks",held:"Possibly genuine",channels:"Channels",floodguard:"FloodGuard",messages:"Messages",sources:"Spam and Flood Source",
   campaigns:"Campaigns",activity:"Activity",settings:"Settings",people:"People",evidence:"Evidence log",health:"Health",updates:"Updates",help:"Help",display:"Display and accessibility"};
 const ADV_PAGES=["campaigns","activity","settings","fgsettings","evidence"];
 document.addEventListener("toggle",e=>{ if(e.target&&e.target.id==="hourBox"&&e.target.open&&S) renderOverview(S); },true);
@@ -3162,7 +3168,7 @@ function renderFloodPage(d){
       <td class="num" data-label="24 h">${fmtN(s.d1)}</td><td class="num" data-label="7 days">${fmtN(s.d7)}</td><td data-label="Last stopped">${ago(s.last+3599)}</td></tr>`).join("")
     :"");
   $("#floodSrc").hidden=!fs.length; $("#floodSrcNone").hidden=!!fs.length;
-  { const top=fs[0]; $("#floodSrcLine").innerHTML=top?`Most flood packets stopped in the last 7 days came in through <span class="route">${esc(top.hop)}</span> (${fmtN(top.d7)} of ${fmtN(fs.reduce((a,x)=>a+(x.d7||0),0))}). <a href="#/sources">All entry points, under Spam and flood sources</a>.`:`No flood packets stopped in the last 7 days. Entry points are shown under <a href="#/sources">Spam and flood sources</a>.`; }
+  { const top=fs[0]; $("#floodSrcLine").innerHTML=top?`Most flood packets stopped in the last 7 days came in through <span class="route">${esc(top.hop)}</span> (${fmtN(top.d7)} of ${fmtN(fs.reduce((a,x)=>a+(x.d7||0),0))}). <a href="#/sources">All entry points, under Spam and Flood Source</a>.`:`No flood packets stopped in the last 7 days. Entry points are shown under <a href="#/sources">Spam and Flood Source</a>.`; }
   if(PAGE!=="floodguard") return;   // charts are drawn at their real width, so only while the page is showing
   // What stopped each packet. Hours counted before the breakdown only have a total, kept as "not broken down".
   const KINDS=[["fl","Flood packets that came too far while busy"],["fu","Unscoped floods that came too far"],["fa","Adverts that came too far"],
@@ -3370,7 +3376,7 @@ $("#chSel").addEventListener("change",ev=>{ chPick=ev.target.value; try{ localSt
 let rsz; window.addEventListener("resize",()=>{ clearTimeout(rsz); rsz=setTimeout(()=>{ if(S&&PAGE==="overview") renderOverview(S); },200); });
 
 /* ---------- spam sources page and map ---------- */
-function repLink(code,text){   // click through from any list to that repeater on the Spam and flood sources map
+function repLink(code,text){   // click through from any list to that repeater on the Spam and Flood Source map
   return `<a class="quietlink" href="#/sources?code=${encodeURIComponent(String(code).toUpperCase())}">${esc(text||code)}</a>`;
 }
 let MAPMK={};
@@ -3440,7 +3446,9 @@ function renderSources(d){
   const by="messages", showSnd=$("#mapSenders").checked;   // circles are sized by messages; a place's popup gives both counts
   const sizeOf=e=>e.d7;
   const snd=showSnd?(m.senders||[]):[];
-  const lvl0=e=>e.level||(e.exact>=e.d7/2?"certain":"guess"), lvl=e=>{ const v=lvl0(e); return v==="certain"&&(e.shared||{}).others&&(e.code_check||{}).verdict!=="next"?"likely":v; }, isSure=e=>lvl(e)!=="guess", ents=mergePlaces(guesses?placed:placed.filter(isSure));
+  const lvl0=e=>e.level||(e.exact>=e.d7/2?"certain":"guess"), lvl=e=>{ const v=lvl0(e); return v==="certain"&&(e.shared||{}).others&&(e.code_check||{}).verdict!=="next"?"likely":v; }, isSure=e=>lvl(e)!=="guess", ents=$("#mapSpam").checked?mergePlaces(guesses?placed:placed.filter(isSure)):[];
+  // flood sources: where FloodGuard's stopped packets came in, placed only where one repeater with a position has the code
+  const flo=$("#mapFlood").checked?(m.flood_sources||[]).map(f=>{ const c=(f.candidates||[]).filter(x=>x.lat!=null&&x.lon!=null); return c.length===1&&(f.candidates||[]).length===1?{...f,lat:c[0].lat,lon:c[0].lon,name:c[0].name}:null; }).filter(Boolean):[];
   const cps=$("#mapCopies").checked?(m.copies||[]):[];
   const un=(m.unplaced||{}).d7||0, tot=placed.reduce((a,e)=>a+e.d7,0)+un, hidN=guesses?0:placed.filter(e=>!isSure(e)).reduce((a,e)=>a+e.d7,0);
   let note;
@@ -3461,7 +3469,7 @@ function renderSources(d){
   if(fc&&mapFocus.miss===fc) note=mapMissNote(fc)+note;
   $("#mapNote").textContent=note;
   const botsOn=$("#mapBots").checked&&(m.bots||[]).some(b=>b.lat!=null); $("#mapBots").parentElement.hidden=!(m.bots||[]).length; $("#mapCopies").parentElement.hidden=!(m.copies||[]).length;
-  $("#mapKey").innerHTML=`${botsOn?`<span><i style="background:var(--ink);border-radius:3px"></i>Scheduled bot</span>`:""}<span><i style="background:var(--c-let)"></i>First repeater (certain)</span><span><i style="background:color-mix(in srgb,var(--c-let) 18%,transparent);border:1px solid var(--c-let)"></i>Where the sender can be</span>${cps.length?`<span><i style="background:var(--stop);border-radius:2px"></i>Copies of a name</span><span><i style="background:${isDark()?"#6cc070":"#2e7d32"};border-radius:2px"></i>The real person</span>`:""}<span><i style="background:radial-gradient(#fff 32%,var(--stop) 36%)"></i>Blocked now</span>${showSnd?`<span><i style="background:rgba(91,63,184,.15);border:2px dashed #5b3fb8"></i>One repeat spammer</span>`:""}${ents.some(e=>e.attribution&&e.attribution.state==="ambiguous")?`<span><i style="background:transparent;border:2px dashed #8a8a8a;border-radius:50%"></i>Possible source, not blamed (code shared)</span>`:""}<span><i style="background:var(--c-stop);border:2px solid #fff"></i>Your repeater</span><span>Size: ${by==="senders"?"number of senders":"number of spam messages"}, last 7 days</span>`;
+  $("#mapKey").innerHTML=`${botsOn?`<span><i style="background:var(--ink);border-radius:3px"></i>Scheduled bot</span>`:""}<span><i style="background:var(--c-let)"></i>First repeater (certain)</span><span><i style="background:color-mix(in srgb,var(--c-let) 18%,transparent);border:1px solid var(--c-let)"></i>Where the sender can be</span>${cps.length?`<span><i style="background:var(--stop);border-radius:2px"></i>Copies of a name</span><span><i style="background:${isDark()?"#6cc070":"#2e7d32"};border-radius:2px"></i>The real person</span>`:""}<span><i style="background:radial-gradient(#fff 32%,var(--stop) 36%)"></i>Blocked now</span>${showSnd?`<span><i style="background:rgba(91,63,184,.15);border:2px dashed #5b3fb8"></i>One repeat spammer</span>`:""}${ents.some(e=>e.attribution&&e.attribution.state==="ambiguous")?`<span><i style="background:transparent;border:2px dashed #8a8a8a;border-radius:50%"></i>Possible source, not blamed (code shared)</span>`:""}${flo.length?`<span><i style="background:${isDark()?"#2ba3a6":"#009096"};border-radius:3px"></i>Flood came in here</span>`:""}<span><i style="background:var(--c-stop);border:2px solid #fff"></i>Your repeater</span><span>Size: ${by==="senders"?"number of senders":"number of spam messages"}, last 7 days</span>`;
   const confW={certain:"Certain",likely:"Likely",guess:"Rough guess"}, attrW={confirmed:"Confirmed",probable:"Probable",ambiguous:"Ambiguous",unresolved:"Unresolved"}, attrL=e=>e.attribution?attrW[e.attribution.state]:confW[lvl(e)];
   $("#entTable").innerHTML=ents.length?`<tr><th>Where</th><th>How sure</th><th class="num">Sender within</th><th class="num">Spam, 7 days</th><th class="num">Senders</th><th>Now</th></tr>`+
     ents.slice().sort((a,b)=>b.d7-a.d7).slice(0,12).map(e=>`<tr><td class="lead-cell">${e.attribution&&e.attribution.state==="ambiguous"?`<b>Code ${esc(e.code)}</b> <span class="explain">one of ${((e.shared||{}).others||0)+1} repeaters, none named</span>`:repLink(e.code,e.kind==="area"?`Unlisted repeater near ${(e.near||[])[0]||"(no name)"}`:(e.name||"(no name)"))} <span class="route">${esc([...new Set([e.code].concat(e.codes||[]))].join(", "))}</span>${(e.members||[]).length>1?` <span class="explain">and ${e.members.length-1} more nearby</span>`:""}</td><td data-label="How sure">${attrL(e)}${(e.shared||{}).others?`<span class="explain">, code shared with ${e.shared.others} other${e.shared.others===1?"":"s"}</span>`:""}</td><td class="num" data-label="Sender within">${e.radius_km||30} km</td><td class="num" data-label="Spam, 7 days">${e.d7}</td><td class="num" data-label="Senders">${e.s7==null?"":e.s7}${manyNames(e)?` <span class="tag plain" title="Nearly every message came from a different name">many different names</span>`:""}</td><td data-label="Now">${e.blocked?"<span class='tag stop'>blocked</span>":""}</td></tr>`).join("")
@@ -3471,12 +3479,12 @@ function renderSources(d){
   $("#mapRail").innerHTML=ents.length?`<h3 class="map-h" style="margin-top:0">Where spam entered</h3><ol class="mp-rail">${RAIL.map((e,i)=>{ const amb=e.attribution&&e.attribution.state==="ambiguous";
     return `<li><button type="button" data-i="${i}"><b>${i+1}</b><span>${amb?`<b>Code ${esc(e.code)}</b>`:esc(e.kind==="area"?`Unlisted repeater near ${(e.near||[])[0]||"(no name)"}`:(e.name||"(no name)"))}</span><span class="n">${e.d7}</span><span class="sub">${amb?`one of ${((e.shared||{}).others||0)+1} repeaters, none named`:esc(attrL(e))}${e.blocked?", blocked now":""}</span></button></li>`; }).join("")}</ol>${smallN>0?`<p class="explain">${smallN} more place${smallN===1?"":"s"} with less spam, on the map and in the table below.</p>`:""}`:`<p class="explain">Nothing placed with confidence yet.</p>`;
   $("#copyList").innerHTML=(m.copies||[]).length?`<h3 class="map-h">Copied names</h3><ul class="rows">${(m.copies||[]).map(c=>`<li><div><div class="what">${esc(c.name)} <span class="tag stop">${c.n} cop${c.n===1?"y":"ies"}</span>${c.held?" <span class='tag plain'>held</span>":""}</div><div class="why">Copies came from near ${c.at.map(a=>esc(a.name||"repeater "+a.code)+((a.level||(a.sure?"certain":"guess"))==="guess"?" (rough guess)":"")).join(", ")}${c.unplaced?` (${c.unplaced} not placed)`:""}${c.real?`; the real person is usually heard from near ${esc(c.real.name||"elsewhere")}${(c.real.level||(c.real.sure?"certain":"guess"))==="guess"?" (rough guess)":""}`:""}.</div></div></li>`).join("")}</ul>`:"";
-  if(!ents.length&&!meOk){ $("#mapBox").style.display="none"; return; }
+  if(!ents.length&&!flo.length&&!meOk){ $("#mapBox").style.display="none"; return; }
   $("#mapBox").style.display="";
   loadLeaflet().then(L=>{
     L.Popup.mergeOptions({autoPan:false});
     if(!MAP){ MAP=L.map("mapBox",{scrollWheelZoom:false,keyboard:true,zoomAnimation:!reduceMotion(),fadeAnimation:!reduceMotion(),markerZoomAnimation:!reduceMotion()}); L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,referrerPolicy:"strict-origin-when-cross-origin",attribution:"© OpenStreetMap contributors"}).addTo(MAP); }
-    const sig=JSON.stringify([guesses,by,ents.map(e=>[e.key,e.d1,e.d7,e.s7,e.blocked,e.radius_km,(e.shared||{}).others||0,(e.shared||{}).unlocated||0]),snd.map(x=>[x.key,x.d7,x.radius_km]),cps.map(c=>[c.name,c.n]),(m.advertised||[]).map(a=>[a.name,a.lat]),$("#mapBots").checked?(m.bots||[]).map(b=>[b.name,b.lat,b.casts,b.held]):0,ents.map(e=>(e.code_check||{}).verdict),meOk?[me.lat,me.lon]:0]);
+    const sig=JSON.stringify([guesses,by,ents.map(e=>[e.key,e.d1,e.d7,e.s7,e.blocked,e.radius_km,(e.shared||{}).others||0,(e.shared||{}).unlocated||0]),snd.map(x=>[x.key,x.d7,x.radius_km]),cps.map(c=>[c.name,c.n]),(m.advertised||[]).map(a=>[a.name,a.lat]),$("#mapBots").checked?(m.bots||[]).map(b=>[b.name,b.lat,b.casts,b.held]):0,flo.map(f=>[f.hop,f.d7]),$("#mapSpam").checked,ents.map(e=>(e.code_check||{}).verdict),meOk?[me.lat,me.lon]:0]);
     mapPanelWire(); setTimeout(()=>MAP.invalidateSize(),50);
     if(sig===MAPSIG){ if(mapFocus.last!==location.hash){ mapFocus.last=location.hash; mapFocus(); } return; } MAPSIG=sig;
     if(MAPLAYER) MAPLAYER.remove(); MAPMK={}; ENTMK=new Map(); MAP.closePopup();
@@ -3565,6 +3573,12 @@ function renderSources(d){
       keyMarker(mk,`${e.kind==="area"?"Area near "+(e.near||[""])[0]:(e.name||"Repeater "+e.code)}: ${conf.toLowerCase()}, sender within about ${rk} km, ${e.d7} spam in 7 days, ${e.blocked?"blocked":"not blocked"}${shN?`, code also used by ${shN} other repeater${shN===1?"":"s"} heard here`:""}`);
       bounds.push([e.lat,e.lon]);
     });
+    flo.forEach(f=>{
+      const r=Math.min(24,6+Math.sqrt(f.d7)*1.6);
+      const mk=L.marker([f.lat,f.lon],{icon:L.divIcon({className:"map-flood",html:`<span style="width:${r}px;height:${r}px;background:${teal}"></span>`,iconSize:[r,r]}),keyboard:true,title:`Flood came in through ${f.name||f.hop}`})
+        .bindPopup(`<b>${esc(f.name||"(no name)")}</b> <span class="route">${esc(f.hop)}</span><br><span class="tag plain">Flood</span> FloodGuard stopped ${fmtN(f.d7)} flood packet${f.d7===1?"":"s"} that came in through this repeater in 7 days (${fmtN(f.d1)} in 24 h). Placed only because one repeater heard here has this code.`).addTo(MAPLAYER);
+      keyMarker(mk,`Flood came in through ${f.name||f.hop}: ${f.d7} packets in 7 days`); bounds.push([f.lat,f.lon]);
+    });
     // scheduled bots (experimental): where they usually come in, near the first repeater of their route
     if($("#mapBots")&&$("#mapBots").checked) (m.bots||[]).filter(b=>b.lat!=null&&b.lon!=null).forEach(b=>{
       const mk=L.marker([b.lat,b.lon],{icon:L.divIcon({className:"map-bot",html:"<span>B</span>",iconSize:[18,18]}),keyboard:true,title:`Bot ${b.name}`})
@@ -3620,7 +3634,7 @@ async function load(force){
     S=d; load.misses=0; $("#connNote").hidden=true; render(d, editing); }
   catch(e){ load.misses=(load.misses||0)+1;
     if(S&&load.misses<4){ const n=$("#connNote"); n.hidden=false; n.textContent="Connection slow, retrying. What you see may be a few seconds old."; }
-    else { $("#hero").innerHTML="<h1>Can't reach SpamGuard.</h1><p>The service may be restarting, or the connection is weak (this page keeps retrying). If this stays, check it on the Pi with: sudo systemctl status openhop-spamguard</p>";
+    else { $("#hero").innerHTML="<h1>Can't reach SpamGuard.</h1><p>The service may be restarting, or the connection is weak (this page keeps retrying). If this stays, check it on the repeater computer with: sudo systemctl status openhop-spamguard</p>";
       $("#hPill").innerHTML="<span class='tag stop'>Not responding</span>"; } }
   finally{ clearTimeout(timer); load.inflight=false; }
 }
