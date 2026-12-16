@@ -285,7 +285,7 @@ SETTINGS_META: list[dict] = [
      "label": "Find and rank busy channels",
      "help": "Counts messages on every channel heard, and names #hashtag channels that people mention or that are well known. Messages on channels you haven't chosen aren't logged or blocked. Kept for 30 days: message counts and how many names sent them. To count names, today's senders get a short code that changes every day and can't be matched across channels; it is deleted when the day ends."},
     {"key": "find_channel_names", "group": "Privacy", "type": "bool",
-     "risk": "Uses a little of the repeater computer's spare time. It only names a #hashtag channel when messages on it have been decrypted cleanly, and never holds or blocks anything.",
+     "risk": "Uses a little spare computer time. It only names a #hashtag channel when messages on it have been decrypted cleanly, and never holds or blocks anything.",
      "label": "Try to find the names of busy unnamed channels (experimental)",
      "help": "When a channel you haven't added is surging and SpamGuard has no name for it, this tries short #hashtag names in the background, a few seconds at a time, and names the channel once two of its messages decrypt cleanly. It shows the name and offers to add it. Nothing is held because of it, and message text is not kept."},
     {"key": "review_missed", "group": "Evidence log", "type": "bool",
