@@ -542,6 +542,10 @@ SETTINGS_META: list[dict] = [
      "risk": "A genuine newcomer on that channel can be held until SpamGuard knows them. Undo it on the channel's row; anything you set by hand is never changed.",
      "label": "Switch protection on by itself for new channels (experimental)",
      "help": "Channels that turn up after you switch this on are only counted for 72 hours of running time. If enough was heard and it doesn't look like a bot channel, spam is then blocked there. Channels you add or change yourself, bot-looking and private channels are never touched."},
+    {"key": "advert_auto", "group": "Experimental", "type": "bool",
+     "risk": "A genuine burst of new adverts through that repeater is not passed on until the hold ends.",
+     "label": "Hold an advert flood from one repeater by itself (experimental)",
+     "help": "When one repeater suddenly passes on far more adverts than usual, SpamGuard stops passing on adverts from it for a while instead of only suggesting it. Listed under Blocks, removable in one tap."},
     {"key": "cross_channel_blocks", "group": "Experimental", "type": "bool",
      "risk": "A name or message held on one channel is held on all of them, so a different person using the same name on another channel is held too.",
      "label": "Spam blocked on one channel is blocked on all of them (experimental)",
@@ -745,6 +749,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "vary_limits": True,
     "repeat_guard": True,
     "public_bots": True,
+    "advert_auto": False,                 # apply advert flood holds without asking (experimental)
     "source_holds": "off",                # congestion holds by entry repeater and packet kind: off, watch or on
     "machine_block": "off",               # stop machine messages (experimental): off, public or all
     "public_bots_log_only": False,
@@ -12240,10 +12245,12 @@ class SpamGuard:
             ttl = int(c.get("route_surge_ttl", 7200))
             auto = sum(1 for b in self.blocks.values() if b.get("source") == "type-auto")
             for key, d in list(found.items()):
-                if c.get("type_auto") and auto < TYPE_AUTO_MAX and d["ptype"] not in TYPE_SUGGEST_ONLY:
+                if auto < TYPE_AUTO_MAX and (c.get("advert_auto") if d["ptype"] in TYPE_SUGGEST_ONLY else c.get("type_auto")):
                     want(key, "ptype", {"ptype": d["ptype"], "hop": d["hop"]},
                          f"{d['packets']} flooded {d['label']} ({d['share']}% of those heard) came through this repeater in {d['minutes']} minutes",
                          "type-auto", ttl=ttl)
+                    if d["ptype"] in TYPE_SUGGEST_ONLY:
+                        self._exp("advert_auto", "held an advert flood from one repeater", ref=f"{key}|{int(now // 600)}")
                     auto += 1
                     del found[key]
             for key in list(self.type_suggest):
