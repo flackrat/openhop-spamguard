@@ -83,10 +83,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.76.0"
+VERSION = "6.77.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.7.5"
+FLOODGUARD_VERSION = "1.7.7"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -2940,6 +2940,9 @@ class SpamGuard:
         self._adv_logged: dict[str, float] = {}
         # channels heard: counts per day for every channel tag, named where the name is known or worked out
         self.chan_heard: dict = {}
+        self.fg_week: dict = {"cur": None, "slots": {}}   # FloodGuard, reading only: ordinary hours' busy peak by hour of the week
+        self.back_after: dict = {}             # name -> [when it came back, days it had been quiet]: reading only
+        self.change_dismissed: dict = {}       # name -> when you hid the "changed lately" note; a newer change shows again
         self.auto_chan: dict = {}              # channels switched to a watch by themselves: name -> {state, found, watched_s, would, ...}
         self.auto_chan_off: set = set()        # channels the owner changed or undid: never handled by itself again
         self.auto_chan_base: Optional[set] = None   # channels already known when the setting was first on: left alone
@@ -3641,6 +3644,24 @@ class SpamGuard:
                     self.chan_heard[str(k)] = {"name": e.get("name") if isinstance(e.get("name"), str) else None,
                                                "hash": e["hash"] & 0xFF, "first": float(e.get("first") or 0),
                                                "last": float(e.get("last") or 0), "days": days}
+        self.fg_week = {"cur": None, "slots": {}}
+        fw = st.get("fg_week")
+        if isinstance(fw, dict) and isinstance(fw.get("slots"), dict):
+            for k, v in list(fw["slots"].items())[:168]:
+                try:
+                    if 0 <= int(k) < 168 and isinstance(v, list):
+                        self.fg_week["slots"][str(int(k))] = [round(float(x), 1) for x in v[-self.FG_WEEK_KEEP:] if 0 <= float(x) <= 100000]
+                except (TypeError, ValueError):
+                    continue
+        self.back_after, self.change_dismissed = {}, {}
+        for fld in ("back_after", "change_dismissed"):
+            src = st.get(fld)
+            if isinstance(src, dict):
+                for k, v in list(src.items())[:500]:
+                    try:
+                        getattr(self, fld)[str(k)[:64]] = [round(float(v[0])), int(v[1])] if fld == "back_after" else round(float(v))
+                    except (TypeError, ValueError, IndexError, KeyError):
+                        continue
         ac = st.get("auto_chan")
         self.auto_chan = {}
         if isinstance(ac, dict):
@@ -4077,6 +4098,7 @@ class SpamGuard:
                     "relays": self.relays,
                     "logged_packets": list(self.logged_packets), "adv_ev_mark": round(self.adv_ev_mark, 2),
                     "chan_heard": self.chan_heard, "chan_new": self.chan_new, "chan_who": self.chan_who,
+                    "fg_week": self.fg_week, "back_after": self.back_after, "change_dismissed": self.change_dismissed,
                     "auto_chan": self.auto_chan, "auto_chan_off": sorted(self.auto_chan_off),
                     "auto_chan_base": None if self.auto_chan_base is None else sorted(self.auto_chan_base),
                     "chan_deep": self.__dict__.get("chan_deep") or {}, "chan_deep_since": self.__dict__.get("chan_deep_since") or 0,
@@ -4418,6 +4440,8 @@ class SpamGuard:
         if v is None:
             self.known[e.sender] = [e.ts, e.ts, 1]
         elif e.ts > v[1]:  # messages read again after a restart are older: don't count twice
+            if was and e.ts - v[1] >= self.QUIET_DAYS * 86400 and len(self.back_after) < 500:
+                self.back_after[e.sender] = [round(e.ts), round((e.ts - v[1]) / 86400)]   # a known name back after a long quiet: noted, nothing more
             v[1] = e.ts
             v[2] += 1
         if not was and self.is_known(e.sender):
@@ -4670,6 +4694,7 @@ class SpamGuard:
         if self.air:
             h = self.hist.setdefault(str(int(now // 3600 * 3600)), {"m": 0, "c": 0, "x": 0, "g": 0, "a": 0.0, "h": {}})
             h["bz"] = max(float(h.get("bz") or 0), round(busy, 1))
+            self._fg_week_note(now, busy)
         # How far flood packets normally come: learnt from packets heard at least five minutes ago, and
         # only while the radio is quiet, so a flood's padded routes never count as normal.
         calm = busy < 0.7 * float(c.get("flood_busy_percent") or 15) and not f.get("limit")
@@ -5129,6 +5154,73 @@ class SpamGuard:
             return {"active": False, **{k: last.get(k) for k in ("started", "ended", "checks", "would_raise", "stopped")}}
         return None
 
+    FG_WEEK_KEEP = 6      # samples kept per hour of the week (about six weeks)
+    FG_WEEK_MIN = 3       # fewest samples before anything is said about "usual"
+
+    def _fg_week_note(self, now: float, busy: float) -> None:
+        """Keep how busy the radio normally is in each hour of the week, from hours with no flood, for the
+        "busier than usual" line. Reading only: nothing in FloodGuard or SpamGuard uses it to decide anything."""
+        try:
+            fw = self.fg_week
+            hr = int(now // 3600 * 3600)
+            flooded = bool(self.fg.get("limit")) or busy >= float(self.cfg.get("flood_busy_percent") or 15)
+            cur = fw.get("cur")
+            if cur and cur[0] != hr:
+                if not cur[2] and 0 < now - cur[0] < 2 * 3600 + 60:   # a finished, ordinary, unbroken hour
+                    lt = time.localtime(cur[0] + 1800)
+                    lst = fw["slots"].setdefault(str(lt.tm_wday * 24 + lt.tm_hour), [])
+                    lst.append(round(float(cur[1]), 1))
+                    del lst[:-self.FG_WEEK_KEEP]
+                cur = None
+            if cur is None:
+                fw["cur"] = [hr, round(busy, 1), flooded]
+            else:
+                cur[1] = max(cur[1], round(busy, 1))
+                cur[2] = cur[2] or flooded
+        except Exception:
+            self.fg_week = {"cur": None, "slots": {}}   # a record gone wrong is simply started again
+
+    FG_LEVELS = (5, 8, 10, 12, 15, 20, 25, 30, 40)
+
+    def fg_level_table(self, now: Optional[float] = None) -> dict:
+        """What other busy levels would have done over the last 7 days, hour by hour from the hourly record (reading
+        only; hourly, not packet by packet). For each level: hours the radio was at or over it, and what the busy limit
+        stopped in hours that level would have left alone. The busy limit's own stops are split from the rest; an hour
+        recorded before the split is counted as unknown, never as the busy limit's."""
+        now = now or time.time()
+        cut = now - 7 * 86400
+        hrs = [(float(v["bz"]), int(v.get("fcl") or 0), int(v.get("fcu") or 0) + int(v.get("fca") or 0),
+                max(0, int(v.get("fc") or 0) - int(v.get("fcl") or 0) - int(v.get("fcu") or 0) - int(v.get("fca") or 0)))
+               for k, v in self.hist.items() if int(k) >= cut and v.get("bz") is not None]
+        cur = float(self.cfg.get("flood_busy_percent") or 15)
+        levels = sorted(set(self.FG_LEVELS) | {int(round(cur))})
+        rows = []
+        for lv in levels:
+            over = sum(1 for bz, *_ in hrs if bz >= lv)
+            left = [h for h in hrs if h[0] < lv]
+            rows.append({"level": lv, "current": lv == int(round(cur)), "hours_over": over,
+                         "busy_stops_in_left_alone_hours": sum(h[1] for h in left),
+                         "other_stops_in_left_alone_hours": sum(h[2] for h in left),
+                         "unknown_in_left_alone_hours": sum(h[3] for h in left)})
+        return {"hours": len(hrs), "rows": rows, "basis": "hourly record, last 7 days; not packet by packet"}
+
+    def fg_baseline(self, now: Optional[float] = None) -> dict:
+        """Is the radio busier than usual for this hour of the week? Observation only, with a minimum of data:
+        too few ordinary hours on record and it says so instead of guessing."""
+        now = now or time.time()
+        lt = time.localtime(now)
+        slot = str(lt.tm_wday * 24 + lt.tm_hour)
+        vals = sorted(float(v) for v in (self.fg_week.get("slots") or {}).get(slot, []))
+        cur = self.fg_week.get("cur")
+        busy = float(cur[1]) if cur and cur[0] == int(now // 3600 * 3600) else None
+        out = {"samples": len(vals), "busy_now": busy, "usual": None, "state": "not_enough", "basis": "ordinary hours, this hour of the week"}
+        if len(vals) < self.FG_WEEK_MIN or busy is None:
+            return out
+        med = vals[len(vals) // 2] if len(vals) % 2 else (vals[len(vals) // 2 - 1] + vals[len(vals) // 2]) / 2
+        out["usual"] = round(med, 1)
+        out["state"] = "busier" if busy >= 2 * med and busy >= med + 5 else "quieter" if busy <= 0.5 * med and med >= 5 else "usual"
+        return out
+
     def fg_status(self) -> dict:
         c, f = self.cfg, self.fg
         reach = self.fg_reach()
@@ -5155,7 +5247,9 @@ class SpamGuard:
                 "source_holds": c.get("source_holds") or "off", "breakdown": self._breakdown_cached(),
                 "who_loses": self.fg_who_loses() if c.get("floodguard") else None,
                 "understanding": self.fg_understanding() if c.get("floodguard") else None,
-                "oh_adverts": getattr(self, "oh_adverts", None)}
+                "oh_adverts": getattr(self, "oh_adverts", None),
+                "baseline": self.fg_baseline() if c.get("floodguard") else None,
+                "levels": self.fg_level_table() if c.get("floodguard") else None}
 
     MIX_FAMILIES = (("repeats", "Repeated messages", ("repeat", "slowrepeat", "replay", "dedupe")),
                     ("campaigns", "Campaigns and links", ("campaign", "links", "sense")),
@@ -8488,6 +8582,8 @@ class SpamGuard:
                         continue
                     letters.append([ch, i])
         out = []
+        chg = self._changes(now)
+        mc_n: dict = {}
         for n, v, st, quiet, _heat in rows[offset:offset + limit]:
             st2, why = self.standing(n)
             hm = self.homes.get(n) or {}
@@ -8523,6 +8619,8 @@ class SpamGuard:
                         "device": self.device_names(n, now),
                         "spam": sp,
                         "elsewhere": self._held_elsewhere(n, sp) if sp else None,
+                        "changed": chg.get(n),
+                        "dims": self.reputation_dims(n, v, now, self.usual_ways(n), bool(ways and first and not any(first == h or hops_related(first, h) for h in ways)), mc_n.get(n) or self.mark_counts.get(n), sp),
                         "lookalikes": [x[0] for x in la] if la is not None else None,
                         "lookalike_pct": [x[1] for x in la] if la is not None else None,
                         "watch": ({"since": w["since"], "need": int(w.get("need", self.WATCH_DAYS)),
@@ -8539,6 +8637,79 @@ class SpamGuard:
         return {"rows": out, "total": total, "counts": counts, "show": show, "sort": sort, "offset": offset, "letters": letters[:40], "crowd": crowd,
                 "limit": limit, "keep_learning_days": self.LEARNING_KEEP_DAYS, "keep_once_days": self.LEARNING_ONCE_DAYS, "keep_learning_max": self.LEARNING_MAX, "keep_known_days": int(self.cfg.get("known_days", 30)),
                 "quiet_days": self.QUIET_DAYS}
+
+    @staticmethod
+    def _campaign_timeline(cc: dict) -> Optional[dict]:
+        """Observed facts about one campaign, nothing inferred: first and last heard, the busiest minute, how many
+        names there were by the end of the first hour, and how many came after."""
+        ev = cc.get("events") or []
+        if len(ev) < 2:
+            return None
+        ts = sorted(e.ts for e in ev)
+        per_min = collections.Counter(int(t // 60) for t in ts)
+        first_seen: dict = {}
+        for e in ev:
+            first_seen[e.sender] = min(first_seen.get(e.sender, e.ts), e.ts)
+        hour1 = sum(1 for t in first_seen.values() if t <= ts[0] + 3600)
+        caught = [e.ts for e in ev if getattr(e, "matched", None)]
+        return {"first": round(ts[0]), "last": round(ts[-1]), "busiest_minute": max(per_min.values()),
+                "names": len(first_seen), "names_first_hour": hour1,
+                # time from the first message of this group heard here to the first one stopped; None if none was
+                "first_stopped_after_s": round(min(caught) - ts[0]) if caught else None,
+                "stopped": len(caught)}
+
+    def reputation_dims(self, name: str, v: list, now: float, ways: list, unusual: bool, mc, sp: Optional[dict]) -> list:
+        """What is known about a name along five separate lines, in words with the facts behind each. There is no total
+        and no score: the lines are never added up, nothing here feeds a hold, and a name with little on record says so."""
+        days = max(0, int((now - (v[0] or now)) // 86400))
+        fam = ("not yet known" if not self.is_known(name) else "new" if days < 2 or v[2] < 5 else "settled" if days >= 30 else "known")
+        out = [{"dim": "Familiarity", "label": fam, "facts": [f"first heard {days} day{'s' if days != 1 else ''} ago", f"{v[2]} message{'s' if v[2] != 1 else ''} counted"]}]
+        rec = sp or self.spam_record(name, now)
+        beh = ("held lately" if rec["copies"] else "nothing held" if rec["msgs"] else "little on record")
+        facts = [f"{rec['copies']} of {rec['msgs']} messages held in the last 7 days"] if rec["msgs"] else ["no messages in the last 7 days"]
+        if rec.get("offender"):
+            facts.append("keeps sending the same message")
+        out.append({"dim": "Behaviour", "label": beh, "facts": facts})
+        trust = "trusted by you" if name in self.allow_senders else "trusted on some channels" if self.trust_on.get(name) else "marked by you" if mc and mc[0] else "no answer from you"
+        tf = []
+        if mc and mc[0]:
+            tf.append(f"marked as spam {int(mc[0])} time{'s' if int(mc[0]) != 1 else ''}")
+        if mc and len(mc) > 1 and mc[1]:
+            tf.append(f"marked not spam {int(mc[1])} time{'s' if int(mc[1]) != 1 else ''}")
+        out.append({"dim": "Your trust", "label": trust, "facts": tf or ["you have not marked or trusted it"]})
+        route = ("heard by a way in it rarely uses" if unusual else "usual ways in" if ways else "no usual way in yet")
+        out.append({"dim": "Route familiarity", "label": route, "facts": [f"{len(ways)} usual way{'s' if len(ways) != 1 else ''} in on record"]})
+        hist = self.stage_history(name)
+        ba = self.back_after.get(name)
+        out.append({"dim": "History", "label": f"{len(hist)} change{'s' if len(hist) != 1 else ''} of standing" if hist else "no changes of standing",
+                    "facts": ([f"back after {ba[1]} quiet days"] if ba and ba[0] > now - 7 * 86400 else [])})
+        return out
+
+    def _changes(self, now: float) -> dict:
+        """Names that have changed how they behave, for reading only (nothing here holds, blocks or removes trust):
+        a known name back after a long quiet, or far busier in the last day than its own usual. Each says what was
+        measured, and can be hidden; a newer change shows again."""
+        out: dict = {}
+        day = now - 86400
+        recent: collections.Counter = collections.Counter(e.sender for e in self.events if e.ts > day)
+        for n, c in recent.items():
+            v = self.known.get(n)
+            if not v or not self.is_known(n) or c < 10:
+                continue
+            before = max(0, v[2] - c)
+            days = max(1.0, (v[1] - v[0]) / 86400 if v[0] else 1.0)
+            typical = before / days
+            if c >= 5 * max(typical, 1.0):
+                out.setdefault(n, []).append({"kind": "busier", "last_day": c, "usual_per_day": round(typical, 1), "at": int(now // 86400 * 86400)})
+        for n, (ts, gap) in self.back_after.items():
+            if ts > now - 7 * 86400:
+                out.setdefault(n, []).append({"kind": "back", "after_days": gap, "at": ts})
+        for n in list(out):
+            hid = self.change_dismissed.get(n, 0)
+            out[n] = [x for x in out[n] if x["at"] > hid]
+            if not out[n]:
+                del out[n]
+        return out
 
     def _held_elsewhere(self, name: str, sp: dict) -> Optional[dict]:
         """For a name held on one channel: the channels its holds are on, and the other channels it was heard on lately.
@@ -14542,6 +14713,7 @@ class SpamGuard:
             fi = next((i for i, (_d, c) in enumerate(days) if c), 0)
             hi = next((i for i, (_d, c) in enumerate(days) if c >= typical * 0.5), None)
             ramp = None if hi is None else max(0, hi - fi)
+        # when SpamGuard began counting ANY channel (not this one): a channel first seen near then may have started earlier
         start = min((v.get("first") or now for v in self.chan_heard.values()), default=now)
         out["onset"] = {"first": round(heard["first"]), "last": round(heard["last"]), "ramp_days": ramp,
                         "counting_since": round(start), "near_start": heard["first"] <= start + 86400}
@@ -15657,6 +15829,8 @@ class SpamGuard:
         elif rules_ok is False or overdue:
             state, line = "partly", ("Protected, but openHop's rules haven't been confirmed lately" if overdue
                                      else "Protected, with something to look at")
+        elif rules_ok is None:
+            state, line = "partly", "Checking that openHop's rules are in place"   # never "Protected" before it has been verified
         else:
             state, line = "ok", "Protected"
         why = next((p["label"] + ": " + p["text"] for p in parts if p["state"] == "bad"), None)
@@ -16324,6 +16498,7 @@ class SpamGuard:
                 campaigns.append({"senders": len(cc["senders"]), "count": len(cc["events"]),
                                   "example": cc["events"][-1].text[:120],
                                   "variants": len({e.text for e in cc["events"]}),
+                                  "timeline": self._campaign_timeline(cc),
                                   "hops": dict(cc["hops"].most_common(6))})
             recent = []
             shown_from = max(getattr(self, "reset_at", 0), self.view_marks.get("recent", 0))
@@ -16380,6 +16555,7 @@ class SpamGuard:
                 "advisor": self.advisor(),
                 "service": svc,
                 "protection": self.protection(svc), "experimental_on": self.experimental_on(),
+                "experimental_total": sum(1 for m in SETTINGS_META if m.get("group") == "Experimental" and m.get("type") == "bool"),
                 "advert_check": {"on": bool(self.VERIFY_ADVERTS and _eddsa is not None),
                                  "state": ("off" if not self.VERIFY_ADVERTS else "unavailable" if _eddsa is None else "on"),
                                  "ignored": int(self.stats.get("forged_adverts", 0))},
@@ -17239,6 +17415,13 @@ class SpamGuard:
                 self.dirty = True
                 msg = f"{name} stays bot-safe"
                 self.note(msg)
+            elif op == "dismiss_change":
+                name = str(body.get("name") or "")[:64]
+                if name not in self.known:
+                    raise ValueError("That name isn't on the list")
+                self.change_dismissed[name] = time.time()   # hides the note only; what was measured keeps being measured
+                self._important = True
+                msg = "Hidden. If it changes again, it will show again"
             elif op == "auto_chan_undo":
                 name = str(body.get("name") or "")
                 a = self.auto_chan.get(name)
@@ -17430,7 +17613,7 @@ def load_page() -> str:
 
 ACTIONS = {"dismiss_link", "oh_advert_limit", "trust_review", "accept_signer", "dismiss_signer", "unbind_signer", "unblock", "block_hop", "block_route", "mute", "hold_name_hop", "block_channel", "engine_on", "channel_blocking", "watch", "watch_many", "accept_route", "dismiss_route", "accept_type", "dismiss_type", "block_text", "mark_spam", "not_spam", "extend", "rule_action", "hop_mode",
            "forget_path", "allow_hop", "unallow_hop", "allow_sender", "unallow_sender", "forget_known", "allow_text",
-           "unallow_text", "spoofed", "botsafe_keep", "auto_chan_undo", "add_channel", "add_openhop_channel", "profile_save", "profile_import", "profile_apply", "profile_delete", "remove_channel", "clear_auto", "clear_suppressed", "fg_start_now", "fg_auto", "fg_relearn",
+           "unallow_text", "spoofed", "botsafe_keep", "auto_chan_undo", "dismiss_change", "add_channel", "add_openhop_channel", "profile_save", "profile_import", "profile_apply", "profile_delete", "remove_channel", "clear_auto", "clear_suppressed", "fg_start_now", "fg_auto", "fg_relearn",
            "allow_origin", "unallow_origin", "lockdown", "reset_all", "clear_history", "clear_held", "clear_recent",
            "hide_source", "label", "preview_now", "busy_allow", "busy_unallow", "busy_dismiss", "chan_try"}
 
