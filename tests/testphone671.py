@@ -112,6 +112,8 @@ async def main():
         await scan("health")
         await sc(pg.locator("#hRelease .exlist summary")); await pg.wait_for_timeout(600)
         check(await pg.locator("#hRelease .exlist li").first.is_visible(),"Show which lists them")
+        await pg.evaluate("typeof S!=='undefined'&&S&&renderHealth(S)"); await pg.wait_for_timeout(200)
+        check(await pg.locator("#hRelease .exlist li").first.is_visible(),"and the list stays open when the page refreshes")
         await scan("health open")
         lab=await pg.locator("#hRelease .exlist li a").first.text_content()
         await sc(pg.locator("#hRelease .exlist li a").first); await pg.wait_for_timeout(900)

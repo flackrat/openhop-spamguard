@@ -1773,6 +1773,7 @@ function renderHealth(d){
   // One summary for a returning operator (6.67.0): processing, engines, saving, Experimental settings, warnings, history. Reading only.
   { const pt=((d.protection||{}).parts||[]), by=n=>pt.find(p=>p.part===n)||{}, ex=d.experimental_on||[], warn=pt.filter(p=>p.state==="bad"||p.state==="warn").length+(h.problems||[]).length,
       ql=d.quality||{}, since=(d.metrics||{}).since;
+    const exOpen=!!document.querySelector("#hRelease .exlist[open]");   // a list you opened stays open when the page refreshes
     $("#hRelease").innerHTML=
       st("Processing",by("check").state==="ok"?"Running":"Stopped")+
       st("Engines",`${esc(by("mode").text||"–")}; FloodGuard ${esc((by("floodguard").text||"–").toLowerCase())}`)+
@@ -1780,7 +1781,7 @@ function renderHealth(d){
       st("Saving what it learnt",h.save_ms!=null?`${fmtN(h.save_ms)} ms, last save fine`:"–")+
       (ex.length?`<div class="wide"><dt>Experimental settings on</dt><dd>${ex.length}${(lk=>ex.length>3?`<details class="exlist"><summary>Show which</summary><ul>${ex.map(x=>`<li>${lk(x)}</li>`).join("")}</ul></details>`:`: ${ex.map(lk).join(", ")}`)(x=>`<a href="#/settings" class="quietlink" onclick="return openSettings(${esc(JSON.stringify(x))})" aria-label="Change setting: ${esc(x)}">${esc(x)}</a>`)}</dd></div>`:st("Experimental settings on","None"))+
       st("Warnings",warn?`<a href="#/" class="quietlink">${warn} to look at</a> (below and in Protection)`:"None")+
-      st("History",(h.history_gaps||[]).length?`Incomplete: ${(h.history_gaps||[]).map(esc).join(" ")}`:ql.from==="memory"?`<a href="#/evidence" class="quietlink">Incomplete</a>: the evidence log is off, so reports only cover what is still in memory`:since&&now-since<7*86400?"Counting since "+new Date(since*1000).toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+", so weekly figures are partial":"Complete for the last 7 days"); }
+      st("History",(h.history_gaps||[]).length?`Incomplete: ${(h.history_gaps||[]).map(esc).join(" ")}`:ql.from==="memory"?`<a href="#/evidence" class="quietlink">Incomplete</a>: the evidence log is off, so reports only cover what is still in memory`:since&&now-since<7*86400?"Counting since "+new Date(since*1000).toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+", so weekly figures are partial":"Complete for the last 7 days"); { const e=$("#hRelease .exlist"); if(exOpen&&e) e.open=true; } }
   const rules=h.rules_expected==null?"–":(h.rules_seen===h.rules_expected?`${h.rules_expected}, all in place`:`${h.rules_seen} of ${h.rules_expected}`);
   $("#hStats").innerHTML=
     st("openHop", h.openhop_ok?`answering${h.openhop_ms!=null?" ("+h.openhop_ms+" ms)":""}`:"not answering")+
