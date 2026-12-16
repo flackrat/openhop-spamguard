@@ -128,7 +128,7 @@ ul.q-list>li.sel{background:var(--signal-tint)}
 .ch-more{margin:6px 0 0;min-height:32px;padding:0 10px;font-size:.8125rem}
 .ch-detail{margin:8px 0 0;padding:6px 12px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 .ch-detail h4{margin:12px 0 4px;font-size:.875rem}.ch-detail ul{margin:4px 0;padding-left:1.1em}.ch-detail .small{font-size:.8125rem}
-.chd-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}.chd-tiles div{border:1px solid var(--line);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column}.chd-tiles b{font-size:1.125rem}.chd-tiles span{font-size:.8125rem;color:var(--soft)}
+.pgsz{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:.8125rem}.pgsz select{min-height:32px}.fg-glance{grid-template-columns:repeat(3,minmax(0,1fr))!important}.fg-more>summary{cursor:pointer}.fg-more{margin:12px 0}.chd-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}.chd-tiles div{border:1px solid var(--line);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column}.chd-tiles b{font-size:1.125rem}.chd-tiles span{font-size:.8125rem;color:var(--soft)}
 .ch-big{display:block;width:100%;max-width:380px;height:auto;color:var(--soft);margin:6px 0 2px}.ch-try{margin:6px 0 0;gap:8px}.ch-try input{max-width:11em}.ov-btns{display:flex;flex-direction:column;gap:6px}.ch-prot{min-height:32px;padding:0 10px;font-size:.8125rem;margin-left:auto}
 .q-badge{font-size:0.75rem;font-weight:650;padding:3px 9px;border-radius:var(--r-pill,999px);white-space:nowrap}
 .q-stopped{background:var(--signal-tint);color:var(--signal-text)}
@@ -840,7 +840,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
     <a href="#/messages" data-nav="messages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg><span>Messages</span><b class="badge" id="nb-messages"></b></a><a href="#/blocks" data-nav="blocks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5zM8 12l8 0"/></svg><span>Blocks</span><b class="badge" id="nb-blocks"></b></a><a href="#/floodguard" data-nav="floodguard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10c1.5-1.3 3-1.3 4.5 0s3 1.3 4.5 0 3-1.3 4.5 0 3 1.3 4.5 0M3 15c1.5-1.3 3-1.3 4.5 0s3 1.3 4.5 0 3-1.3 4.5 0 3 1.3 4.5 0"/></svg><span>FloodGuard</span><b class="badge" id="nb-floodguard"></b></a></div></div>
 
   <div class="grp"><button class="grp-h" aria-expanded="true">Insight</button><div class="grp-b">
-    <a href="#/people" data-nav="people"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5M16 5.2a3 3 0 0 1 0 5.6M18 14.3c1.8.7 3 2.300 3 4.700"/></svg><span>People</span><b class="badge" id="nb-people"></b></a><a href="#/sources" data-nav="sources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5"/></svg><span>Spam sources</span><b class="badge" id="nb-sources"></b></a><a class="adv-nav" href="#/activity" data-nav="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18"/></svg><span>Activity</span><b class="badge" id="nb-activity"></b></a></div></div>
+    <a href="#/people" data-nav="people"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5M16 5.2a3 3 0 0 1 0 5.6M18 14.3c1.8.7 3 2.300 3 4.700"/></svg><span>People</span><b class="badge" id="nb-people"></b></a><a href="#/sources" data-nav="sources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5"/></svg><span>Spam and flood sources</span><b class="badge" id="nb-sources"></b></a><a class="adv-nav" href="#/activity" data-nav="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18"/></svg><span>Activity</span><b class="badge" id="nb-activity"></b></a></div></div>
 
   <div class="grp"><button class="grp-h" aria-expanded="true">System</button><div class="grp-b">
     <a href="#/channels" data-nav="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg><span>Settings</span><b class="badge" id="nb-settings"></b></a><a href="#/health" data-nav="health"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span>Health</span><b class="badge" id="nb-health"></b></a><a href="#/help" data-nav="help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v.01M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7v.5M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20"/></svg><span>Help</span><b class="badge" id="nb-help"></b></a></div></div>
@@ -976,7 +976,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </section>
 <section>
   <div class="health-head"><h2>Where the spam enters the mesh</h2><a href="#/sources" class="quietlink">Map and details</a></div>
-  <p class="lead">The first repeater on each spam message's route, last 7 days. A place is named only when SpamGuard can back it up; otherwise the code is shown as unresolved or shared.</p>
+  <p class="lead" id="entryLine">The first repeater on each spam message's route, last 7 days.</p>
   <div class="scroll"><table id="topSources"></table></div>
 </section>
 </div>
@@ -1075,7 +1075,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </section></div>
 <div class="page" data-page="sources">
 <section>
-  <h2>Spam sources</h2>
+  <h2>Spam and flood sources</h2>
   <p class="lead">Where spam entered the mesh, last 7 days. A dot is the first repeater that passed spam on. Choose a dot or a row in the list for the evidence and to see where the sender can be: within that repeater's hearing.</p>
   <p class="map-about explain"><b>How sure is each place?</b> Places are estimates. Routes name repeaters by a short code that several repeaters can share, and a repeater can advertise any location, so “How sure” says how far to trust each one.</p>
   <div class="map-ctl">
@@ -1103,6 +1103,11 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <h2>All spam sources</h2>
   <div id="rotNote"></div>
   <div class="scroll"><table id="srcTable"></table></div>
+</section>
+<section id="floodSrcPageSec">
+  <h2>Where floods came in</h2>
+  <p class="lead">The first repeater on the route of each flood packet FloodGuard stopped, last 7 days. It is where the packet reached this side of the mesh, not where it was sent from. A repeater near the top may be worth a word with its owner.</p>
+  <p class="explain" id="floodSrcNone" hidden>FloodGuard hasn't stopped any flood packets in the last 7 days.</p><div class="scroll"><table id="floodSrc"></table></div>
 </section>
 <section class="adv">
   <h2>Repeaters messages arrived from</h2>
@@ -1148,8 +1153,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </section>
 <section id="floodSrcSec">
   <h2>Where floods come into the mesh</h2>
-  <p class="lead">The first repeater on the route of each flood packet FloodGuard stopped, last 7 days. A repeater near the top may be worth a word with its owner.</p>
-  <p class="explain" id="floodSrcNone" hidden>FloodGuard hasn't stopped any flood packets in the last 7 days.</p><div class="scroll"><table id="floodSrc"></table></div>
+  <p class="explain" id="floodSrcLine">Where flood packets came in is under <a href="#/sources">Spam and flood sources</a>.</p>
 </section>
 <section id="busySec">
   <h2>How busy the radio was</h2>
@@ -1434,10 +1438,12 @@ function renderHeldSummary(d){
   const t=hs[HSP], n=x=>(x||0).toLocaleString(), top=Math.max(1,t.campaigns,t.flood,t.routes,t.newcomers||0,t.other);
   if(!t.held){ $("#heldSumGrid").innerHTML=`<p class="explain">Nothing held in this period.</p>`; $("#heldSumRows").innerHTML=""; }
   else {
-    const parts=[["k0","Spam campaigns",t.campaigns],["k1","Flood control",t.flood],["k2","Route blocks",t.routes],["k3","New names held (not judged spam)",t.newcomers||0],["k5","Other",t.other]].filter(x=>x[2]>0), tot=parts.reduce((a,x)=>a+x[2],0)||1;
+    // Flood control stops packets, not messages, and is usually most of the total: it is shown on its own line
+    const parts=[["k0","Spam campaigns",t.campaigns],["k2","Route blocks",t.routes],["k3","New names held (not judged spam)",t.newcomers||0],["k5","Other",t.other]].filter(x=>x[2]>0), tot=parts.reduce((a,x)=>a+x[2],0)||1, msgs=parts.reduce((a,x)=>a+x[2],0);
+    const floodLine=t.flood>0?`<a class="row" href="#/floodguard"><i class="sw sw-k1" aria-hidden="true"></i><span class="nm">Flood packets stopped (not messages)</span><b>${n(t.flood)}</b><span aria-hidden="true" class="chev">›</span></a>`:"";
     const sl=parts.map(([c,name,v])=>({c,name,share:Math.round(100*v/tot)}));
-    $("#heldSumGrid").innerHTML=`<div class="dwrap">${airDonut(sl,n(t.held),"held","Why messages were held: "+parts.map(x=>`${x[1]} ${n(x[2])}`).join(", "))}
-      <div class="dleg">${parts.map(([c,name,v])=>`<a class="row" href="#/messages?f=stopped"><i class="sw sw-${c}" aria-hidden="true"></i><span class="nm">${name}</span><b>${n(v)}</b><span aria-hidden="true" class="chev">›</span></a>`).join("")}
+    $("#heldSumGrid").innerHTML=`<div class="dwrap">${parts.length?airDonut(sl,n(msgs),"messages held","Why messages were held: "+parts.map(x=>`${x[1]} ${n(x[2])}`).join(", ")):""}
+      <div class="dleg">${floodLine}${parts.map(([c,name,v])=>`<a class="row" href="#/messages?f=stopped"><i class="sw sw-${c}" aria-hidden="true"></i><span class="nm">${name}</span><b>${n(v)}</b><span aria-hidden="true" class="chev">›</span></a>`).join("")}
       <p class="explain" style="margin:6px 8px 0">${n(t.released)} released by you${t.share_released==null?"":` (${t.share_released}%)`}, ${n(t.expired)} block${t.expired===1?"":"s"} ran out.</p></div></div>`;
     $("#heldSumRows").innerHTML="";
   }
@@ -1518,7 +1524,7 @@ function renderTop(d){
     if(d.version&&PAGE_VER.charAt(0)==="@"||d.version===PAGE_VER){ if(d.version&&!seen) store.set("sgSeenVer",d.version);
       else if(d.version&&seen&&seen!==d.version){
         const lines=((up&&up.latest===d.version&&up.notes)||"").split("\n").map(x=>x.replace(/^[#>*\-\s]+/,"").replace(/[*_`]/g,"").trim()).filter(Boolean).slice(0,3).join(" ");
-        b+=`<div class="banner info dismissable" id="updNote"><div><b>Updated to v${esc(d.version)}.</b> ${lines?esc(lines.slice(0,320))+" ":""}${up&&up.url&&up.latest===d.version?`<a href="${esc(up.url)}" target="_blank" rel="noopener">What changed</a>`:""}</div><button type="button" class="quiet" onclick="store.set('sgSeenVer','${esc(d.version)}');this.closest('.banner').remove()" aria-label="Dismiss this note">Dismiss</button></div>`; } } }
+        b+=`<div class="banner info dismissable" id="updNote"><div><b>Updated to v${esc(d.version)}.</b> ${lines?esc(clipWords(lines,320))+" ":""}${up&&up.url&&up.latest===d.version?`<a href="${esc(up.url)}" target="_blank" rel="noopener">What changed</a>`:""}</div><button type="button" class="quiet" onclick="store.set('sgSeenVer','${esc(d.version)}');this.closest('.banner').remove()" aria-label="Dismiss this note">Dismiss</button></div>`; } } }
   $("#banners").innerHTML=b;
 
   const m=d.paused?"pause":d.mode, ohm={monitor:"Monitor",no_tx:"No TX"}[d.openhop_mode], ohn=$("#ohModeNote");
@@ -1729,6 +1735,14 @@ function renderMix(d){
     <ol class="mixlist">${fams.map((f,i)=>`<li><span class="sw sw-k${Math.min(i,5)}" aria-hidden="true"></span><span class="mixname">${esc(f.label)}</span><span class="mixbar" aria-hidden="true"><i class="sw-k${Math.min(i,5)}" style="width:${Math.max(2,f.share)}%"></i></span><b>${fmtN(f.n)}</b><span class="explain">${f.share}%</span></li>`).join("")}</ol>`;
   $("#mixTable").innerHTML=`<tr><th>Kind of rule</th><th class="num">Stopped</th><th class="num">Share</th><th>Main rules</th></tr>`+fams.map(f=>`<tr><td>${esc(f.label)}</td><td class="num">${fmtN(f.n)}</td><td class="num">${f.share}%</td><td>${esc(f.rules.map(r=>`${r.rule} ${fmtN(r.n)}`).join(", "))}</td></tr>`).join("");
 }
+// One page size for every list that shows "more": 25, 50 or 100 rows at a time, remembered on this device
+const PGSZ_OPTS=[25,50,100]; let PGSZ=(v=>PGSZ_OPTS.includes(v)?v:25)(Number(store.get("sgPageSize")));
+function pgSel(){ return `<label class="pgsz">Rows <select class="pgsz-sel" aria-label="Rows to show at a time">${PGSZ_OPTS.map(o=>`<option value="${o}"${o===PGSZ?" selected":""}>${o}</option>`).join("")}</select></label>`; }
+document.addEventListener("change",e=>{ const s=e.target.closest&&e.target.closest(".pgsz-sel"); if(!s) return; const v=Number(s.value); if(!PGSZ_OPTS.includes(v)) return;
+  PGSZ=v; store.set("sgPageSize",String(v));
+  for(const id in FOLD){ FOLD[id].step=v; FOLD[id].n=v; FOLD[id].first=0; drawFold(id); }
+  if(typeof Q!=="undefined"&&Q.data){ Q.limit=v; qLoad(); }
+  if(typeof PPL!=="undefined"&&PPL.rows&&PPL.rows.length){ pplLoad(false,false); } });
 let HIST_ALL=false;
 function histEffect(r){
   const e=r.effect; if(!e) return "";
@@ -1911,7 +1925,7 @@ function renderBlocks(d){
     fg.unscoped?fgRow(`Flood packets with no region, from ${fg.unscoped} or more hops away`,"A fixed hop limit while FloodGuard is on, like MeshCore's flood.max.unscoped."):"",
     fg.advert?fgRow(`Adverts from ${fg.advert} or more hops away`,"A fixed hop limit while FloodGuard is on, like MeshCore's flood.max.advert."):""].filter(Boolean);
   items.unshift(...fgItems);
-  fold("blocks","blocksFold",items,`<li><p class="empty">Nothing is blocked. SpamGuard will add blocks here when spam turns up.</p></li>`,matchMedia("(max-width:640px)").matches?5:10);
+  fold("blocks","blocksFold",items,`<li><p class="empty">Nothing is blocked. SpamGuard will add blocks here when spam turns up.</p></li>`,matchMedia("(max-width:640px)").matches?5:0);
   const ded=d.summary.dedupe_rules;
   const wasOpen=!!document.querySelector("#blocksMore details[open]");
   $("#blocksMore").innerHTML=!adv?(ded?esc(`Plus ${ded} short-lived duplicate block${ded===1?"":"s"}, each stopping a repeat of a message seen in the last few minutes.`):"")
@@ -1937,6 +1951,9 @@ function renderSigned(d){
 }
 
 /* ---------- replay watch (experimental, flags only) ---------- */
+// No readable sender (direct messages, requests and channels SpamGuard has no key for): say what the packet was instead
+const RW_KINDS={0:"Request",1:"Response",2:"Direct message",3:"Acknowledgement",4:"Advert",5:"Channel message",6:"Channel data",7:"Anonymous request",8:"Path update",9:"Trace"};
+function rwKindName(x){ const k=RW_KINDS[x.ptype]; if(!k) return "Unknown packet"; return x.tag&&(x.ptype===5||x.ptype===6)?`${k}, channel tag ${x.tag} (contents encrypted)`:`${k} (contents encrypted)`; }
 function renderReplayWatch(d){
   const r=d.replay_watch, sec=$("#rwSec"); sec.hidden=!(r&&r.on); if(!r||!r.on) return;
   const t=(k,v)=>`<div><dt>${esc(k)}</dt><dd>${fmtN(v)}</dd></div>`;
@@ -1946,7 +1963,7 @@ function renderReplayWatch(d){
   columns($("#chartRw"),days,{every:1,col:"Day",cols:[["x","Flagged"]],segs:["x"]});
   $("#chartRw").setAttribute("aria-label",`Packets flagged as possible replays each day, last 7 days, not counting old adverts: ${(r.days||[]).join(", ")}.`);
   const kind={packet:"heard again",signed:"signed message heard again",advert:"advert older than one already heard"};
-  $("#rwList").innerHTML=(r.latest||[]).map(x=>`<li><span class="what">${esc(x.sender||"Unknown")}${x.channel?`, ${esc(x.channel)}`:""}: ${esc(kind[x.kind]||x.kind)}</span><span class="why">${ago(x.ts)}${x.kind==="advert"?"":`, ${x.gap>=3600?Math.round(x.gap/3600)+" h":Math.max(1,Math.round(x.gap/60))+" min"} after it first passed`}, came in via <span class="route">${esc(x.hop||"?")}</span>${x.same_way===true?", the same way as before":x.same_way===false?` (first via <span class="route">${esc(x.first_way)}</span>)`:""}${x.hops?`, ${x.hops} hops`:""}</span></li>`).join("");
+  $("#rwList").innerHTML=(r.latest||[]).map(x=>`<li><span class="what">${esc(x.sender||rwKindName(x))}${x.channel?`, ${esc(x.channel)}`:""}: ${esc(kind[x.kind]||x.kind)}</span><span class="why">${ago(x.ts)}${x.kind==="advert"?"":`, ${x.gap>=3600?Math.round(x.gap/3600)+" h":Math.max(1,Math.round(x.gap/60))+" min"} after it first passed`}, came in via <span class="route">${esc(x.hop||"?")}</span>${x.same_way===true?", the same way as before":x.same_way===false?` (first via <span class="route">${esc(x.first_way)}</span>)`:""}${x.hops?`, ${x.hops} hops${x.hops>=32?" (a very long route, possibly a damaged or made-up path)":""}`:""}</span></li>`).join("");
 }
 
 /* ---------- most held, last 7 days ---------- */
@@ -2081,7 +2098,7 @@ const PPL_MORE=[["marked","Marked spam by you"],["mixed","Marked both ways"],["r
 const PPL_TAG={trusted:["Trusted by you","ok"],watch:["On watch","sus"],settled:["Long-standing","ok"],known:["Known","plain"],learning:["Learning","would"],held:["Held","stop"]};
 async function pplLoad(more,keep){
   if(PPL.busy) return; PPL.busy=true;
-  const n=keep?Math.min(100,Math.max(20,PPL.rows.length)):20;
+  const n=keep?Math.min(100,Math.max(PGSZ,PPL.rows.length)):PGSZ;
   if(!more&&!keep){ PPL.offset=PPL.jump||0; PPL.jump=0; }
   try{
     const r=await fetch("/people",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},
@@ -2147,7 +2164,7 @@ function pplRender(){
       ${w&&p.lookalikes&&p.lookalikes.length?`<p class="explain">Names like this one heard this week: ${p.lookalikes.map((n,i)=>`${esc(n)}${p.lookalike_pct&&p.lookalike_pct[i]!=null?` (${p.lookalike_pct[i]}% alike)`:""}`).join(", ")}</p>`:""}<div class="acts" style="justify-content:flex-start">${p.trusted||(p.trusted_on&&p.trusted_on.length)?btn("Stop trusting","/unallow_sender",{sender:p.name},"quiet"):""}${p.trusted?"":btn(p.trusted_on&&p.trusted_on.length?"Trust everywhere":"Trust","/allow_sender",{sender:p.name},"quiet")}${w?btn("Take off watch","/watch",{name:p.name,on:false},"quiet"):btn("Put on watch","/watch",{name:p.name,on:true},"quiet")}${w&&p.lookalikes&&p.lookalikes.length?btn(`Watch ${p.lookalikes.length} lookalike${p.lookalikes.length===1?"":"s"} too`,"/watch_many",{names:p.lookalikes},"quiet"):""}<button type="button" class="quiet" data-msgs="${esc(JSON.stringify({names:[p.name],title:"Messages from "+p.name}))}">Their messages</button>${p.spam?`<button class="quiet" data-p="/mute" data-b="${esc(JSON.stringify({sender:p.name,days:7}))}" data-confirm="Hold everything from ${esc(p.name)} on Public for 7 days? Anyone using that name is held." onclick="act(this)">Mute for 7 days</button>`:""}${btn("Forget","/forget_known",{name:p.name},"quiet danger")}</div></div></details></li>`; }).join("")
     ||`<li><p class="empty">${PPL.q?"No name matches.":PPL.show==="watch"?"Nobody is on watch.":PPL.show==="held"?"No name is held for spam.":PPL.show==="active"?"SpamGuard doesn't know anyone yet.":PPL.show==="worth"?"Nobody looks like a spammer right now.":PPL.show==="check"?"No name has come from a new direction this week.":PPL.show==="marked"?"You haven't marked anyone's message as spam.":PPL.show==="mixed"?"No name has marks both ways.":PPL.show==="renames"?"No device has changed its name in the last month.":PPL.show==="crowd"?"No crowd of look-alike new names right now.":"Nobody here."}</p></li>`;
   const leftN=d.total-d.offset-PPL.rows.length;
-  $("#pplMore").innerHTML=(leftN>0?`<button type="button" class="quiet" id="pplMoreBtn">Show ${Math.min(20,leftN)} more</button> <span class="explain">${fmtN(leftN)} more</span>`:"")+(d.offset>0?` <button type="button" class="quiet" id="pplTop">Back to the start</button>`:"");
+  $("#pplMore").innerHTML=(leftN>0?`<button type="button" class="quiet" id="pplMoreBtn">Show ${Math.min(PGSZ,leftN)} more</button> <span class="explain">${fmtN(leftN)} more</span>`:"")+(d.offset>0?` <button type="button" class="quiet" id="pplTop">Back to the start</button>`:"")+((leftN>0||d.offset>0||PPL.rows.length>=PGSZ_OPTS[0])?" "+pgSel():"");
   $("#pplAge").textContent=`A name goes through stages: new or learning (a name that never becomes known is dropped ${d.keep_learning_days} days after it was last heard, or ${d.keep_once_days} if heard once and written like a crowd of other new names; at most ${d.keep_learning_max} are kept), known (dropped ${d.keep_known_days} days after it was last heard), held (its messages are being held), then on watch until it has had enough normal days. Trusted names are kept until you remove them. Open a name to see its stage and when it ends.`;
 }
 function renderKnown(d){ badge("people",(d.known||{}).watching||"","warn"); if(PAGE==="people"&&Date.now()-PPL.t>2500&&document.activeElement!==$("#pplFind")){ PPL.t=Date.now(); pplLoad(false,true); } }
@@ -2292,7 +2309,7 @@ $("#setFind").addEventListener("input",()=>{ if(S&&!Object.keys(dirty).length) r
 function clean(){ dirty={}; document.body.classList.remove("dirty"); }
 document.querySelectorAll(".saveSet").forEach(b=>b.onclick=()=>{ const x=dirty; clean(); post("/settings",x); });
 document.querySelectorAll(".cancelSet").forEach(b=>b.onclick=()=>{ clean(); renderSettings(S); toast("Changes discarded"); });
-$("#histBtn").onclick=()=>{ if(!confirm("Clear the spam history?\n\nThe charts, Spam sources and Possibly genuine list start again from now. Blocks and settings are kept.")) return;
+$("#histBtn").onclick=()=>{ if(!confirm("Clear the spam history?\n\nThe charts, Spam and flood sources and Possibly genuine list start again from now. Blocks and settings are kept.")) return;
   $("#histBox").hidden=false; $("#histBtn").hidden=true; $("#histWord").value=""; $("#histGo").disabled=true; $("#histWord").focus(); };
 $("#histWord").oninput=()=>{ $("#histGo").disabled=$("#histWord").value.trim().toUpperCase()!=="RESET"; };
 $("#histNo").onclick=()=>{ $("#histBox").hidden=true; $("#histBtn").hidden=false; };
@@ -2389,7 +2406,7 @@ $("#mapSenders").onchange=e=>{ store.set("sgsenders",e.target.checked?"1":"0"); 
 document.addEventListener("click",e=>{ const b=e.target.closest("[data-msgs]"); if(!b) return; e.preventDefault(); showMsgs(JSON.parse(b.dataset.msgs)); });
 /* ---------- the quarantine: one list of every channel message ---------- */
 const QLOOK={stopped:["Stopped","var(--signal)"],held:["Stopped, may be real","var(--amber)"],letthrough:["Missed spam","var(--stop)"],notpassed:["Not passed on","var(--soft)"],genuine:["Delivered","var(--field)"]};
-let Q={status:"review",auto:true,q:"",group:true,days:1,codes:[],names:[],packets:[],title:"",limit:100,sel:-1,inc:null,ticks:{},data:null,busy:false,t:0};
+let Q={status:"review",auto:true,q:"",group:true,days:1,codes:[],names:[],packets:[],title:"",limit:PGSZ,sel:-1,inc:null,ticks:{},data:null,busy:false,t:0};
 function showMsgs(spec){
   Q.codes=spec.codes||[]; Q.names=spec.names||[]; Q.packets=spec.packets||[]; Q.title=spec.title||""; Q.status="all"; Q.auto=false; Q.days=7; Q.sel=-1; Q.ticks={};
   Q.q=spec.q||""; $("#qFind").value=Q.q;   // 6.67.0: a table row can open the messages behind it by words too
@@ -2429,7 +2446,7 @@ function qRender(){
       <span class="q-txt">${r.reaction?`<span class="explain">Reacted ${esc(r.reaction.emoji)} to ${esc(r.reaction.to)}</span>`:esc(r.text)}</span><span class="explain">${esc(r.why)}</span></button>
     <span class="q-line" style="justify-content:flex-end">${r.group_size>1&&(i===0||rows[i-1].group!==r.group)?`<button type="button" class="quiet q-grp" data-qg="${r.group}">Select these ${r.group_size}</button>`:""}${qLabTag(r)}${r.copies>1?`<span class="q-badge q-genuine" title="${r.copies} copies from ${r.senders} name${r.senders===1?"":"s"}">${r.copies} copies</span>`:""}<span class="q-badge q-${r.status}">${esc(r.status==="stopped"&&d.mode!=="protect"?"Would be stopped":QLOOK[r.status][0])}</span></span></li>`).join("")
     :`<li><p class="empty">${Q.q||fl?"Nothing matches.":Q.status==="review"?"Nothing is waiting for your answer.":"Nothing here for the last "+(d.days===1?"24 hours":"7 days")+"."}</p></li>`;
-  $("#qMore").innerHTML=d.rows.length>=Q.limit?`<button type="button" class="quiet" id="qMoreBtn">Show more</button>`:"";
+  $("#qMore").innerHTML=(d.rows.length>=Q.limit?`<button type="button" class="quiet" id="qMoreBtn">Show ${PGSZ} more</button>`:"")+(d.rows.length>=PGSZ_OPTS[0]?pgSel():"");
   qBulk();
   $("#qNote").textContent=d.source==="memory"?"Only the last few hours are in memory. Turn on the evidence log in Settings to look back over 7 days.":"";
   qDetail();
@@ -2526,12 +2543,12 @@ function qDetail(){
     ${r.spammer&&!Q.names.length?`<p style="margin:6px 0 0"><button type="button" class="quiet" data-msgs="${esc(JSON.stringify({names:[r.sender],title:"Everything from "+r.sender}))}">Everything from this name</button></p>`:""}
     <p class="explain" style="margin:8px 0 0">${!r.label&&r.like?"This is a reworded copy of a message you said was spam, so it counts as answered. You can still answer it yourself.":!r.label&&knownName&&r.sender!=="?"?"Spam means this person sent it. Spoofed means someone is using their name: only that name coming through this repeater is held, and the real person still gets through.":r.label?"It stays under Answered. Take it back to undo what your answer did.":r.status==="stopped"||r.status==="held"?"Not spam lifts what held it. It was already stopped, so it can't be sent again. Bot holds just that name here for a week.":r.status==="letthrough"||!r.known?"Spam stops more copies of it. Bot holds just that name here for a week, not its words.":"Your answer helps SpamGuard check itself. Bot holds just that name here for a week."}</p>`;
 }
-$("#qChips").addEventListener("click",e=>{ const b=e.target.closest("[data-q]"); if(!b) return; Q.status=b.dataset.q; Q.sel=-1; Q.ticks={}; Q.limit=100; qLoad(); });
+$("#qChips").addEventListener("click",e=>{ const b=e.target.closest("[data-q]"); if(!b) return; Q.status=b.dataset.q; Q.sel=-1; Q.ticks={}; Q.limit=PGSZ; qLoad(); });
 $("#qFilters").addEventListener("click",e=>{ if(e.target.id==="qClear"){ Q.codes=[]; Q.names=[]; Q.packets=[]; Q.title=""; Q.sel=-1; qLoad(); } });
 let qTimer=null; $("#qFind").addEventListener("input",e=>{ clearTimeout(qTimer); qTimer=setTimeout(()=>{ Q.q=e.target.value; Q.sel=-1; qLoad(); },350); });
 $("#qGroup").addEventListener("change",e=>{ Q.group=e.target.checked; Q.sel=-1; Q.ticks={}; qLoad(); });
 $("#qDays").addEventListener("change",e=>{ Q.days=+e.target.value; Q.sel=-1; Q.ticks={}; qLoad(); });
-$("#qMore").addEventListener("click",e=>{ if(e.target.id==="qMoreBtn"){ Q.limit+=100; qLoad(); } });
+$("#qMore").addEventListener("click",e=>{ if(e.target.id==="qMoreBtn"){ Q.limit+=PGSZ; qLoad(); } });
 $("#qDetail").addEventListener("click",e=>{
   const o=e.target.closest("[data-qinc]"); if(o){ Q.inc=+o.dataset.qinc; qDetail(); return; }
   if(e.target.closest("[data-qinc-back]")){ Q.inc=null; qDetail(); return; }
@@ -2737,7 +2754,7 @@ let _lblRaf=0; new MutationObserver(()=>{ if(_lblRaf) return; _lblRaf=requestAni
 /* ---------- menu and pages ---------- */
 const isDark=()=>{ const t=document.documentElement.dataset.theme; return t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches); };
 const reduceMotion=()=>document.documentElement.dataset.motion==="reduce"||matchMedia("(prefers-reduced-motion: reduce)").matches;
-const TITLES={fgsettings:"FloodGuard settings",overview:"Overview",blocks:"Blocks",held:"Possibly genuine",channels:"Channels",floodguard:"FloodGuard",messages:"Messages",sources:"Spam sources",
+const TITLES={fgsettings:"FloodGuard settings",overview:"Overview",blocks:"Blocks",held:"Possibly genuine",channels:"Channels",floodguard:"FloodGuard",messages:"Messages",sources:"Spam and flood sources",
   campaigns:"Campaigns",activity:"Activity",settings:"Settings",people:"People",evidence:"Evidence log",health:"Health",updates:"Updates",help:"Help",display:"Display and accessibility"};
 const ADV_PAGES=["campaigns","activity","settings","fgsettings","evidence"];
 document.addEventListener("toggle",e=>{ if(e.target&&e.target.id==="hourBox"&&e.target.open&&S) renderOverview(S); },true);
@@ -2799,9 +2816,10 @@ function renderNav(d){
 
 /* ---------- lists that show 10 and fold out ---------- */
 const FOLD={};
-function fold(id,barId,items,empty,step){
-  step=step||10;
-  const f=FOLD[id]||(FOLD[id]={n:step,step});
+function fold(id,barId,items,empty,first){
+  const step=PGSZ;   // first: a smaller opening size for lists that start short on a phone
+  const f=FOLD[id]||(FOLD[id]={n:Math.min(first||step,step),step,first:first||0});
+  f.step=step; f.first=first||0;
   f.items=items; f.empty=empty; f.bar=barId;
   drawFold(id);
 }
@@ -2811,9 +2829,10 @@ function drawFold(id){
   let bar="";
   if(f.items.length>f.n) bar=`<span>Showing ${n} of ${f.items.length}.</span><button class="quiet" onclick="foldBy('${id}',${f.step})">Show ${Math.min(f.step,f.items.length-f.n)} more</button><button class="quiet" onclick="foldBy('${id}',1e9)">Show all</button>`;
   if(f.n>f.step && f.items.length>f.step) bar+=`<button class="quiet" onclick="foldBy('${id}',0)">Show fewer</button>`;
+  if(f.items.length>PGSZ_OPTS[0]) bar+=pgSel();
   $("#"+f.bar).innerHTML=bar;
 }
-function foldBy(id,k){ const f=FOLD[id]; f.n=k===0?f.step:Math.min(f.items.length,f.n+k); drawFold(id); }
+function foldBy(id,k){ const f=FOLD[id]; f.n=k===0?(f.first||f.step):Math.min(f.items.length,f.n+k); drawFold(id); }
 
 /* ---------- overview ---------- */
 const fmtN=n=>(n||0).toLocaleString();
@@ -2828,10 +2847,16 @@ function chView(m){
   const chs=m.channels||{}, names=Object.keys(chs), sel=$("#chSel");
   $("#chPick").hidden=names.length<2;
   if(chPick&&!chs[chPick]) chPick="";
-  const opts=[["","All channels"]].concat(names.map(n=>[n,n]));
+  // Long lists are easier to pick from when the busiest few come first
+  const busy=names.filter(n=>((chs[n]||{}).d1||{}).m>0).sort((x,y)=>chs[y].d1.m-chs[x].d1.m).slice(0,6), rest=names.filter(n=>!busy.includes(n)).sort((x,y)=>x.localeCompare(y));
+  const opts=[["","All channels"]].concat(busy.map(n=>[n,n,"Busiest, last 24 hours"]),rest.map(n=>[n,n,busy.length&&names.length>8?"All the others, A to Z":""]));
   const sig=opts.map(o=>o[0]).join("\n");
   if(sel.dataset.sig!==sig){
-    sel.innerHTML=opts.map(o=>`<option value="${esc(o[0])}">${esc(o[1])}</option>`).join("");
+    let g=null, h="";
+    for(const o of opts){ const lab=o[2]||""; if(lab!==g){ if(g) h+="</optgroup>"; if(lab) h+=`<optgroup label="${esc(lab)}">`; g=lab; }
+      h+=`<option value="${esc(o[0])}">${esc(o[1])}</option>`; }
+    if(g) h+="</optgroup>";
+    sel.innerHTML=h;
     sel.dataset.sig=sig;
   }
   sel.value=chPick;
@@ -3123,7 +3148,12 @@ function renderFloodPage(d){
     (t=>!t||!t.hours?"":`Measured, last 7 days of hourly figures (${fmtN(t.hours)} hours): ${t.rows.map(r=>`level ${r.level}%${r.current?" (now)":""}: ${fmtN(r.hours_over)} hours at or over it, ${fmtN(r.busy_stops_in_left_alone_hours)} stopped by the busy limit in hours it would have left alone${r.unknown_in_left_alone_hours?` (and ${fmtN(r.unknown_in_left_alone_hours)} more of unknown cause)`:""}`).join("; ")}. Hourly, not packet by packet, and only a guide: nothing is changed.`)(fg.levels),
     (b=>!b?"":b.state==="not_enough"?`Too few ordinary hours on record yet to say what is usual for this hour of the week (${b.samples} of 3 needed).`:`Measured: the radio is ${b.state==="busier"?"busier than":b.state==="quieter"?"quieter than":"about as busy as"} usual for this hour of the week (${b.busy_now}% now, about ${b.usual}% on ordinary hours, ${b.samples} hours on record). This is only a note; it changes nothing FloodGuard does.`)(fg.baseline),
     fg.learnt_at?`Last checked against this mesh's traffic ${ago(fg.learnt_at)}; it checks again once a day.`:""].filter(Boolean);
-  if(facts.length) h+=`<p class="explain">${esc(facts.join(" "))}</p>`;
+  // Three numbers at a glance; the notes and the longer figures sit behind one fold, one short paragraph each
+  if(fg.enabled&&fg.radio_known){
+    const bs=(fg.baseline||{}).state, usual=bs==="busier"?"busier than usual":bs==="quieter"?"quieter than usual":bs==="usual"?"about usual":"";
+    h+=`<div class="chd-tiles fg-glance"><div><b>${fg.busy==null?"–":Math.round(fg.busy)+"%"}</b><span>busy now${usual?`, ${usual} for this hour`:""}</span></div><div><b>${fg.level}%</b><span>limit it steps in at</span></div><div><b>${fg.limit?fg.limit+"+":(fg.reach!=null?fg.reach+"":"–")}</b><span>${fg.limit?"hops held back now":"hops floods normally reach"}</span></div></div>`;
+  }
+  if(facts.length) h+=`<details class="more fg-more"><summary>More detail (${facts.length})</summary>${facts.map(f=>`<p class="explain">${esc(f)}</p>`).join("")}</details>`;
   h+=`<div class="switchrow">${fg.enabled?btn("Turn FloodGuard off","/settings",{floodguard:false},"quiet"):btn("Turn FloodGuard on","/settings",{floodguard:true},"go")}${fg.enabled?`<button class="quiet" data-p="/fg_relearn" data-b="{}" data-confirm="Put every FloodGuard setting back to FloodGuard's own values and learn this repeater's traffic again from scratch? Values you set yourself are cleared. Learning takes ${fg.learn_days} days${fg.learning&&!fg.relearning?"":"; it keeps protecting with the recommended values meanwhile"}." onclick="act(this)">Reset and learn again</button>`:""}</div>`;
   $("#fgCard").innerHTML=h;
   const fs=m.flood_sources||[];
@@ -3132,6 +3162,7 @@ function renderFloodPage(d){
       <td class="num" data-label="24 h">${fmtN(s.d1)}</td><td class="num" data-label="7 days">${fmtN(s.d7)}</td><td data-label="Last stopped">${ago(s.last+3599)}</td></tr>`).join("")
     :"");
   $("#floodSrc").hidden=!fs.length; $("#floodSrcNone").hidden=!!fs.length;
+  { const top=fs[0]; $("#floodSrcLine").innerHTML=top?`Most flood packets stopped in the last 7 days came in through <span class="route">${esc(top.hop)}</span> (${fmtN(top.d7)} of ${fmtN(fs.reduce((a,x)=>a+(x.d7||0),0))}). <a href="#/sources">All entry points, under Spam and flood sources</a>.`:`No flood packets stopped in the last 7 days. Entry points are shown under <a href="#/sources">Spam and flood sources</a>.`; }
   if(PAGE!=="floodguard") return;   // charts are drawn at their real width, so only while the page is showing
   // What stopped each packet. Hours counted before the breakdown only have a total, kept as "not broken down".
   const KINDS=[["fl","Flood packets that came too far while busy"],["fu","Unscoped floods that came too far"],["fa","Adverts that came too far"],
@@ -3150,6 +3181,8 @@ function renderFloodPage(d){
   $("#busyLead").textContent=fg.enabled?`The dashed line is where FloodGuard steps in (${fg.level}%).`:"Measured whether FloodGuard is on or not.";
   drawBusy($("#chartBusy"),m,fg,hh);
 }
+// Shorten text at a word, never in the middle of one
+function clipWords(t,n){ t=String(t||""); if(t.length<=n) return t; const c=t.slice(0,n), i=c.lastIndexOf(" "); return (i>n*0.6?c.slice(0,i):c).replace(/[\s,;:.\-]+$/,"")+"…"; }
 function renderOverview(d){
   renderMove(d);
   const m=d.metrics; if(!m) return; renderLeaks(m);
@@ -3159,7 +3192,7 @@ function renderOverview(d){
     const todo=(d.to_review||0)+(prt.length?prt.length:0);
     const row=(q,state,txt,href)=>`<div class="p4 p4-${state}"><dt>${q}</dt><dd>${href?`<a href="${href}">${txt}</a>`:txt}</dd></div>`;
     $("#plain4").innerHTML=
-      row("Are we under attack?",sm.attack_now||fgm.acting?"warn":"ok",sm.attack_now?"Yes, spam is arriving in a campaign right now."+(fgm.acting?" FloodGuard is also containing a flood.":""):fgm.acting?"A flood, and FloodGuard is containing it.":"No sign of one in the last hour.","#/blocks")+
+      row("Are we under attack?",sm.attack_now||fgm.acting?"warn":"ok",sm.attack_now?"Yes, spam is arriving in a campaign right now."+(fgm.acting?" FloodGuard is also containing a flood.":""):fgm.acting?({busier:"Busier than usual for this hour, and FloodGuard is containing it.",usual:"FloodGuard is limiting long-distance packets, but the radio is about as busy as usual for this hour.",quieter:"FloodGuard is limiting long-distance packets, but the radio is quieter than usual for this hour."}[(fgm.baseline||{}).state]||"A flood, and FloodGuard is containing it."):"No sign of one in the last hour.","#/blocks")+
       row("Is it being handled?",mon?"warn":"ok",mon?`Monitor only: ${fmtN(a.c)} would have been stopped in 24 hours, nothing is blocked.`:`${fmtN(a.c)} spam stopped in 24 hours${a.x?`, ${fmtN(a.x)} looked like spam but got through`:""}.`,"#/messages?f=stopped")+
       row("Is genuine traffic affected?",ql.wrongly_held?"warn":"ok",ql.read>0?(ql.wrongly_held?`At least ${fmtN(ql.wrongly_held)} genuine message${ql.wrongly_held===1?"":"s"} held this week, from your answers.`:"None you have told us about this week."):"Not known yet: answer a few messages to find out.","#/blocks")+
       row("Is there anything for me to do?",todo?"warn":"ok",todo?`${d.to_review?`${fmtN(d.to_review)} message${d.to_review===1?"":"s"} to review`:""}${d.to_review&&prt.length?" and ":""}${prt.length?`${prt.length} thing${prt.length===1?"":"s"} to look at in Protection`:""}.`:"No, nothing is waiting.",d.to_review?"#/messages?f=review":""); }
@@ -3337,7 +3370,7 @@ $("#chSel").addEventListener("change",ev=>{ chPick=ev.target.value; try{ localSt
 let rsz; window.addEventListener("resize",()=>{ clearTimeout(rsz); rsz=setTimeout(()=>{ if(S&&PAGE==="overview") renderOverview(S); },200); });
 
 /* ---------- spam sources page and map ---------- */
-function repLink(code,text){   // click through from any list to that repeater on the Spam sources map
+function repLink(code,text){   // click through from any list to that repeater on the Spam and flood sources map
   return `<a class="quietlink" href="#/sources?code=${encodeURIComponent(String(code).toUpperCase())}">${esc(text||code)}</a>`;
 }
 let MAPMK={};

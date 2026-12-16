@@ -148,7 +148,7 @@ How well does it work, and what does it get wrong? See the [test results](docs/p
 | See setting changes, or send diagnostics | **Health** |
 | Copy your decisions to another SpamGuard | Advanced > Settings: **Export** on one, **Import** on the other |
 | Ride out a heavy attack | Press **Lockdown** at the bottom of Blocks (30 min to 2 hours, ends by itself) |
-| See where spam comes from | Open **Spam sources** in the menu |
+| See where spam comes from | Open **Spam and flood sources** in the menu |
 | Pause all blocking | Press **Pause** on the Overview |
 | Start over, or clear the charts | Advanced > Settings: **Start again from scratch** or **Clear spam history** |
 | Update | Press **Update** when the page says a new version is out |

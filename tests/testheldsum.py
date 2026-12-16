@@ -56,9 +56,9 @@ async def main():
         await pg.goto("http://127.0.0.1:18171/"); await pg.wait_for_timeout(1500)
         check(await pg.is_visible("#heldSumSec"), "the card shows on the Overview")
         txt=await pg.text_content("#heldSumGrid")
-        check("498" in txt and "9" in txt and "1.8%" in txt and "31" in txt, f"the figures: {txt}")
+        check("412" in txt and "messages held" in txt and "9" in txt and "1.8%" in txt and "31" in txt, f"the figures (the ring counts messages, 6.78.0): {txt}")
         rows=await pg.text_content("#heldSumGrid")   # 6.49: a doughnut with a legend of why, each with its number as text
-        check("Spam campaigns" in rows and "293" in rows and "Flood control" in rows and "86" in rows and "Route blocks" in rows, "the split, with numbers as text")
+        check("Spam campaigns" in rows and "293" in rows and "Flood packets stopped (not messages)" in rows and "86" in rows and "Route blocks" in rows, "the split, with numbers as text")
         check(await pg.locator("#heldSumSec .donut").count()==1, "shown as a doughnut")
         bg=await pg.eval_on_selector("#heldSumSec .donut","e=>getComputedStyle(e).backgroundImage")
         check("conic-gradient" in bg and "undefined" not in bg, "and the doughnut really draws (a valid gradient): "+bg[:80])

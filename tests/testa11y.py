@@ -83,7 +83,7 @@ async def main():
     check("Escape closes the rules list and returns focus to the line", st==[False,"footRules"], st)
     await pg.click('a[data-nav="sources"]'); await pg.wait_for_timeout(1500)
     f=await pg.evaluate("document.activeElement.tagName+':'+document.activeElement.textContent.slice(0,30)")
-    check("changing page moves focus to its heading", f.startswith("H2:Spam sources"), f)
+    check("changing page moves focus to its heading", f.startswith("H2:Spam and flood sources"), f)
     n=await pg.evaluate("document.querySelectorAll('#mapBox path[tabindex=\"0\"][role=button]').length")
     check("map circles reachable by keyboard", n>=4, n)
     lab=await pg.evaluate("[...document.querySelectorAll('#mapBox path[role=button]')].map(e=>e.getAttribute('aria-label'))")

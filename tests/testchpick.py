@@ -34,7 +34,7 @@ async def main():
             check(await lab()==all24,"All channels restores the totals")
             check(not e,"no page errors "+str(e))
         # with one channel only the picker hides
-        g.extra_channels.clear(); g.rebuild_cfg()
+        g.extra_channels.clear(); g.rebuild_cfg(); g._metrics_cache=None  # page data is reused for 15 s
         for v in g.hist.values(): v.get("ch",{}).pop("#trailchat",None)
         pg=await (await b.new_context()).new_page()
         await pg.goto("http://127.0.0.1:18171/#/overview"); await pg.wait_for_timeout(1500)
