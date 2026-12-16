@@ -861,6 +861,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 <div id="leakCallout"></div>
 <div id="heldCallout"></div>
 <div id="fgCallout"></div>
+<div class="callout" id="advAlertCallout" role="status" hidden></div>
 <div class="callout" id="chHint" hidden><div><b>SpamGuard is only reading the Public channel.</b> Spam on other channels isn't caught until you add them. <a href="#/channels">Add channels</a></div></div>
 <div class="controls">
   <section id="lvlSec">
@@ -3193,6 +3194,9 @@ function renderOverview(d){
   renderMove(d);
   const m=d.metrics; if(!m) return; renderLeaks(m);
   const a=m.d1, w=m.d7;
+  { const aa=m.advert_alert, bx=$("#advAlertCallout");
+    if(aa){ bx.hidden=false; bx.innerHTML=`<div><b>A rush of repeaters never heard before.</b> ${fmtN(aa.count)} turned up within half an hour (${esc((aa.why||[]).join("; "))}), which real ones rarely do. They may be made up and can fill maps and apps with false repeaters. Worth telling operators nearby. Nothing was blocked.${(aa.hops||[]).length?` They came in through ${esc(aa.hops.join(", "))}.`:""} <span class="muted">Last seen ${esc(ago(aa.last))}.</span></div>`; }
+    else { bx.hidden=true; bx.textContent=""; } }
   // Four plain answers, worked out from what the page already has (6.67.0). Reading only.
   { const fgm=m.floodguard||{}, sm=d.summary||{}, ql=d.quality||{}, prt=((d.protection||{}).parts||[]).filter(p=>p.state==="bad"||p.state==="warn"), mon=(d.mode||"")!=="protect";
     const todo=(d.to_review||0)+(prt.length?prt.length:0);

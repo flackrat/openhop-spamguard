@@ -22,6 +22,7 @@ Faster Messages and more help from SpamGuard by itself. FloodGuard stays at 1.7.
 - **Messages:** the list and answers are much quicker on busy days.
 - **Spam and Flood Source:** the renamed map can show spam, flood or both.
 - **Wording:** works the same on a Pi, a PC or Docker, and the text now says so.
+- **Made-up repeaters:** a warning on Overview when a rush of never-heard-before repeaters arrives by radio in a way real ones don't. Nothing is blocked.
 - **Experimental:** four new settings under Experimental, all off until you turn them on: holding advert floods, holding bursts on new private channels, time-outs for repeat spammers, and answering clear-cut held messages for you.
 
 ## v6.78.0

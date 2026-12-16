@@ -542,6 +542,10 @@ SETTINGS_META: list[dict] = [
      "risk": "A genuine newcomer on that channel can be held until SpamGuard knows them. Undo it on the channel's row; anything you set by hand is never changed.",
      "label": "Switch protection on by itself for new channels (experimental)",
      "help": "Channels that turn up after you switch this on are only counted for 72 hours of running time. If enough was heard and it doesn't look like a bot channel, spam is then blocked there. Channels you add or change yourself, bot-looking and private channels are never touched."},
+    {"key": "advert_watch", "group": "Blocking by source repeater", "type": "bool",
+     "risk": "Only raises a warning; nothing is held or blocked. Off, a rush of made-up repeaters is not pointed out.",
+     "label": "Warn about a rush of made-up repeaters",
+     "help": "Warns you when many repeaters or room servers that were never heard before turn up at once in a way real ones don't, so you can tell your area's operators. Nothing is blocked by this."},
     {"key": "advert_auto", "group": "Experimental", "type": "bool",
      "risk": "A genuine burst of new adverts through that repeater is not passed on until the hold ends.",
      "label": "Hold an advert flood from one repeater by itself (experimental)",
@@ -764,6 +768,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "auto_timeout": False,                # time out spammers and their other names (experimental)
     "auto_review": False,                 # answer clear-cut held messages (experimental)
     "private_burst_hold": False,          # hold a burst on a new unreadable channel by its entry repeater (experimental)
+    "advert_watch": True,                 # warn about a rush of made-up repeaters (flag only)
     "advert_auto": False,                 # apply advert flood holds without asking (experimental)
     "source_holds": "off",                # congestion holds by entry repeater and packet kind: off, watch or on
     "machine_block": "off",               # stop machine messages (experimental): off, public or all
@@ -2996,6 +3001,10 @@ class SpamGuard:
         self._kind_seen: collections.OrderedDict = collections.OrderedDict()
         self.source_watch: dict = {}     # congestion holds it would make (watch only) or made, for the FloodGuard page
         self.type_events: collections.deque = collections.deque(maxlen=60000)   # (ts, type, first repeater, packet id)
+        self.fixed_first: collections.OrderedDict = collections.OrderedDict()   # repeater/room key -> when first heard
+        self.advert_new: collections.deque = collections.deque(maxlen=400)       # (ts, key, lat, lon, first hop, name)
+        self.advert_alert: Optional[dict] = None
+        self._started = time.time()
         self.chan_events: collections.deque = collections.deque(maxlen=20000)   # (ts, unreadable tag, first repeater)
         self._type_seen: collections.OrderedDict = collections.OrderedDict()
         self.type_suggest: dict[str, dict] = {}
@@ -5793,7 +5802,7 @@ class SpamGuard:
             s7["candidates"] = self.repeaters_for(s7["hop"])
             s7["likely"] = ent["likely"].get(s7["hop"])
         return {"d1": tot(cut24), "d7": tot(cut7), "hourly": hourly, "daily": daily, "by_hour": by_hour,
-                "sources": top, "flood_sources": flood_sources, "advert_sources": advert_sources[:10], "most_held": self.most_held(now),
+                "sources": top, "flood_sources": flood_sources, "advert_alert": self.advert_alert if self.advert_alert and time.time() - self.advert_alert["last"] < 86400 else None, "advert_sources": advert_sources[:10], "most_held": self.most_held(now),
                 "entries": entries, "unplaced": ent["unplaced"],
                 "senders": ent.get("senders") or [], "senders_unplaced": ent.get("senders_unplaced") or 0,
                 "copies": ent.get("copies") or [], "advertised": ent.get("advertised") or [],
@@ -5887,6 +5896,58 @@ class SpamGuard:
                     also[n] = max(also.get(n, 0), last)
         return {"also": sorted(also, key=lambda n: -also[n])[:6], "devices": len(keys)}
 
+    ADVERT_WATCH_WARMUP = 6 * 3600    # keys heard for the first time right after a start are not new
+    ADVERT_WATCH_SECONDS = 1800
+    ADVERT_WATCH_MIN = 6              # new repeaters in that time before looking closer
+    HEXNAME = re.compile(r"[0-9A-Fa-f]{8,12}")
+
+    def _advert_watch(self, adv: dict, p: dict) -> None:
+        """Counts repeaters and room servers heard for the first time. A rush of them that share a place, have machine-made
+        names, or simply arrive far faster than real ones do is flagged (a warning only). Counts, names and places only."""
+        key = adv.get("key") or ""
+        if not re.fullmatch(r"[0-9A-F]{64}", key):
+            return
+        now = time.time()
+        if key in self.fixed_first:
+            self.fixed_first.move_to_end(key)
+            return
+        self.fixed_first[key] = now
+        while len(self.fixed_first) > 20000:
+            self.fixed_first.popitem(last=False)
+        if now - self._started < self.ADVERT_WATCH_WARMUP:
+            return
+        path = parse_path(p.get("original_path"))
+        lat, lon = adv.get("lat"), adv.get("lon")
+        self.advert_new.append((now, key, None if lat is None else round(lat, 4), None if lon is None else round(lon, 4),
+                                path[0].upper() if path else "", str(adv.get("name") or "")))
+        recent = [x for x in self.advert_new if x[0] >= now - self.ADVERT_WATCH_SECONDS]
+        if len(recent) < self.ADVERT_WATCH_MIN:
+            return
+        places = collections.Counter((x[2], x[3]) for x in recent if x[2] is not None and (x[2] or x[3]))
+        shared = max(places.values(), default=0)
+        machine = sum(1 for x in recent if self.HEXNAME.fullmatch(x[5]))
+        why = []
+        if shared >= 3:
+            why.append(f"{shared} of them claim the very same spot")
+        if machine >= 5:
+            why.append(f"{machine} have machine-made names")
+        if len(recent) >= 12:
+            why.append(f"{len(recent)} in {self.ADVERT_WATCH_SECONDS // 60} minutes is far more than usual")
+        if not why:
+            return
+        a = self.advert_alert
+        if a is None or now - a["last"] > 3600:
+            a = self.advert_alert = {"first": recent[0][0], "last": now, "count": len(recent), "why": why,
+                                     "hops": sorted({x[4] for x in recent if x[4]})[:6]}
+            self.stats["advert_alerts"] = self.stats.get("advert_alerts", 0) + 1
+            self.note(f"{len(recent)} repeaters never heard before turned up within {self.ADVERT_WATCH_SECONDS // 60} minutes "
+                      f"({'; '.join(why)}). They may be made up. Worth telling nearby operators.")
+            self._important = True
+            self.ev({"type": "advert_alert", "ts": round(now, 2), "count": len(recent), "shared_spot": shared,
+                     "machine_names": machine, "hops": a["hops"]})
+        else:
+            a.update(last=now, count=max(a["count"], len(recent)), why=why)
+
     def learn_advert(self, p: dict):
         """Remember the route a fixed node's advert (repeater or room server, with a location) took."""
         try:
@@ -5902,6 +5963,11 @@ class SpamGuard:
             if verify_signed(raw[:32], raw[36:100], raw[:36] + raw[100:]) == "bad":
                 self.stats["forged_adverts"] = self.stats.get("forged_adverts", 0) + 1
                 return
+        if adv and adv["type"] in (2, 3) and self.cfg.get("advert_watch", True):
+            try:
+                self._advert_watch(adv, p)
+            except Exception as ex:   # watching must never stop adverts being read
+                log.debug("advert watch failed: %s", ex)
         if adv and adv["type"] == 1 and adv["name"]:
             self.note_device_name(bytes.fromhex(p.get("payload") or ""), adv, float(p.get("timestamp") or time.time()))
         try:
