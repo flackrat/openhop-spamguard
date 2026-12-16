@@ -60,6 +60,9 @@ check("ptype:4:BA" not in g.type_suggest, "a busy neighbour's usual adverts are 
 # adverts are never held automatically, even with automatic holds on
 m,g=setup(60, ptype=4, type_auto=True)
 check("ptype:4:BA" in g.type_suggest and "ptype:4:BA" not in g.blocks and ev(m,4,1,["BA","AA"])=="allow", "adverts are only suggested, never held by themselves")
+m,g=setup(60, ptype=4, advert_auto=True)
+check("ptype:4:BA" in g.blocks and ev(m,4,1,["BA","AA"])!="allow", "with the experimental advert hold on, an advert flood is held by itself")
+check(sg.DEFAULT_CONFIG["advert_auto"] is False, "the advert hold is off by default")
 m,g=setup(40, ptype=5)
 check(not g.type_suggest, "channel text is never part of this")
 m,g=setup(40, others=40)

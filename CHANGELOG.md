@@ -15,6 +15,16 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.79.0
+
+Faster Messages and more help from SpamGuard by itself. FloodGuard stays at 1.7.7. Nothing new is on by default.
+
+- **Messages:** the list and answers are much quicker on busy days.
+- **Spam and Flood Source:** the renamed map can show spam, flood or both.
+- **Wording:** works the same on a Pi, a PC or Docker, and the text now says so.
+- **Made-up repeaters:** a warning on Overview when a rush of never-heard-before repeaters arrives by radio in a way real ones don't. Nothing is blocked.
+- **Experimental:** four new settings under Experimental, all off until you turn them on: holding advert floods, holding bursts on new private channels, time-outs for repeat spammers, and answering clear-cut held messages for you.
+
 ## v6.78.0
 
 Easier to read and quicker to load. FloodGuard stays at 1.7.7. What SpamGuard holds is unchanged.

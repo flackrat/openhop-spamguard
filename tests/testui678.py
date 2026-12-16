@@ -1,6 +1,6 @@
 # 6.78.0 (page): one rows-at-a-time control (25, 50, 100) shared by every list that shows more, remembered; Replay Watch
 # names the packet kind; the update note never cuts a word; the held summary keeps flood packets apart from messages;
-# the flood entry table sits on Spam and flood sources; the FloodGuard opening card shows three numbers and folds the rest.
+# the flood entry table sits on Spam and Flood Source; the FloodGuard opening card shows three numbers and folds the rest.
 # Made-up demo data and made-up text.
 import os
 SRC=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),"demo_setup.py")).read().replace("18171","18278")
@@ -55,14 +55,14 @@ async def main():
             # --- the attack line compares with the usual hour ---
             # --- spam and flood sources ---
             await pg.goto(U+"sources"); await pg.wait_for_timeout(1000)
-            check(await pg.locator("h2:has-text('Spam and flood sources')").count()>=1,f"{name}: the page is called Spam and flood sources")
+            check(await pg.locator("h2:has-text('Spam and Flood Source')").count()>=1,f"{name}: the page is called Spam and Flood Source")
             check(await pg.locator("#floodSrcPageSec").count()==1 and await pg.locator("#floodSrcPageSec #floodSrc").count()==1,f"{name}: the flood entry table is on that page")
             nav=await pg.evaluate("document.querySelector('[data-nav=sources]').textContent")
-            check("Spam and flood sources" in nav,f"{name}: the menu says so: {nav!r}")
+            check("Spam and Flood Source" in nav,f"{name}: the menu says so: {nav!r}")
             # --- FloodGuard: one line and three numbers ---
             await pg.goto(U+"floodguard"); await pg.wait_for_timeout(1200)
             check(await pg.locator("#floodSrcSec #floodSrc").count()==0 and await pg.locator("#floodSrcLine").count()==1,f"{name}: FloodGuard keeps one line and a link, not the table")
-            check(await pg.evaluate("[...document.querySelectorAll('#floodSrcLine a')].some(a=>a.getAttribute('href')==='#/sources')"),f"{name}: the line links to Spam and flood sources")
+            check(await pg.evaluate("[...document.querySelectorAll('#floodSrcLine a')].some(a=>a.getAttribute('href')==='#/sources')"),f"{name}: the line links to Spam and Flood Source")
             check(await pg.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),f"{name}: FloodGuard has no sideways scroll")
             print(name,"errors:",errs); check(not errs,f"{name}: no page errors {errs}")
         await b.close()
