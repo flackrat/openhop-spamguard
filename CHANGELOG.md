@@ -15,6 +15,17 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.78.0
+
+Easier to read and quicker to load. FloodGuard stays at 1.7.7. What SpamGuard holds is unchanged.
+
+- **Rows at a time:** one control (25, 50 or 100) for Messages, People, Activity, Blocks and the other long lists, remembered on this device.
+- **Spam and flood sources:** the page now also shows where flood packets came in. FloodGuard keeps a one-line summary with a link.
+- **FloodGuard:** three numbers at the top, with the longer notes folded away.
+- **Replay Watch:** says what kind of packet it was, and its channel tag, when no sender can be read.
+- **Overview:** the held summary counts messages and flood packets separately, the attack line compares with the usual hour, and the channel picker lists the busiest first.
+- **Fixes:** the update note no longer cuts a word in half. Page data is reused for a few seconds so pages load faster.
+
 ## v6.77.0
 
 Reliability and clearer notes. FloodGuard 1.7.7 adds reading-only lines. What SpamGuard holds is unchanged.

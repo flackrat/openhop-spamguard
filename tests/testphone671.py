@@ -52,6 +52,9 @@ async def main():
         check(len((await pg.text_content("#qualHead") or "").strip())>10 if await pg.is_visible("#qualSec") else True,"with a headline line")
         await scan("blocks")
         await pg.goto(U+"floodguard"); await pg.wait_for_timeout(1800)
+        # 6.78.0: FloodGuard's own long notes now sit behind a fold, so a long made-up note is put on the page to test the trimming
+        await pg.evaluate("""()=>{const pg=document.querySelector('.page.on'); const p=document.createElement('p'); p.className='explain'; p.textContent=Array(14).fill('A made-up note of several sentences that runs on long enough to need folding on a phone.').join(' '); pg.prepend(p); phoneTrim();}""")
+        await pg.wait_for_timeout(300)
         mb=pg.locator(".page.on .more-btn.on")
         check(await mb.count()>=1,"long notes get a More button")
         if await mb.count():

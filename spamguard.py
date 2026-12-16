@@ -83,7 +83,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.77.0"
+VERSION = "6.78.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.7"
@@ -8960,21 +8960,26 @@ class SpamGuard:
             while len(self.rw_way) > self.RW_KEEP:
                 self.rw_way.popitem(last=False)
         elif ts - first >= self.RW_GAP and not p.get("is_duplicate") and not any(x["packet"] == h for x in self.rw_flags):
-            extra = {}
+            extra = {"ptype": int(ptype)}
+            if ptype in (PAYLOAD_TYPE_GRP_TXT, 6):   # channel message or channel data: the first byte is the channel's tag
+                try:
+                    extra["tag"] = bytes.fromhex(p.get("payload") or "")[:1].hex().upper() or None
+                except ValueError:
+                    pass
             if ptype == PAYLOAD_TYPE_GRP_TXT:
                 try:
                     dec = decrypt_group_text(bytes.fromhex(p.get("payload") or ""), self.cfg["channels"])
                 except ValueError:
                     dec = None
                 if dec:
-                    extra = {"sender": dec.get("sender") or "?", "channel": dec.get("channel")}
+                    extra.update({"sender": dec.get("sender") or "?", "channel": dec.get("channel")})
                     if dec.get("signed"):
                         self._rw_flag("signed", p, ts - first, self.rw_way.get(k), **extra)
                         return
             elif ptype == PAYLOAD_TYPE_ADVERT:
                 adv = self.parse_advert(bytes.fromhex(p.get("payload") or ""))
                 if adv:
-                    extra = {"sender": adv.get("name") or adv["key"][:8]}
+                    extra["sender"] = adv.get("name") or adv["key"][:8]
             self._rw_flag("packet", p, ts - first, self.rw_way.get(k), **extra)
             return
         if ptype == PAYLOAD_TYPE_ADVERT and first is None:
@@ -9005,7 +9010,7 @@ class SpamGuard:
         return {"on": True, "packet": sum(1 for f in week if f["kind"] == "packet"),
                 "signed": sum(1 for f in week if f["kind"] == "signed"),
                 "advert": sum(1 for f in week if f["kind"] == "advert"), "days": days,
-                "latest": [{k: f.get(k) for k in ("ts", "kind", "gap", "sender", "channel", "hop", "hops", "first_way", "same_way")}
+                "latest": [{k: f.get(k) for k in ("ts", "kind", "gap", "sender", "channel", "hop", "hops", "first_way", "same_way", "ptype", "tag")}
                            for f in reversed(week) if f["kind"] != "advert"][:5],
                 "remembered": len(self.rw_seen)}
 
@@ -16438,7 +16443,11 @@ class SpamGuard:
                 return None   # still starting up and nothing to show yet: the page says so and asks again
         try:
             t0 = time.monotonic()
-            self._last_status = self.status()
+            self._status_live = True   # the live page may reuse the slowest, slowly changing part for a few seconds
+            try:
+                self._last_status = self.status()
+            finally:
+                self._status_live = False
             built = time.monotonic() - t0
             if time.time() - getattr(self, "_status_sized", 0) > 600:   # the biggest parts of the page data, now and then
                 self._status_sized = time.time()
@@ -16451,6 +16460,21 @@ class SpamGuard:
             return self._last_status
         finally:
             self.lock.release()
+
+    METRICS_PAGE_TTL = 15
+
+    def _metrics_for_page(self) -> dict:
+        """The charts and totals change slowly and take about a second to work out on a Pi, so the live page reuses
+        them for 15 seconds. Anything else asking for the status (tests, replay) always gets a fresh one."""
+        if not getattr(self, "_status_live", False):
+            return self.metrics()
+        got = getattr(self, "_metrics_cache", None)
+        now = time.monotonic()
+        if got and now - got[0] < self.METRICS_PAGE_TTL:
+            return got[1]
+        m = self.metrics()
+        self._metrics_cache = (now, m)
+        return m
 
     def _section(self, name: str, fn, default=None):
         """One part of the page data failing must not blank every page: that part comes back empty, the rest is
@@ -16620,7 +16644,7 @@ class SpamGuard:
                           # who gets let through blocks, most recently heard first (names only, no messages)
                           "watching": len(self.on_watch),
                           },
-                "metrics": self._section("metrics", self.metrics),
+                "metrics": self._section("metrics", self._metrics_for_page),
                 "held_summary": self._section("held_summary", self.held_summary),
                 "trust_review": self._trust_review_rows(),
                 "to_review": self.to_review(), "to_review_stale": bool(getattr(self, "_review_count_failed", None)),
@@ -17533,7 +17557,7 @@ class SpamGuard:
                 self.note(f"Spam history cleared ({n} spam message{'' if n == 1 else 's'} over the last 8 days); "
                           "blocks, settings and the evidence log are unchanged")
                 self._important = True
-                msg = "Spam history cleared. The charts and Spam sources start again from now."
+                msg = "Spam history cleared. The charts and Spam and flood sources start again from now."
             elif op == "profile_save":
                 name = str(body.get("name", "")).strip()[:40]
                 if not name:
@@ -17577,7 +17601,7 @@ class SpamGuard:
                 if not hop:
                     raise ValueError("Which repeater code?")
                 self.hidden_sources[hop] = now
-                msg = f"Removed {hop} from Spam sources. It comes back if spam arrives through it again."
+                msg = f"Removed {hop} from Spam and flood sources. It comes back if spam arrives through it again."
             elif op == "reset_all":
                 if str(body.get("confirm", "")).strip().upper() != "RESET":
                     raise ValueError("Type RESET to confirm starting again from scratch")
