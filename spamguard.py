@@ -39,6 +39,7 @@ import copy
 import difflib
 import zlib
 import gzip
+import functools
 import hashlib
 import hmac
 import ipaddress
@@ -2103,6 +2104,7 @@ def _split_words(t: str) -> str:
     return re.sub(r"[\W_]+", run, t)
 
 
+@functools.lru_cache(maxsize=32768)
 def normalise(text: str) -> str:
     """Fold case, strip invisible characters and emoji, map look-alikes, collapse punctuation.
     @[name] mentions are left out. Messages that are (nearly) all emoji are described by their emoji instead."""
@@ -6761,10 +6763,18 @@ class SpamGuard:
                 continue
             got = cache.get(f)
             if not got or got[0] != (stt.st_mtime, stt.st_size):
-                parsed = []
+                # The day's file only grows: read just what was added since last time (a label or a new message
+                # used to mean parsing the whole day again, the slow part of the Messages list on a Pi).
+                old = got if got and len(got) > 2 and got[2] == stt.st_ino and got[0][1] <= stt.st_size else None
+                parsed = list(old[1]) if old else []
                 try:
-                    with open(f, encoding="utf-8") as fh:
-                        for ln in fh:
+                    with open(f, "rb") as fb:
+                        if old:
+                            fb.seek(old[0][1])
+                        data = fb.read()
+                    end = data.rfind(b"\n") + 1   # a half-written last line waits for next time
+                    size = (old[0][1] if old else 0) + end
+                    for ln in data[:end].decode("utf-8", "replace").splitlines():
                             if '"type": "msg"' not in ln:
                                 continue
                             try:
@@ -6774,7 +6784,7 @@ class SpamGuard:
                             parsed.append({k: m.get(k) for k in keep})
                 except OSError:
                     continue
-                got = cache[f] = ((stt.st_mtime, stt.st_size), parsed)
+                got = cache[f] = ((stt.st_mtime if end == len(data) else 0, size), parsed, stt.st_ino)
             rows.extend(r for r in got[1] if (r.get("ts") or 0) >= cut)
         for f in [f for f in cache if f not in files]:
             del cache[f]
