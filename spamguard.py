@@ -546,6 +546,18 @@ SETTINGS_META: list[dict] = [
      "risk": "A genuine burst of new adverts through that repeater is not passed on until the hold ends.",
      "label": "Hold an advert flood from one repeater by itself (experimental)",
      "help": "When one repeater suddenly passes on far more adverts than usual, SpamGuard stops passing on adverts from it for a while instead of only suggesting it. Listed under Blocks, removable in one tap."},
+    {"key": "private_burst_hold", "group": "Experimental", "type": "bool",
+     "risk": "A genuine new private group that suddenly gets busy through one repeater is not passed on from there until the hold ends.",
+     "label": "Hold a sudden burst on a new private channel by itself (experimental)",
+     "help": "A private channel SpamGuard can't read is held only on the repeater it arrives through, only when it is new here and suddenly busy, and only for a while. Channels with a steady history are never touched."},
+    {"key": "auto_timeout", "group": "Experimental", "type": "bool",
+     "risk": "Someone new who happens to send the same words as a spammer is held for a few hours. Known people are never timed out.",
+     "label": "Time out spammers and their other names by themselves (experimental)",
+     "help": "A name you marked as spam, or one SpamGuard keeps having to stop, is held for a few hours. New names sending the same message are treated as the same sender and held too. Each time-out is listed with its reason and ends by itself."},
+    {"key": "auto_review", "group": "Experimental", "type": "bool",
+     "risk": "A held message is answered for you when the evidence agrees. You can still find it under Matched and change the answer.",
+     "label": "Answer clear-cut held messages for you (experimental)",
+     "help": "Held messages from new names that match spam you marked, come from a name already timed out, or are the same message sent by several new names are moved out of To review, so it only lists real doubts."},
     {"key": "cross_channel_blocks", "group": "Experimental", "type": "bool",
      "risk": "A name or message held on one channel is held on all of them, so a different person using the same name on another channel is held too.",
      "label": "Spam blocked on one channel is blocked on all of them (experimental)",
@@ -749,6 +761,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "vary_limits": True,
     "repeat_guard": True,
     "public_bots": True,
+    "auto_timeout": False,                # time out spammers and their other names (experimental)
+    "auto_review": False,                 # answer clear-cut held messages (experimental)
+    "private_burst_hold": False,          # hold a burst on a new unreadable channel by its entry repeater (experimental)
     "advert_auto": False,                 # apply advert flood holds without asking (experimental)
     "source_holds": "off",                # congestion holds by entry repeater and packet kind: off, watch or on
     "machine_block": "off",               # stop machine messages (experimental): off, public or all
@@ -1059,6 +1074,8 @@ def plain_rule(rule: dict) -> str:
             return "is " + _PAYLOAD_NAMES.get(v, f"packet type {v}")
         if f == "payload_type" and op == "in":
             return "is " + " or ".join(_PAYLOAD_NAMES.get(x, f"packet type {x}") for x in (v or []))
+        if f == "channel_hash" and isinstance(v, str) and v.startswith("0x"):
+            return f"is on the channel tagged {v[2:]}"
         if f == "channel_hash":
             return "is on a channel SpamGuard reads"
         if f == "channel_decryptable":
@@ -2979,6 +2996,7 @@ class SpamGuard:
         self._kind_seen: collections.OrderedDict = collections.OrderedDict()
         self.source_watch: dict = {}     # congestion holds it would make (watch only) or made, for the FloodGuard page
         self.type_events: collections.deque = collections.deque(maxlen=60000)   # (ts, type, first repeater, packet id)
+        self.chan_events: collections.deque = collections.deque(maxlen=20000)   # (ts, unreadable tag, first repeater)
         self._type_seen: collections.OrderedDict = collections.OrderedDict()
         self.type_suggest: dict[str, dict] = {}
         self.signer_keys: collections.OrderedDict = collections.OrderedDict()   # key id -> public key, from adverts (memory only)
@@ -5707,6 +5725,11 @@ class SpamGuard:
         flood_sources = sorted(fsrc.values(), key=lambda s: (-s["d7"], -s["d1"]))[:10]
         for s7 in flood_sources:
             s7["candidates"] = self.repeaters_for(s7["hop"])
+        # advert floods seen now: suggested, or held, by the repeater they came in through
+        advert_sources = []
+        for d, held in [(v, False) for v in self.type_suggest.values() if v.get("ptype") == 4] + \
+                [(b["value"], True) for b in self.blocks.values() if b.get("kind") == "ptype" and (b.get("value") or {}).get("ptype") == 4]:
+            advert_sources.append({"hop": d["hop"], "packets": d.get("packets"), "held": held, "candidates": self.repeaters_for(d["hop"])})
         for k, v in hist.items():
             t = int(k)
             if t < cut7:
@@ -5770,7 +5793,7 @@ class SpamGuard:
             s7["candidates"] = self.repeaters_for(s7["hop"])
             s7["likely"] = ent["likely"].get(s7["hop"])
         return {"d1": tot(cut24), "d7": tot(cut7), "hourly": hourly, "daily": daily, "by_hour": by_hour,
-                "sources": top, "flood_sources": flood_sources, "most_held": self.most_held(now),
+                "sources": top, "flood_sources": flood_sources, "advert_sources": advert_sources[:10], "most_held": self.most_held(now),
                 "entries": entries, "unplaced": ent["unplaced"],
                 "senders": ent.get("senders") or [], "senders_unplaced": ent.get("senders_unplaced") or 0,
                 "copies": ent.get("copies") or [], "advertised": ent.get("advertised") or [],
@@ -6838,6 +6861,7 @@ class SpamGuard:
         repeated = {(m.get("sender"), normalise(str(m.get("text") or ""))) for m in raw
                     if m.get("caught_source") in ("repeat", "slowrepeat", "replay", "sense")}
         rw_by = {f["packet"]: f for f in self.rw_flags if f.get("packet")} if self.cfg.get("replay_watch") else {}
+        agrees = self._q_agrees_fn(raw) if self.cfg.get("auto_review") else None
         for m in raw:
             if m.get("own") or not m.get("text"):
                 continue
@@ -6862,6 +6886,8 @@ class SpamGuard:
             # SpamGuard matching it to one of your answers is kept apart from your own answers
             done = same(m) in answered or (same(m), m.get("sender")) in answered_by or bool(lab_of(m))
             like = not done and st in ("held", "letthrough") and bool(spam_like) and like_spam(m)
+            if not done and not like and agrees and st == "held" and agrees(m):
+                like = True   # clear-cut: the evidence agrees, so it waits under Matched instead of To review
             # To review: held messages (someone genuine may be caught), and of those that went out only the
             # garbled ones and links. Messages already sent can't be called back, and most of the rest turn out to
             # be ordinary chat, so they wait under Missed spam unless you ask to review them too
@@ -7209,6 +7235,26 @@ class SpamGuard:
             return None
         return {"id": best["id"], "strong": bool(best["strong"]), "reasons": [x["text"] for x in best["reasons"][:3]],
                 "campaigns": len(best["campaigns"]), "names": best["name_count"], "shared": key[1]}
+
+    def _q_agrees_fn(self, raw: list):
+        """Held messages that need no answer from you (experimental): the name is timed out or was marked as spam
+        in the last day, or three or more new names sent the very same message. Known people never count."""
+        now = time.time()
+        tnames = {b.get("value") for b in self.blocks.values() if b.get("source") == "timeout"}
+        marked = {n for n, ts in self.spam_marked.items() if any(t > now - 86400 for t in ts)}
+        by: dict = {}
+        for m in raw:
+            t = normalise(str(m.get("text") or ""))
+            if len(t) >= self.TIMEOUT_SAME_MIN and m.get("sender") and not self.is_known(m["sender"]):
+                by.setdefault(t, set()).add(m["sender"])
+        multi = {t for t, ns in by.items() if len(ns) >= 3}
+
+        def agrees(m: dict) -> bool:
+            who = m.get("sender")
+            if not who or self.is_known(who) or who in self.allow_senders:
+                return False
+            return who in tnames or who in marked or normalise(str(m.get("text") or "")) in multi
+        return agrees
 
     def to_review(self) -> int:
         """How many messages are waiting for your answer (worked out at most once a minute)."""
@@ -10718,6 +10764,8 @@ class SpamGuard:
         if b["kind"] == "stem":
             return f"messages that came in on route {'>'.join(b['value'])} behind any first repeater, except people it knows"
         if b["kind"] == "ptype":
+            if b["value"].get("chan") is not None:
+                return f"a private channel ({int(b['value']['chan']):02X}) that came in through repeater {b['value']['hop']}"
             return f"flooded {TYPE_SURGE.get(b['value']['ptype'], 'packets')} that came in through repeater {b['value']['hop']}"
         if b["kind"] == "links":
             if b.get("source") == "linkhost":
@@ -11603,6 +11651,71 @@ class SpamGuard:
         usual = before / max(1, (TYPE_SURGE_LONG_SECONDS - TYPE_SURGE_SECONDS) / TYPE_SURGE_SECONDS)
         return n >= ADVERT_SURGE_TIMES * max(usual, 1)
 
+    TIMEOUT_SECONDS = 6 * 3600
+    TIMEOUT_MAX = 10
+    TIMEOUT_SAME_MIN = 12     # characters: shorter messages ("hi", "test") never tie names together
+
+    def _timeout_exempt(self, name: str, ch: str) -> bool:
+        return (not name or name in self.allow_senders or self.is_known(name) or self.trusted_here(name, ch))
+
+    def timeout_candidates(self, now: float) -> dict:
+        """Names to time out, with the channel and the reason: marked as spam by you in the last day, or stopped
+        repeatedly; and new names that sent the very same message as one of those in the last six hours."""
+        bad = {n for n, ts in self.spam_marked.items() if any(t > now - 86400 for t in ts)}
+        bad |= {n for n in self.offences if self.repeat_offender(n, now)}
+        out: dict = {}
+        texts: dict = {}
+        where: dict = {}
+        for e in self.events:
+            if e.ts < now - 6 * 3600 or not e.sender:
+                continue
+            t = normalise(e.text or "")
+            where[e.sender] = e.channel or "Public"
+            if len(t) >= self.TIMEOUT_SAME_MIN:
+                texts.setdefault(t, set()).add(e.sender)
+        for n in sorted(bad):
+            ch = where.get(n)
+            if ch and not self._timeout_exempt(n, ch):
+                out[n] = (ch, "You marked this name as spam, or it kept being stopped")
+        for names in texts.values():
+            if names & bad:
+                for n in sorted(names - bad):
+                    ch = where[n]
+                    if n not in out and not self._timeout_exempt(n, ch):
+                        out[n] = (ch, "Sent the same message as a name already timed out")
+        return out
+
+    PRIVATE_BURST_MIN = 30     # packets in ten minutes on one unreadable channel
+    PRIVATE_NEW_DAYS = 3       # a channel first heard this recently counts as new
+
+    def private_bursts(self, now: float) -> dict:
+        """New channels SpamGuard can't read that suddenly carry a lot, nearly all through one first repeater.
+        Counts and tags only; nothing of the message can be read."""
+        cutoff = now - TYPE_SURGE_SECONDS
+        per: collections.Counter = collections.Counter()
+        tot: collections.Counter = collections.Counter()
+        longest: dict = {}
+        for ts, h, hop in self.chan_events:
+            if ts >= cutoff:
+                tot[h] += 1
+                per[(h, hop[:2])] += 1
+                if len(hop) > len(longest.get((h, hop[:2]), "")):
+                    longest[(h, hop[:2])] = hop
+        known = {channel_hash_byte(v) for v in self.cfg["channels"].values()}
+        out = {}
+        for (h, base), n in per.items():
+            if n < self.PRIVATE_BURST_MIN or n < 0.8 * tot[h] or h in known:
+                continue
+            e = self.chan_heard.get(f"h:{h:02x}") or {}
+            if e.get("first", now) < now - self.PRIVATE_NEW_DAYS * 86400:
+                continue   # a channel with a history here is never held by this
+            hop = longest[(h, base)]
+            key = f"ptype:5:{h:02x}:{hop}"
+            if self.hop_allowed(hop) or key in self.blocks or self.suppressed.get(key, 0) > now:
+                continue
+            out[key] = {"chan": h, "hop": hop, "packets": n, "share": round(100 * n / tot[h])}
+        return out
+
     def type_surges(self, now: float) -> dict:
         """Kinds of packet where one first repeater sent most of what was flooded in, and a lot of it: over the
         last ten minutes (a burst), or over the last two hours at half the number (a slow, steady flood).
@@ -12263,6 +12376,26 @@ class SpamGuard:
                 self.type_suggest[key] = dict(d, first=self.type_suggest.get(key, {}).get("first", now))
         elif self.type_suggest:
             self.type_suggest = {}
+
+        # 3c2. A burst on a new private channel (experimental): held only on the repeater it comes in through.
+        if c.get("private_burst_hold"):
+            held = sum(1 for b in self.blocks.values() if b.get("source") == "chan-auto")
+            for key, d in self.private_bursts(now).items():
+                if held >= TYPE_AUTO_MAX:
+                    break
+                if want(key, "ptype", {"ptype": PAYLOAD_TYPE_GRP_TXT, "hop": d["hop"], "chan": d["chan"]},
+                        f"{d['packets']} messages on a new private channel ({d['share']}% of it) came through this repeater in 10 minutes",
+                        "chan-auto", ttl=int(c.get("route_surge_ttl", 7200))):
+                    held += 1
+                    self._exp("private_burst_hold", "held a burst on a new private channel", ref=f"{key}|{int(now // 600)}")
+
+        # 3c3. Time-outs (experimental): names you marked as spam, or keep being stopped, and new names sending
+        # the same message as them, are held for a few hours.
+        if c.get("auto_timeout"):
+            for name, (ch, why) in list(self.timeout_candidates(now).items())[:self.TIMEOUT_MAX]:
+                bk = "timeout:" + hashlib.sha1(f"{name}|{ch}".encode(), usedforsecurity=False).hexdigest()[:10]
+                if bk not in self.blocks and want(bk, "burst", name, why, "timeout", channel=ch, ttl=self.TIMEOUT_SECONDS, from_ts=now):
+                    self._exp("auto_timeout", "timed out a spammer or one of their other names", ref=f"{bk}|{int(now // 3600)}")
 
         # 3d. Congestion (experimental): one entry repeater over its airtime budget for one kind of packet.
         mode = c.get("source_holds") if c.get("source_holds") in ("watch", "on") else "off"
@@ -13173,7 +13306,7 @@ class SpamGuard:
         return rules
 
     RULE_ORIGIN = {"manual": "yours", "dedupe": "duplicate", "repeat": "repeating", "slowrepeat": "repeating all day", "sense": "reads like marked spam", "replay": "replayed", "campaign": "campaign",
-                   "rotation": "changing identity", "hop": "auto", "type-auto": "auto", "source-auto": "congestion", "pubbot": "bot on Public", "botmark": "you marked a bot", "machine": "machine messages",
+                   "rotation": "changing identity", "hop": "auto", "type-auto": "auto", "chan-auto": "private burst", "timeout": "time-out", "source-auto": "congestion", "pubbot": "bot on Public", "botmark": "you marked a bot", "machine": "machine messages",
                    "auto-lockdown": "auto lockdown", "lockdown": "yours", "newname-flood": "flood of new names",
                    "budget": "too many", "linkhost": "link campaign", "imposter": "copied name?", "junk": "symbol junk", "spoof": "copied name"}
 
@@ -13217,7 +13350,7 @@ class SpamGuard:
         elif kind == "stem":
             what = "route after the first repeater " + ">".join(v)
         elif kind == "ptype":
-            what = f"{TYPE_SURGE.get(v['ptype'], 'packets')} via {v['hop']}"
+            what = (f"private channel {int(v['chan']):02X}" if v.get("chan") is not None else TYPE_SURGE.get(v['ptype'], 'packets')) + f" via {v['hop']}"
         elif kind == "words":
             what = "words " + "+".join(str(w) for w in v)[:24]
         elif kind == "burst":
@@ -13305,7 +13438,9 @@ class SpamGuard:
                                   "if": {"all": [
                                       {"field": "payload_type", "op": "equals", "value": b["value"]["ptype"]},
                                       {"field": "route_type", "op": "in", "value": [ROUTE_TRANSPORT_FLOOD, ROUTE_FLOOD]},
-                                      {"field": "path_hashes", "op": "contains", "value": forms[size]}]},
+                                      {"field": "path_hashes", "op": "contains", "value": forms[size]}]
+                                      + ([{"field": "channel_hash", "op": "equals", "value": f"0x{int(b['value']['chan']):02X}"}]
+                                         if b["value"].get("chan") is not None else [])},
                                   "then": {"action": self.rule_action(b)}})
                 continue
             if b["kind"] == "hop":
@@ -14513,6 +14648,9 @@ class SpamGuard:
             if not name:
                 self._chan_sample(h, payload)
                 self._deep_rec(h, ts, pkt, len(payload))
+                path = parse_path((pkt or {}).get("original_path"))
+                if path:
+                    self.chan_events.append((ts, h, path[0].upper()))
         k = f"n:{name}" if name else f"h:{h:02x}"
         e = self.chan_heard.get(k)
         if e is None:
@@ -16555,7 +16693,7 @@ class SpamGuard:
                                "label": self.labels.get(e.packet or "") or self.labels.get(f"{e.sender}|{e.text}"),
                                "matched_desc": self.describe(self.blocks[e.matched]) if e.matched in self.blocks else None})
             blocks = []
-            rank = {"lockdown": -1, "manual": 0, "hop": 1, "rotation": 1, "route-auto": 1, "hop-route": 1, "type-auto": 1, "source-auto": 1, "links": 1, "junk": 1, "spoof": 1, "campaign": 2, "dedupe": 3}
+            rank = {"lockdown": -1, "manual": 0, "hop": 1, "rotation": 1, "route-auto": 1, "hop-route": 1, "type-auto": 1, "chan-auto": 1, "source-auto": 1, "links": 1, "junk": 1, "spoof": 1, "campaign": 2, "dedupe": 3}
             for k, b in sorted(self.blocks.items(), key=lambda kv: (rank.get(kv[1].get("source"), 2), -kv[1].get("hits", 0))):
                 blocks.append({"key": k, "kind": b["kind"], "value": b["value"], "source": b.get("source"),
                                "reason": b.get("reason"), "hits": b.get("hits", 0), "last_hit": b.get("last_hit"),

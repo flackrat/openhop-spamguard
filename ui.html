@@ -3579,6 +3579,12 @@ function renderSources(d){
         .bindPopup(`<b>${esc(f.name||"(no name)")}</b> <span class="route">${esc(f.hop)}</span><br><span class="tag plain">Flood</span> FloodGuard stopped ${fmtN(f.d7)} flood packet${f.d7===1?"":"s"} that came in through this repeater in 7 days (${fmtN(f.d1)} in 24 h). Placed only because one repeater heard here has this code.`).addTo(MAPLAYER);
       keyMarker(mk,`Flood came in through ${f.name||f.hop}: ${f.d7} packets in 7 days`); bounds.push([f.lat,f.lon]);
     });
+    ($("#mapFlood").checked?(m.advert_sources||[]):[]).forEach(f=>{
+      const c=(f.candidates||[]).filter(x=>x.lat!=null&&x.lon!=null); if(c.length!==1||(f.candidates||[]).length!==1) return;
+      const mk=L.marker([c[0].lat,c[0].lon],{icon:L.divIcon({className:"map-flood",html:`<span style="width:16px;height:16px;background:${pur};border-radius:50%"></span>`,iconSize:[16,16]}),keyboard:true,title:`Advert flood came in through ${c[0].name||f.hop}`})
+        .bindPopup(`<b>${esc(c[0].name||"(no name)")}</b> <span class="route">${esc(f.hop)}</span><br><span class="tag plain">Advert flood</span> ${f.packets?fmtN(f.packets)+" adverts recently, far more than usual, came in through this repeater. ":""}${f.held?"Held for now.":"Suggested as a hold under Blocks."}`).addTo(MAPLAYER);
+      keyMarker(mk,`Advert flood came in through ${c[0].name||f.hop}${f.held?", held":""}`); bounds.push([c[0].lat,c[0].lon]);
+    });
     // scheduled bots (experimental): where they usually come in, near the first repeater of their route
     if($("#mapBots")&&$("#mapBots").checked) (m.bots||[]).filter(b=>b.lat!=null&&b.lon!=null).forEach(b=>{
       const mk=L.marker([b.lat,b.lon],{icon:L.divIcon({className:"map-bot",html:"<span>B</span>",iconSize:[18,18]}),keyboard:true,title:`Bot ${b.name}`})
