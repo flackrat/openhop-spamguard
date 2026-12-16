@@ -7245,9 +7245,10 @@ class SpamGuard:
         by: dict = {}
         for m in raw:
             t = normalise(str(m.get("text") or ""))
-            if len(t) >= self.TIMEOUT_SAME_MIN and m.get("sender") and not self.is_known(m["sender"]):
+            if len(t) >= self.TIMEOUT_SAME_MIN and m.get("sender"):
                 by.setdefault(t, set()).add(m["sender"])
-        multi = {t for t, ns in by.items() if len(ns) >= 3}
+        # three or more new names, and nobody known, sending the very same words
+        multi = {t for t, ns in by.items() if len(ns) >= 3 and not any(self.is_known(n) for n in ns)}
 
         def agrees(m: dict) -> bool:
             who = m.get("sender")
@@ -11653,7 +11654,7 @@ class SpamGuard:
 
     TIMEOUT_SECONDS = 6 * 3600
     TIMEOUT_MAX = 10
-    TIMEOUT_SAME_MIN = 12     # characters: shorter messages ("hi", "test") never tie names together
+    TIMEOUT_SAME_MIN = 20     # characters: shorter messages (greetings, "test") never tie names together
 
     def _timeout_exempt(self, name: str, ch: str) -> bool:
         return (not name or name in self.allow_senders or self.is_known(name) or self.trusted_here(name, ch))
@@ -11678,7 +11679,7 @@ class SpamGuard:
             if ch and not self._timeout_exempt(n, ch):
                 out[n] = (ch, "You marked this name as spam, or it kept being stopped")
         for names in texts.values():
-            if names & bad:
+            if names & bad and not any(self.is_known(n) for n in names):   # words known people also use are ordinary
                 for n in sorted(names - bad):
                     ch = where[n]
                     if n not in out and not self._timeout_exempt(n, ch):
