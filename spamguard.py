@@ -144,6 +144,46 @@ TEXT_BLOCK_MAX_SECONDS = 7 * 86400
 MANUAL_TEXT_MIN_CHARS = 12
 HERE = os.path.dirname(os.path.abspath(__file__))
 
+
+class _NoLedger:
+    """Stand-in bound to every ledger hook whenever the real module is missing, incompatible or failed to start.
+    It does nothing, holds no state and cannot reach one, so no hook can ever touch a half-built ledger."""
+    available = False
+
+    def __init__(self, why: str) -> None:
+        self.why = why
+
+    def observe(self, copy, outcome) -> None:
+        return None
+
+    def record_answer(self, kind, info) -> None:
+        return None
+
+    def health(self) -> dict:
+        return {"state": "unavailable", "why": self.why}
+
+
+LEDGER_FORMAT = 1
+
+
+def load_ledger(data_dir: str = ""):
+    """The ledger module's Ledger object, or a do-nothing stand-in with the reason. Never raises."""
+    try:
+        try:
+            from . import campaign_ledger as mod   # plugin install: a sibling in the package
+        except ImportError:
+            import importlib
+            mod = importlib.import_module("campaign_ledger")   # service, Docker: next to spamguard.py
+    except Exception as e:   # missing, or raised while importing
+        return _NoLedger("module missing or failed to load: " + type(e).__name__)
+    try:
+        if getattr(mod, "FORMAT_VERSION", None) != LEDGER_FORMAT:
+            return _NoLedger("module version not compatible")
+        obj = mod.Ledger(data_dir)   # built completely before anything is bound to it
+        return obj
+    except Exception as e:
+        return _NoLedger("module failed to start: " + type(e).__name__)
+
 # --------------------------------------------------------------------------- settings
 # Every tunable setting, with the wording shown on the web page.
 # preset=True means the Sensitivity choice (relaxed / balanced / strict) sets it.
@@ -802,6 +842,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "spoof_watch": True,
     "cross_channel_blocks": False,
     "auto_protect_channels": False,
+    "campaign_ledger": False,   # hidden (config file only): campaign memory, report-only, off by default
     "show_experimental": False,
     "spoof_check": False,
     "bot_broadcasts": "off",              # scheduled bots posting to Public and other channels: off, watch or hold
@@ -2939,6 +2980,8 @@ class SpamGuard:
     def __init__(self, cfg_file: dict):
         self.file_cfg = cfg_file
         self.lock = threading.RLock()
+        # Campaign memory (report-only): nothing is loaded and nothing runs while the setting is off
+        self.ledger = load_ledger(os.path.dirname(str(cfg_file.get("state_file") or ""))) if cfg_file.get("campaign_ledger") else None
         self.level_preview: Optional[dict] = None
         self._preview_busy = False
         self._preview_tried = time.time() - self.PREVIEW_EVERY + 600   # first check 10 minutes after starting
@@ -16027,6 +16070,7 @@ class SpamGuard:
                             "cap_last_ago_s": round(now - self.events_capped) if self.__dict__.get("events_capped") else None},
                 "save_audit": list(self.save_audit)[-20:],
                 "history_gaps": self.history_gaps(now),
+                "campaign_memory": (None if self.ledger is None else self.ledger.health()),
                 "sync_ms": getattr(self, "sync_ms", None), "restored_from_backup": bool(getattr(self, "_restored_from_backup", False)),
                 "jobs_failing": sorted(k for k, f in (getattr(self, "task_fails", None) or {}).items() if f["n"] >= 5),
                 "released_week": sum(1 for k, v in self.labels.items() if v == "not_spam" and float(self.label_at.get(k) or 0) > now - 7 * 86400),
@@ -16051,7 +16095,7 @@ class SpamGuard:
             out.append("A very large burst of messages arrived; the oldest were set aside to keep memory in check.")
         return out
 
-    DIAG_HEALTH = ("saves_deferred", "saves_stale", "save_audit", "records", "history_gaps", "check_ms", "cpus", "disk_free_mb", "engine_off", "errors_hour", "evidence_mb", "jobs_failing", "kind",
+    DIAG_HEALTH = ("campaign_memory", "saves_deferred", "saves_stale", "save_audit", "records", "history_gaps", "check_ms", "cpus", "disk_free_mb", "engine_off", "errors_hour", "evidence_mb", "jobs_failing", "kind",
                    "live_feed", "load", "mem_avail_pct", "openhop_lag_s", "openhop_ms", "openhop_ok", "openhop_service",
                    "pi_uptime", "released_week", "restarts", "restored_from_backup", "rss_mb", "rules_expected",
                    "rules_seen", "save_failures", "save_ms", "save_parts", "sync_report", "status_parts", "status_sizes_kb", "status_built_ms", "saves_skipped", "saves_written", "bytes_written",
