@@ -36,7 +36,7 @@ check(w["strong"] and any("took over" in r["text"] for r in w["reasons"]),"took 
 r=g.action("dismiss_link",{"id":L2[0]["id"]})
 check(all(x["id"]!=L2[0]["id"] for x in g.campaign_links(C)),"a group set aside isn't shown")
 check(json.dumps(sorted(g.blocks))==before,"nothing is held or blocked by the view")
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg, state_file=g.cfg["state_file"]))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg, state_file=g.cfg["state_file"]))
 check(L2[0]["id"] in g2.links_dismissed,"set aside survives a restart")
 g.action("dismiss_link",{"id":L2[0]["id"],"undo":1})
 check(any(x["id"]==L2[0]["id"] for x in g.campaign_links(C)),"undo shows the group again")

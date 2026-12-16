@@ -53,7 +53,7 @@ for i in range(3): m.add("QBURST%d9"%i,"anyone about?",["A1","D4"])
 g.poll_once()
 e=[x for x in g.events if x.sender=="QBURST29"][0]
 check(e.new_via>=4,"a burst of new names that way is counted: %s"%e.new_via)
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check("A1" in g2.way_names,"the familiar ways in survive a restart")
 
 # --- renew a hold that is still catching

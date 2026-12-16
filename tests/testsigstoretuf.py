@@ -86,7 +86,7 @@ real_fetch=sg.fetch_sigstore_root
 sg.fetch_sigstore_root=lambda seen=None,**k: calls.append(seen) or ({"cas":[],"logs":{}},{"root":None,"timestamp":7,"snapshot":5,"targets":3})
 g._sigstore_root(); check(g.sigstore_seen["timestamp"]==7,"what was trusted is remembered")
 g._sigstore_cache=None; g._sigstore_root(); check(calls[-1]["timestamp"]==7,"and given back the next time")
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg)); check(g2.sigstore_seen.get("timestamp")==7,"across a restart")
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg)); check(g2.sigstore_seen.get("timestamp")==7,"across a restart")
 sg.fetch_sigstore_root=real_fetch; sg.SIGSTORE_TUF_ROOT=real_root
 # canonical form as TUF signs it: only quote and backslash escaped
 check(sg.canonical_json({"b":"x\ny","a":[1,True,None],"c":'q"\\'})==b'{"a":[1,true,null],"b":"x\ny","c":"q\\"\\\\"}',"canonical JSON matches TUF's")

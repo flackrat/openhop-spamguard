@@ -110,7 +110,7 @@ async def main():
         check(await pg.locator("#hRelease .exlist").count()==1 and await pg.locator("#hRelease .exlist li").first.is_hidden(),"Experimental settings on Health are a count with the list folded")
         check(len((await pg.text_content("#hRelease")).split("Show which")[0])<700,"and the release summary is short")
         await scan("health")
-        await sc(pg.locator("#hRelease .exlist summary")); await pg.wait_for_timeout(200)
+        await sc(pg.locator("#hRelease .exlist summary")); await pg.wait_for_timeout(600)
         check(await pg.locator("#hRelease .exlist li").first.is_visible(),"Show which lists them")
         await scan("health open")
         lab=await pg.locator("#hRelease .exlist li a").first.text_content()

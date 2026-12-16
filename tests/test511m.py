@@ -31,6 +31,6 @@ check("24 hourly and 7 daily points", len(m["hourly"])==24 and len(m["daily"])==
 check("styled name is not 'disguised'", not sg.Event(now,[],"KQZ✝ld","hello there","Public").obfuscated)
 check("mentioning a styled name is not 'disguised'", not sg.Event(now,[],"Bob","@[KQZ✝ld] morning","Public").obfuscated)
 check("emoji inside a word of the message still is", sg.Event(now,[],"Bob","Bu🔥ilt nothing","Public").obfuscated)
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check("history survives restart", g2.metrics()["d1"]["m"]==5)
 print(f"\n{sum(c for _,c in RESULTS)}/{len(RESULTS)} passed")

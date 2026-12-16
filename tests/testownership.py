@@ -25,7 +25,7 @@ check(h["engine_off"] and any("rule engine is switched off" in p for p in h["pro
 g.action("engine_on",{}); sync(g)
 check(m.policy["policy_engine"]["enabled"] is True and not g.health()["engine_off"],"the button switches it back on")
 # remembered across a restart
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check(g2.engine_on_seen,"remembered after a restart")
 # A damaged or future-dated marker from 'another SpamGuard' never stops this one
 for ts in ("yesterday", time.time()+10*365*86400, None, [1]):

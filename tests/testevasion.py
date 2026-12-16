@@ -31,7 +31,7 @@ backdate(g)
 m.add("Burst Barry","and another new line",["A1","B2"],ago=150); settle(g)
 check([e for e in g.events if e.text=="and another new line"][0].matched, "their next message is held, whatever it says")
 check(g.repeat_offender("Burst Barry") is False and len(g.offences.get("Burst Barry",[]))==1, "the hold counts as an offence")
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check(any(b["kind"]=="burst" for b in g2.blocks.values()), "the hold survives a restart (it isn't mistaken for 5.10's removed name blocks)")
 rules=g.build_rules(); names=[r["name"] for r in rules]
 ri=[i for i,r in enumerate(rules) if any(c.get("field")=="channel_sender" and c.get("op")=="equals" for c in r["if"]["all"]) and "budget" in r["name"]]
@@ -96,7 +96,7 @@ check(not ev["from my usual place"].matched, "the real Rita, coming her usual wa
 check(g.status()["metrics"]["d1"]["g"]>=1 or True, "counted as possibly genuine held, not spam stopped")
 r=[x for x in g.build_rules() if "imposter" in x["name"]]
 check(r and any(c.get("field")=="path_hashes" for c in r[0]["if"]["all"]) and any(c.get("field")=="channel_sender" for c in r[0]["if"]["all"]), "openHop gets a rule for that name through that repeater")
-g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg))
+g._save_join(); g._save_state(force=True); g._save_join(); g2=sg.SpamGuard(dict(g.file_cfg))
 check(g2.homes.get("Regular Rita")==g.homes.get("Regular Rita"), "where people are heard from survives a restart")
 print(f"{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

@@ -125,6 +125,10 @@ ul.q-list>li.sel{background:var(--signal-tint)}
 .ch-main{flex:1;min-width:0}.ch-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .ch-bar{height:8px;border-radius:4px;background:var(--line);margin:6px 0 4px;overflow:hidden}.ch-bar i{display:block;height:100%;border-radius:4px;background:var(--heat2)}
 .ch-spark{color:var(--soft)}.ov-more{margin:6px 0 0;font-size:0.875rem;color:var(--soft)}.ov-more b{color:var(--ink);font-weight:600}
+.ch-more{margin:6px 0 0;min-height:32px;padding:0 10px;font-size:.8125rem}
+.ch-detail{margin:8px 0 0;padding:6px 12px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.ch-detail h4{margin:12px 0 4px;font-size:.875rem}.ch-detail ul{margin:4px 0;padding-left:1.1em}.ch-detail .small{font-size:.8125rem}
+.chd-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}.chd-tiles div{border:1px solid var(--line);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column}.chd-tiles b{font-size:1.125rem}.chd-tiles span{font-size:.8125rem;color:var(--soft)}
 .ch-big{display:block;width:100%;max-width:380px;height:auto;color:var(--soft);margin:6px 0 2px}.ch-try{margin:6px 0 0;gap:8px}.ch-try input{max-width:11em}.ov-btns{display:flex;flex-direction:column;gap:6px}.ch-prot{min-height:32px;padding:0 10px;font-size:.8125rem;margin-left:auto}
 .q-badge{font-size:0.75rem;font-weight:650;padding:3px 9px;border-radius:var(--r-pill,999px);white-space:nowrap}
 .q-stopped{background:var(--signal-tint);color:var(--signal-text)}
@@ -408,7 +412,7 @@ details.mfold>summary::after{content:"+";margin-left:auto;font-size:1.25rem;colo
 .qhead{margin:2px 0 8px;font-size:.9375rem}.qhead b{font-size:1.15rem}
 .more-btn{display:none;background:none;border:0;padding:0 0 4px;min-height:32px;color:var(--signal);font:inherit;font-size:.8125rem;font-weight:600;cursor:pointer;text-decoration:underline}
 @media (max-width:640px){
-  .trim{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .trim{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
   .more-btn.on{display:block}
   .rows li:has(>.blk-change){display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 8px}
   .rows li:has(>.blk-change)>div:first-child{flex:1 0 100%}
@@ -967,6 +971,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <div class="seg" role="group" aria-label="Period" id="heldSumTabs"><button data-v="week">Last 7 days</button><button data-v="month" id="heldTabMonth">This month</button><button data-v="prev" id="heldTabPrev">Last month</button></div>
   <div class="hs-grid" id="heldSumGrid"></div>
   <ul class="hs-rows" id="heldSumRows"></ul>
+  <p class="explain" id="heldSumNow"></p>
   <p class="explain" id="heldSumNote"></p>
 </section>
 <section>
@@ -1436,6 +1441,8 @@ function renderHeldSummary(d){
       <p class="explain" style="margin:6px 8px 0">${n(t.released)} released by you${t.share_released==null?"":` (${t.share_released}%)`}, ${n(t.expired)} block${t.expired===1?"":"s"} ran out.</p></div></div>`;
     $("#heldSumRows").innerHTML="";
   }
+  const nw=hs.now, dur=s=>s==null?"":s>=172800?Math.round(s/86400)+" days":s>=7200?Math.round(s/3600)+" hours":Math.max(1,Math.round(s/60))+" minutes";
+  $("#heldSumNow").textContent=nw?`Holding now: ${n(nw.blocks)} block${nw.blocks===1?"":"s"} of SpamGuard's own${nw.yours?` and ${n(nw.yours)} of yours`:""}${nw.oldest_running_s!=null?`. The oldest has been running ${dur(nw.oldest_running_s)}; the longest has ${dur(nw.longest_left_s)} left`:""}. In the last 24 hours ${n(nw.caught_24h)} message${nw.caught_24h===1?" was":"s were"} held, ${n(nw.unreviewed_24h)} you haven't looked at yet. Released and ran-out counts above are separate and are not counted as held.`:"";
   $("#heldSumNote").textContent="A low share released means few mistakes you noticed. Messages you never looked at are not counted as right or wrong."
     +(t.seeded_days?" Days before this update have totals only, so the split may add up to less.":"")
     +(HSP!=="week"?` Covers ${t.days} day${t.days===1?"":"s"} of ${hs.labels[HSP]}.`:"");
@@ -1807,7 +1814,7 @@ function renderHealth(d){
     st("Where a save's time goes", h.save_parts&&!h.save_parts.skipped?`gather ${fmtN(h.save_parts.build_ms)}, write out ${fmtN(h.save_parts.dump_ms)}, compress ${fmtN(h.save_parts.zip_ms||0)}, store ${fmtN(h.save_parts.write_ms||0)} ms`:"–")+
     st("Saves since restart", `${fmtN(h.saves_written||0)} written (${((h.bytes_written||0)/1048576).toFixed(0)} MB), ${fmtN(h.saves_skipped||0)} skipped as unchanged`)+
     st("Writing rules to openHop", h.sync_ms!=null?`${fmtN(h.sync_ms)} ms`:"–")+
-    st("Rule writes in the last day", h.sync_report?`${fmtN(h.sync_report.writes)} writes of ${fmtN(h.sync_report.rules)} rules (${fmtN(h.sync_report.kb)} KB); ${h.sync_report.changed_avg==null?"changes are counted from the second write":`on average ${h.sync_report.changed_avg} had changed`} since the last restart (${h.sync_report.since_start_hours==null?"":fmtN(h.sync_report.since_start_hours)+" hours"})${h.sync_report.failed?`, ${h.sync_report.failed} failed`:""}; openHop took ${fmtN(h.sync_report.write_ms_avg)} ms to accept one`:"none yet")+
+    st("Rule writes in the last day", h.sync_report?`${fmtN(h.sync_report.writes)} writes of ${fmtN(h.sync_report.rules)} rules (${fmtN(h.sync_report.kb)} KB); ${h.sync_report.changed_avg==null?"changes are counted from the second write":`on average ${h.sync_report.changed_avg} had changed`} since the last restart (${h.sync_report.since_start_hours==null?"":fmtN(h.sync_report.since_start_hours)+" hours"})${h.sync_report.failed?`, ${h.sync_report.failed_24h==null?h.sync_report.failed:h.sync_report.failed_24h} failed in the last 24 hours${h.sync_report.failed>h.sync_report.failed_24h?` (${h.sync_report.failed} since the last restart)`:""}`:""}; openHop took ${fmtN(h.sync_report.write_ms_avg)} ms to accept one`:"none yet")+
     st("Disk free", h.disk_free_mb!=null?(h.disk_free_mb>2048?(h.disk_free_mb/1024).toFixed(1)+" GB":h.disk_free_mb+" MB"):"–")+
     st("Pi up for", dur(h.pi_uptime));
 }
@@ -1963,6 +1970,51 @@ function chSpark(v){ const m=Math.max(1,...v), w=84, h=22, st=w/(v.length-1);
 function chBig(v){ const m=Math.max(1,...v), w=300, h=64, pl=34, pb=14, st=(w-pl-4)/(v.length-1), y=x=>(h-pb-2-(x/m)*(h-pb-8)).toFixed(1);
   const pts=v.map((x,i)=>`${(pl+i*st).toFixed(1)},${y(x)}`).join(" "), area=`${pl},${h-pb-2} ${pts} ${(pl+(v.length-1)*st).toFixed(1)},${h-pb-2}`;
   return `<svg class="ch-big" viewBox="0 0 ${w} ${h}" role="img" aria-label="Messages a day over the last ${v.length} days, busiest day ${fmtN(m)}"><polygon points="${area}" fill="currentColor" opacity=".12"/><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><text x="${pl-4}" y="10" text-anchor="end" font-size="9" fill="currentColor">${fmtN(m)}</text><text x="${pl-4}" y="${h-pb-2}" text-anchor="end" font-size="9" fill="currentColor">0</text><text x="${pl}" y="${h-2}" font-size="9" fill="currentColor">${v.length} days ago</text><text x="${w-4}" y="${h-2}" text-anchor="end" font-size="9" fill="currentColor">today</text></svg>`; }
+
+const CHD={open:new Set(),data:{},at:{}};
+function chdKey(r){ return r.kind==="unnamed"?"tag:"+((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"").toLowerCase():"ch:"+r.name; }
+function chAuto(r){ const a=r.auto; if(!a) return "";
+  const dur=s=>s>=7200?Math.round(s/3600)+" hours":Math.max(1,Math.round(s/60))+" minutes";
+  if(a.state==="watch") return `. Experimental: counting only for about ${dur(a.left_s||0)} more of running time, then protection switches on by itself if enough is heard${a.waiting?" ("+esc(a.waiting)+")":""}. It would have held ${fmtN(a.would)} so far`;
+  return `. Protection was switched on by itself on ${chdDay(a.on_at)} after a 72 hour watch, where ${fmtN(a.would)} would have been held. Messages held since then are held for real`; }
+function chdBtn(r){ if(!(r.kind==="unnamed"||(r.kind==="read"&&r.d30))) return ""; const k=chdKey(r), on=CHD.open.has(k);
+  return `<button type="button" class="quiet ch-more" data-chdetail="${esc(k)}" aria-expanded="${on}">${on?"Hide details":"Details"}</button><div class="ch-detail" data-chdetail-panel="${esc(k)}"${on?"":" hidden"}></div>`; }
+function chdWhen(ts){ return ts?new Date(ts*1000).toLocaleString([],{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"never"; }
+function chdDay(ts){ return ts?new Date(ts*1000).toLocaleDateString([],{weekday:"short",day:"numeric",month:"short"}):"never"; }
+function chdBars(s){ const m=Math.max(1,...s.map(x=>x[1])), w=300, h=60, pl=30, pb=12, bw=(w-pl-4)/s.length;
+  const bars=s.map((x,i)=>{ const bh=x[1]?Math.max(1,(x[1]/m)*(h-pb-8)):0; return `<rect x="${(pl+i*bw).toFixed(1)}" y="${(h-pb-bh).toFixed(1)}" width="${Math.max(1,bw-1).toFixed(1)}" height="${bh.toFixed(1)}" fill="currentColor" opacity=".7"/>`; }).join("");
+  return `<svg class="ch-big" viewBox="0 0 ${w} ${h}" role="img" aria-label="Messages each hour over the last 48 hours, busiest hour ${fmtN(m)}">${bars}<text x="${pl-4}" y="10" text-anchor="end" font-size="9" fill="currentColor">${fmtN(m)}</text><text x="${pl}" y="${h-1}" font-size="9" fill="currentColor">48 hours ago</text><text x="${w-4}" y="${h-1}" text-anchor="end" font-size="9" fill="currentColor">now</text></svg>`; }
+function chdHtml(d){
+  if(!d||d.error) return `<p class="explain">Couldn't load the details. Try again in a moment.</p>`;
+  if(!d.found) return `<p class="explain">${esc(d.note||"No details for this channel yet.")}</p>`;
+  if(d.kind==="read"){
+    const k=d.known||{}, n=d.newcomers, l=d.lookalike, v=d.velocity||[];
+    let h=`<h4>Known people here</h4><p class="explain">${fmtN(k.people)} known ${k.people===1?"person has":"people have"} spoken here: ${fmtN(k.last_24h)} in the last day, ${fmtN(k.last_7d)} in the last week. ${k.last_heard?"A known person was last heard "+esc(ago(k.last_heard))+".":"None heard lately."}</p>`;
+    h+=`<h4>New names</h4><p class="explain">${n?`${fmtN(n.today)} new ${n.today===1?"name":"names"} today${n.names_today?` of ${fmtN(n.names_today)} heard (${Math.round(100*n.today/Math.max(1,n.names_today))}%)`:""}. A typical day over ${fmtN(n.days)} days has ${fmtN(n.median)}; the busiest had ${fmtN(n.busiest)}.`:"Not enough days yet to show what is typical."}</p>`;
+    if(l) h+=`<h4>Names written alike</h4><p class="explain">${fmtN(l.size)} names here that SpamGuard doesn't know yet are written in the same way. First seen ${esc(chdWhen(l.first))}, most recent ${esc(chdWhen(l.last))}; new names appeared on ${fmtN(l.days_with_new)} of the days on record. Names written alike don't show they belong to one person.</p>`;
+    if(v.length) h+=`<h4>Busiest senders this hour</h4><ul class="explain">${v.map(x=>`<li>${esc(x.name)}: ${fmtN(x.last_hour)} in the last hour, usually about ${x.typical_per_hour} an hour (${x.vs==="above"?"above":x.vs==="below"?"below":"close to"} their usual)</li>`).join("")}</ul>`;
+    return h; }
+  let h=`<div class="chd-tiles"><div><b>${fmtN(d.d1)}</b><span>in the last day, about ${d.per_hour_now} an hour</span></div><div><b>${fmtN(d.busiest_hour)}</b><span>busiest hour</span></div><div><b>${fmtN(d.busiest_minute)}</b><span>busiest minute</span></div><div><b>${d.copies_each==null?"–":d.copies_each}</b><span>receptions for each message</span></div></div>`;
+  h+=chdBars(d.series||[]);
+  const o=d.onset||{};
+  h+=`<h4>When</h4><p class="explain">First counted ${esc(chdDay(o.first))}${o.ramp_days==null?"":o.ramp_days===0?", and busy from that day":`, and about ${o.ramp_days} ${o.ramp_days===1?"day":"days"} later it reached half its usual day`}. Last heard ${esc(ago(o.last))}.</p>`;
+  if((d.bursts||[]).length) h+=`<ul class="explain">${d.bursts.map(b=>`<li>${esc(chdWhen(b.start))} to ${esc(new Date(b.end*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}))}: ${fmtN(b.messages)} messages, busiest hour ${fmtN(b.peak_hour)}, busiest minute ${fmtN(b.peak_minute)}</li>`).join("")}</ul><p class="explain small">A burst is ${esc(d.burst_rule||"")}.</p>`;
+  else h+=`<p class="explain">No separate bursts: it has been steady rather than coming in waves, or there is too little detail yet.</p>`;
+  const hod=d.by_hour_of_day||[], act=hod.filter(x=>x>0).length;
+  h+=`<h4>Pattern</h4><p class="explain">${act>=20?"Heard through most hours of the day.":act?`Heard in ${act} of the 24 hours of the day.`:"No hours recorded yet."}${d.interval?(d.interval.recurring?` Messages recur about every ${d.interval.median_s} seconds.`:` No steady interval between messages (about ${d.interval.median_s} seconds in the middle).`):""} That describes the timing only; it doesn't show who or what is sending.</p>`;
+  if(d.hops) h+=`<h4>How far it travelled</h4><p class="explain">Of ${fmtN(d.hops.n)} packets, the fewest hops was ${d.hops.min}, the middle was ${d.hops.median} and the most was ${d.hops.max}${d.hops.max_open?" or more":""}.</p>`;
+  if((d.arrivals||[]).length) h+=`<h4>First repeater it reached</h4><ul class="explain">${d.arrivals.map(a=>`<li>${a.hop==="DIRECT"?"Heard directly":"Repeater "+esc(a.hop)}: ${a.share}%${(a.names||[]).length?" (could be "+a.names.map(esc).join(" or ")+")":""}</li>`).join("")}</ul><p class="explain small">This is where each packet first entered the mesh on its way here, a hint about direction. It is not where it was sent from.</p>`;
+  if((d.lineup||[]).length) h+=`<h4>Same hours as spam elsewhere</h4><ul class="explain">${d.lineup.map(x=>`<li>${esc(x.channel)}: busy spells here fell in hours with spam caught there in ${x.matched} of ${x.bursts} bursts (spam appears there in ${x.spam_hours_share}% of all hours)${x.caught_last_day?`; of ${fmtN(x.caught_last_day)} caught there in the last day, ${fmtN(x.same_first_repeater)} came in by the same first repeater`:""}</li>`).join("")}</ul><p class="explain small">Timing and entry point only. This doesn't show a common sender; a shared repeater can just be how the mesh is laid out.</p>`;
+  h+=`<h4>What this can and can't tell</h4><ul class="explain small">${(d.quality||[]).map(q=>`<li><b>${q.k==="measured"?"Measured":q.k==="estimated"?"Estimated":"Not available"}:</b> ${esc(q.t)}</li>`).join("")}</ul>`;
+  return h; }
+function chdPaint(key){ const p=[...$("#chHeard").querySelectorAll("[data-chdetail-panel]")].find(x=>x.dataset.chdetailPanel===key); if(p&&CHD.open.has(key)){ p.hidden=false; p.innerHTML=CHD.data[key]?chdHtml(CHD.data[key]):`<p class="explain">Loading…</p>`; } }
+async function chdLoad(key,force){
+  if(!force&&CHD.at[key]&&Date.now()-CHD.at[key]<60000) return;
+  CHD.at[key]=Date.now();
+  try{ const r=await fetch("/chan_detail",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},body:JSON.stringify(key.startsWith("tag:")?{tag:key.slice(4)}:{channel:key.slice(3)})});
+    if(!r.ok) throw new Error(r.status); CHD.data[key]=await r.json(); }catch(e){ CHD.data[key]={error:true}; CHD.at[key]=0; }
+  chdPaint(key); }
+function chdRestore(){ CHD.open.forEach(k=>{ chdPaint(k); chdLoad(k,false); }); }
 function renderChHeard(d){
   const sec=$("#chHeardSec"); if(!sec) return; const all=d.channels_heard||[];
   sec.hidden=!all.length; if(!all.length) return;
@@ -1983,14 +2035,14 @@ function renderChHeard(d){
   const TAG={read:["Read and protected","stop"],found:["Found, counted only","plain"],unnamed:["No name known, can't be read","plain"]};
   $("#chHeard").innerHTML=rows.map((r,i)=>{ const t=r.kind==="read"&&r.watch?["Read, counted only","plain"]:r.kind==="read"&&r.botsafe?["Bot-safe","plain"]:TAG[r.kind];
     if(r.kind==="read"&&!r.d30) return `<li class="ch-row ch-empty"><span class="ch-rank">${i+1}</span><div class="ch-main"><div class="ch-line"><b>${esc(r.name)}</b><span class="tag ${t[1]}">${t[0]}</span><span class="explain">Not heard yet${/^#public$/i.test(r.name)?". This is not the main Public channel, so it will hear very little":""}</span></div></div></li>`;
-    return `<li class="ch-row"><span class="ch-rank">${i+1}</span><div class="ch-main"><div class="ch-line"><b>${r.kind==="unnamed"?`Unnamed channel <span class="explain">tag ${esc((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"?")}</span>`:esc(r.name)}</b><span class="tag ${t[1]}">${t[0]}</span>${r.bots?`<span class="tag would">${r.bots_by==="traffic"?"looks automated?":"bot channel"}</span>`:""}${r.kind==="found"?`<button type="button" class="quiet ch-prot" data-chprotect="${esc(r.name)}">${r.bots?"Protect, bot-safe":"Protect"}</button>`:""}${r.alert?`<span class="tag would">${r.alert==="names"?"many new names":"surging"}</span>`:""}</div>
+    return `<li class="ch-row"><span class="ch-rank">${i+1}</span><div class="ch-main"><div class="ch-line"><b>${r.kind==="unnamed"?`Unnamed channel <span class="explain">tag ${esc((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"?")}</span>`:esc(r.name)}</b><span class="tag ${t[1]}">${t[0]}</span>${r.bots?`<span class="tag would">${r.bots_by==="traffic"?"looks automated?":"bot channel"}</span>`:""}${r.kind==="found"?`<button type="button" class="quiet ch-prot" data-chprotect="${esc(r.name)}">${r.bots?"Protect, bot-safe":"Protect"}</button>`:""}${r.alert?`<span class="tag would">${r.alert==="names"?"many new names":"surging"}</span>`:""}${r.auto&&r.auto.state==="on"?`<button type="button" class="quiet ch-prot" data-p="/auto_chan_undo" data-b="${esc(JSON.stringify({name:r.name}))}" onclick="act(this)">Undo auto-protection</button>`:""}</div>
       <div class="ch-bar" role="img" aria-label="${fmtN(r.d7)} messages in the last 7 days"><i style="width:${r.d7?Math.max(2,Math.round(100*r.d7/top)):0}%"></i></div>
-      <span class="explain">${!r.d30?"Not heard yet":`${fmtN(r.d7)} this week, ${fmtN(r.d30)} in 30 days`}${/^#public$/i.test(r.name)?". This is not the main Public channel, so it will hear very little":""}${r.names_day?`, up to ${fmtN(r.names_day)} names a day`:""}${r.shares?`. Shares its tag with ${esc(r.shares)}, so some may be that channel's`:""}${r.kind==="unnamed"?`${r.last?`. Last heard ${esc(ago(r.last))}`:""}. May be more than one channel sharing this tag`:""}${r.bots?`. ${r.bots_by==="traffic"?"Looks automated, but that's only a hint":"Bot channel"}: ${esc(r.bots)}`:""}</span>${r.kind==="unnamed"?`<div class="inline-form ch-try"><input type="text" data-chtry-in="${r.hash}" size="14" maxlength="32" placeholder="#name to check" aria-label="Name to check against tag ${esc((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"?")}" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="quiet" data-chtry="${r.hash}">Check name</button></div>`:""}${r.spark30?chBig(r.spark30):""}</div>${chSpark(r.spark)}</li>`; }).join("");
+      <span class="explain">${!r.d30?"Not heard yet":`${fmtN(r.d7)} this week, ${fmtN(r.d30)} in 30 days`}${/^#public$/i.test(r.name)?". This is not the main Public channel, so it will hear very little":""}${r.names_day?`, up to ${fmtN(r.names_day)} names a day`:""}${r.shares?`. Shares its tag with ${esc(r.shares)}, so some may be that channel's`:""}${r.kind==="unnamed"?`${r.last?`. Last heard ${esc(ago(r.last))}`:""}. May be more than one channel sharing this tag`:""}${r.bots?`. ${r.bots_by==="traffic"?"Looks automated, but that's only a hint":"Bot channel"}: ${esc(r.bots)}`:""}${chAuto(r)}</span>${r.kind==="unnamed"?`<div class="inline-form ch-try"><input type="text" data-chtry-in="${r.hash}" size="14" maxlength="32" placeholder="#name to check" aria-label="Name to check against tag ${esc((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"?")}" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="quiet" data-chtry="${r.hash}">Check name</button></div>`:""}${chdBtn(r)}${r.spark30?chBig(r.spark30):""}</div>${chSpark(r.spark)}</li>`; }).join(""); chdRestore();
 }
-function nnAdvice(d,c,m){ const g=d.newname_guard, a=g&&g.advice&&g.advice[c]; if(!a||m!=="full"||g.mode==="off") return "";
+function nnAdvice(d,c,m){ const g=d.newname_guard, a=g&&g.advice&&g.advice[c]; if(!a||m!=="full"||g.mode==="off"||a.confidence==="insufficient") return "";
   const lim=g.limit, mins=(d.settings&&d.settings.newname_flood_minutes)||30;
-  if(a.typical*2>lim) return `. Up to ${a.typical} brand-new names ordinarily arrive here in ${mins} minutes, close to your limit of ${lim} for the new-names hold; around ${a.suggest} would suit this channel (a setting under Blocking by message text). Based on ${a.sample} names over ${a.hours} hours`;
-  if(a.suggest<=lim-4) return `. Few new names ordinarily arrive here (up to ${a.typical} in ${mins} minutes); a limit near ${a.suggest} would catch a flood of them sooner. Based on ${a.sample} names over ${a.hours} hours`;
+  if(a.typical*2>lim) return `. Up to ${a.typical} brand-new names ordinarily arrive here in ${mins} minutes, close to your limit of ${lim} for the new-names hold; around ${a.suggest} would suit this channel (a setting under Blocking by message text). Based on ${a.sample} names over ${a.hours} hours${a.confidence==='limited'?', limited evidence so far':''}`;
+  if(a.suggest<=lim-4) return `. Few new names ordinarily arrive here (up to ${a.typical} in ${mins} minutes); a limit near ${a.suggest} would catch a flood of them sooner. Based on ${a.sample} names over ${a.hours} hours${a.confidence==='limited'?', limited evidence so far':''}`;
   return ""; }
 function renderChannels(d){
   const choices=d.channel_choices||[], q=($("#chFind").value||"").trim().toLowerCase();
@@ -2082,6 +2134,7 @@ function pplRender(){
         ${p.last_route?`<dt>Last route</dt><dd>${code(p.last_route)} <span class="explain">${ago(p.last_route_at)}</span></dd>`:""}
         ${p.spam?`<dt>Held</dt><dd>${fmtN(p.spam.copies)} of ${fmtN(p.spam.msgs)} messages in the last 7 days</dd>
           ${p.spam.holds.length?`<dt>Holding now</dt><dd>${p.spam.holds.map(esc).join("<br>")}${p.spam.until?` <span class="explain">${left(Math.max(0,p.spam.until-Date.now()/1000))}</span>`:""}</dd>`:""}
+          ${p.elsewhere?`<dt>Other channels</dt><dd>Held on ${p.elsewhere.held_on.map(esc).join(", ")}. Also heard on ${p.elsewhere.passed_on.map(x=>esc(x[0])+" ("+fmtN(x[1])+")").join(", ")}, where nothing is held. <span class="explain">Each channel counts a name's messages on its own, so a hold on one doesn't reach another. That doesn't show the name is safe or unsafe. Muting is a separate button below and changes nothing else.</span></dd>`:""}
           ${p.spam.dodges?`<dt>Got round a hold</dt><dd>${p.spam.dodges} time${p.spam.dodges===1?"":"s"}, by changing how the message is written. The hold followed.</dd>`:""}
           ${p.spam.linked.length?`<dt>Same message as</dt><dd>${p.spam.linked.map(n=>`<button type="button" class="quietlink" data-pf="${esc(n)}">${esc(n)}</button>`).join(", ")} <span class="explain">probably one sender changing name</span></dd>`:""}`:""}
         ${p.route?`<dt>Route check</dt><dd><span class="tag ${({green:"ok",amber:"sus",red:"stop",grey:"plain"})[p.route.level]}">${({green:"Looks real",amber:"Worth a look",red:"Probably a copy",grey:"Can't tell yet"})[p.route.level]}</span> <span class="explain">${esc(p.route.why)}</span></dd>`:""}
@@ -2295,7 +2348,10 @@ $("#chTop").addEventListener("change",e=>{ store.set("sgChTop",e.target.value); 
 $("#chSort").addEventListener("change",e=>{ store.set("sgChSort",e.target.value); if(S) renderChHeard(S); });
 $("#chKind").addEventListener("change",e=>{ store.set("sgChKind",e.target.value); if(S) renderChHeard(S); });
 $("#chUnnamed").addEventListener("change",e=>{ store.set("sgChUnnamed",e.target.checked?"1":"0"); if(S) renderChHeard(S); });
-$("#chHeard").addEventListener("click",e=>{ const b=e.target.closest("[data-chprotect]"); if(b) post("/add_channel",{name:b.dataset.chprotect,key:""});
+$("#chHeard").addEventListener("click",e=>{ const dt=e.target.closest("[data-chdetail]"); if(dt){ const k=dt.dataset.chdetail; if(CHD.open.has(k)) CHD.open.delete(k); else CHD.open.add(k);
+    const on=CHD.open.has(k); dt.setAttribute("aria-expanded",String(on)); dt.textContent=on?"Hide details":"Details";
+    const p=dt.nextElementSibling; if(p){ p.hidden=!on; if(on){ chdPaint(k); chdLoad(k,true); } } return; }
+  const b=e.target.closest("[data-chprotect]"); if(b) post("/add_channel",{name:b.dataset.chprotect,key:""});
   const t=e.target.closest("[data-chtry]"); if(t){ const i=t.parentNode.querySelector("input"); if(i&&i.value.trim()) post("/chan_try",{name:i.value.trim()}); } });
 $("#chHeard").addEventListener("keydown",e=>{ if(e.key==="Enter"&&e.target.matches("[data-chtry-in]")){ e.preventDefault(); const t=e.target.parentNode.querySelector("[data-chtry]"); if(t) t.click(); } });
 $("#chAddShown").addEventListener("click",()=>{ const n=JSON.parse($("#chAddShown").dataset.names||"[]"); if(n.length) post("/add_openhop_channel",{names:n}); });
@@ -3625,21 +3681,29 @@ document.addEventListener("click",e=>{
 });
 let trimQ=0;
 function sweep(){ trimQ=0; autoLinks(); phoneTrim(); }
+const TRIM_OPEN=new Set();
 function phoneTrim(){
   document.querySelectorAll("p.explain,p.lead,.callout>p,section.howto>p").forEach(p=>{
     if(p.closest("details.mfold,.q-detail,dialog,.sr-only")||p.hidden||!p.offsetParent) return;
     let b=p.nextElementSibling&&p.nextElementSibling.classList&&p.nextElementSibling.classList.contains("more-btn")?p.nextElementSibling:null;
-    if(!PH.matches){ p.classList.remove("trim"); if(b) b.classList.remove("on"); return; }
-    if((p.textContent||"").length<120){ p.classList.remove("trim"); if(b) b.classList.remove("on"); return; }
+    const off=()=>{ p.classList.remove("trim"); if(b) b.classList.remove("on"); };
+    if(!PH.matches){ off(); return; }
+    // only text that is really long is folded: measured on screen, not counted in characters, and only when more
+    // than six lines would be hidden behind three. Anything shorter is shown in full with no button.
+    const key=(p.textContent||"").trim().slice(0,60);
+    p.classList.remove("trim");
+    const cs=getComputedStyle(p), lh=parseFloat(cs.lineHeight)||(parseFloat(cs.fontSize)||16)*1.5, lines=Math.round(p.scrollHeight/lh);
+    if(lines<=6){ off(); if(b) b.remove(); return; }
     if(!b){ b=document.createElement("button"); b.type="button"; b.className="more-btn"; b.textContent="More"; b.setAttribute("aria-expanded","false");
-      b.addEventListener("click",()=>{ const open=b.getAttribute("aria-expanded")==="true"; b.setAttribute("aria-expanded",String(!open)); p.classList.toggle("trim",open); b.textContent=open?"More":"Less"; });
-      p.after(b); p.classList.add("trim"); }
-    if(b.getAttribute("aria-expanded")!=="true"){ p.classList.add("trim"); }
-    b.classList.toggle("on",p.classList.contains("trim")?p.scrollHeight>p.clientHeight+1:b.getAttribute("aria-expanded")==="true");
+      b.addEventListener("click",()=>{ const open=b.getAttribute("aria-expanded")==="true"; b.setAttribute("aria-expanded",String(!open)); p.classList.toggle("trim",open); b.textContent=open?"More":"Less"; if(open) TRIM_OPEN.delete(key); else TRIM_OPEN.add(key); });
+      p.after(b); if(TRIM_OPEN.has(key)){ b.setAttribute("aria-expanded","true"); b.textContent="Less"; } }
+    if(b.getAttribute("aria-expanded")!=="true") p.classList.add("trim");
+    b.classList.add("on");
   });
 }
 new MutationObserver(m=>{ if(m.every(x=>x.target.classList&&x.target.classList.contains("more-btn"))) return; if(!trimQ) trimQ=setTimeout(sweep,250); })
   .observe(document.querySelector(".wrap")||document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["hidden"]});
+let rsT=0; window.addEventListener("resize",()=>{ clearTimeout(rsT); rsT=setTimeout(sweep,250); });
 window.addEventListener("hashchange",()=>setTimeout(sweep,300)); PH.addEventListener&&PH.addEventListener("change",()=>setTimeout(sweep,100)); setTimeout(sweep,600);
 </script>
 </body>
