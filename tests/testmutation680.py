@@ -61,7 +61,8 @@ check(g.is_known("Quiet Newbie"), "the sleeper earned the known pass")
 for i in range(14): m.add(kbname(), f"flood line {i}", ["C4", "9D"], ago=40 + 20 * (13 - i))
 g.poll_once(); g.decide()
 check(KEY in g.blocks, "the flood started the hold")
-check(g.block_matches(g.blocks[KEY], ev("Quiet Newbie")), "a name known for under a day is held with new names during the flood")
+g.cfg["flood_recent_known"] = True
+check(g.block_matches(g.blocks[KEY], ev("Quiet Newbie")), "a name known for under half an hour is held with new names during the flood")
 check(not g.block_matches(g.blocks[KEY], ev("Regular 3")), "someone known for days passes")
 check("Quiet Newbie" not in g.known_list() and "Regular 3" in g.known_list(), "the recently known name waits out the hold, the regular does not")
 g.cfg["flood_recent_known"] = False

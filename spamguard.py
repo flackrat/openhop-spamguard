@@ -293,8 +293,8 @@ SETTINGS_META: list[dict] = [
      "help": "A steady trickle of brand-new names over two hours is treated as a flood too."},
     {"key": "flood_recent_known", "group": "Known people", "type": "bool",
      "label": "While a flood of new names is held, count recently known names as new",
-     "risk": "A genuine newcomer SpamGuard only learned about in the last day waits out the hold with other new names.",
-     "help": "Names known for under a day, or with few messages, are held with new names during a flood, so a name warmed up beforehand can't walk through."},
+     "risk": "A genuine newcomer SpamGuard only learned about in the last half hour waits out the hold with other new names.",
+     "help": "Names known for under half an hour, or with few messages, are held with new names during a flood, so a name warmed up beforehand can't walk through."},
     {"key": "newname_flood_minutes", "group": "Timing", "type": "int", "min": 5, "max": 240, "unit": "min",
      "label": "Minutes in which they are counted",
      "risk": "Shorter = only a fast flood counts. Longer = a slow trickle counts too, with more risk to genuine newcomers.",
@@ -808,7 +808,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "punct_names": True,
     "newname_strong_weight": True,
     "newname_slow": True,
-    "flood_recent_known": True,
+    "flood_recent_known": False,
     "newcomer_quiet": True,
     "replay_watch": False,
     "renew_holds": True,
@@ -4415,7 +4415,7 @@ class SpamGuard:
         return [n for n in self.known_list() if self.settled(n)]
 
     def seasoned(self, name: str) -> bool:
-        """Known for a day with ten messages: a name that has been around, not one warmed up just before a flood."""
+        """Known for half an hour with six messages: a name that has been around, not one warmed up just before a flood."""
         if name in self.allow_senders:
             return True
         v = self.known.get(name)
@@ -10590,8 +10590,8 @@ class SpamGuard:
 
     PASS_MIN_MSGS = 10  # ordinary messages before a name is safe from being held by name for repeating
     NEWNAME_SLOW_SPAN = 7200   # a slow flood: this many seconds...
-    NEWNAME_SEASONED_MSGS = 10     # a name counts as long known after this many messages...
-    NEWNAME_SEASONED_SECONDS = 86400   # ...and this long
+    NEWNAME_SEASONED_MSGS = 6     # a name counts as long known after this many messages...
+    NEWNAME_SEASONED_SECONDS = 1800   # ...and this long
     NEWNAME_MIN_KNOWN = 15   # known names SpamGuard must have before a flood of new names can be told from a cold start
     NEWNAME_CHAN_KNOWN = 3   # and people it knows must have been heard on the channel itself, so a quiet channel isn't held on the repeater's say-so
     BIG_FLOOD_NAMES = 30   # made-up names in two minutes that start a lockdown even while they are paused
