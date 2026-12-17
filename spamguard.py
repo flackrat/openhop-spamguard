@@ -8969,6 +8969,8 @@ class SpamGuard:
         if b["kind"] == "lockdown":
             return not (e.sender in self.lockdown_pass and self._lockdown_pass_active())
         if b["kind"] == "newnames":
+            if b.get("via") and e.first_hop not in b["via"]:
+                return False   # the flood came in through other repeaters: newcomers arriving elsewhere pass
             return e.channel == b.get("only_channel") and not self.trusted_here(e.sender, e.channel)
         if b["kind"] == "links":
             if b.get("only_channel") and e.channel != b["only_channel"]:
@@ -10851,7 +10853,8 @@ class SpamGuard:
         if b["kind"] == "lockdown":
             return "lockdown: channel messages from names SpamGuard doesn't know"
         if b["kind"] == "newnames":
-            return f"new names on {b.get('only_channel')}, except people it knows (a flood of brand-new names)"
+            via = f" coming in through {', '.join(b['via'])}" if b.get("via") else ""
+            return f"new names on {b.get('only_channel')}{via}, except people it knows (a flood of brand-new names)"
         if b["kind"] == "suffix":
             route = ">".join(b["value"])
             return (f"new repeaters sending via {route}" if route
@@ -12325,10 +12328,15 @@ class SpamGuard:
                         self.note(f"{len(fresh)} new names on {ch} in {span // 60} minutes, but SpamGuard knows too few people on that channel to tell a flood from ordinary arrivals, so nothing is held")
                     continue
                 why = f"{len(fresh)} brand-new names on {ch} in {span // 60} minutes"
+                via = self._newname_entries(evs, fresh)
+                if via:
+                    why += f", most through {', '.join(via)}"
                 if mode == "hold":
                     if self._add_block(key, "newnames", None, why, "newname-flood", channel=ch, ttl=self.NEWNAME_HOLD,
-                                       extra={"only_channel": ch}):
+                                       extra={"only_channel": ch, "via": via}):
                         changed = True
+                    if key in self.blocks:   # a renewal follows where the new names are coming in now
+                        self.blocks[key]["via"] = via
                         self.note(f"Flood of new names on {ch}: new names there are held for 20 minutes while it lasts, people SpamGuard knows get through")
                 else:
                     if now - self.newname_warned.get(ch, 0) > 3600:
@@ -16687,7 +16695,21 @@ class SpamGuard:
 
     METRICS_PAGE_TTL = 15
     NEWNAME_HOLD = 1200    # a new-names hold lasts 20 minutes, renewed only while new names keep arriving
-    NEWNAME_QUIET = 600    # no new name for 10 minutes counts as the flood having stopped
+    NEWNAME_QUIET = 600
+    NEWNAME_VIA_MAX = 3      # a flood through at most this many first repeaters is held only there
+
+    def _newname_entries(self, evs, fresh) -> list:
+        """The first repeaters the new names came in through, when a few carry most of them. Empty means the flood is
+        spread out (made-up routes, say), so the whole channel is held as before."""
+        first: dict[str, str] = {}
+        for e in sorted(evs, key=lambda x: x.ts):
+            if e.sender in fresh and e.sender not in first and e.path:
+                first[e.sender] = e.first_hop
+        cnt = collections.Counter(first.values())
+        top = [h for h, n in cnt.most_common(self.NEWNAME_VIA_MAX) if n >= 2]
+        if not top or sum(cnt[h] for h in top) * 10 < len(fresh) * 7:
+            return []
+        return sorted(top)    # no new name for 10 minutes counts as the flood having stopped
 
     def _metrics_for_page(self) -> dict:
         """The charts and totals change slowly and take about a second to work out on a Pi, so the live page reuses
