@@ -12332,12 +12332,18 @@ class SpamGuard:
                 if via:
                     why += f", most through {', '.join(via)}"
                 if mode == "hold":
+                    existed = key in self.blocks
                     if self._add_block(key, "newnames", None, why, "newname-flood", channel=ch, ttl=self.NEWNAME_HOLD,
                                        extra={"only_channel": ch, "via": via}):
                         changed = True
-                    if key in self.blocks:   # a renewal follows where the new names are coming in now
-                        self.blocks[key]["via"] = via
+                    nb = self.blocks.get(key)
+                    if nb is not None and not existed:
                         self.note(f"Flood of new names on {ch}: new names there are held for 20 minutes while it lasts, people SpamGuard knows get through")
+                    elif nb is not None and nb.get("via") != via:
+                        # A renewal follows where the new names are coming in now; say so once when that changes.
+                        nb["via"] = via
+                        nb["reason"] = why
+                        self.note(f"Flood of new names on {ch}: the hold now covers {', '.join(via) if via else 'the whole channel'}")
                 else:
                     if now - self.newname_warned.get(ch, 0) > 3600:
                         self.newname_warned[ch] = now
