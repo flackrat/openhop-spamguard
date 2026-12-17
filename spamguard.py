@@ -266,7 +266,7 @@ SETTINGS_META: list[dict] = [
      "choices": [["hold", "Hold new names on that channel, and warn (recommended)"], ["warn", "Warn me only"], ["off", "Don't watch for this"]],
      "risk": "While a channel is being flooded with brand-new names, a genuine newcomer on that channel waits until the flood stops. People SpamGuard knows, and names you trusted, always get through. Other channels are untouched.",
      "label": "A flood of brand-new names on a channel you filter",
-     "help": "When many names nobody has heard before start posting on one of your channels within minutes, new names on that channel are held for 20 minutes, renewed only while new names keep arriving. It ends by itself, and removing the hold on the Blocks page stops it coming back for a day."},
+     "help": "When many names nobody has heard before start posting on one of your channels within minutes, new names on that channel are held for 20 minutes, renewed while it carries on. It ends by itself, and removing the hold on the Blocks page stops it coming back for a day."},
     {"key": "newname_flood_names", "group": "Timing", "type": "int", "min": 4, "max": 100, "unit": "names",
      "label": "Brand-new names that count as a flood",
      "risk": "Lower = acts sooner, but a busy event with many genuine newcomers on one channel could trigger it. Higher = slower to act.",
