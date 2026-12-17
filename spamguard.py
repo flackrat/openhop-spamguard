@@ -124,7 +124,7 @@ LOOKALIKE_CHARS = ("\u0430", "\u0435", "\u043e", "\u0440", "\u0441", "\u0443", "
 # Symbols found in hundreds of keyboard-mashed throwaway names and in no known person's name in those logs.
 # > = and £ added on 10 Nov 2026 (in 391 of 502 mashed names with the first five; the only other names using
 # them were the spammers' own and one ordinary name, and known people pass first anyway).
-JUNK_NAME_CHARS = ("$", "%", "<", ":", ";", ">", "=", "£")
+JUNK_NAME_CHARS = ("$", "%", "<", ":", ";", ">", "=", "£", "?", "[", "]", "{", "}", "^", "`", "*")
 # SpamGuard stops how spam is sent, not what people say. Blocks on message text can't last for ever,
 # a text you block by hand must be long enough to be a spam message rather than a word or a name, and it
 # never stops people SpamGuard knows (they are only ever de-duplicated or slowed when they repeat).
@@ -782,6 +782,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "spoof_check": False,
     "bot_broadcasts": "off",              # scheduled bots posting to Public and other channels: off, watch or hold
     "punct_names": True,
+    "newname_strong_weight": False,
     "newcomer_quiet": True,
     "replay_watch": False,
     "renew_holds": True,
@@ -2201,6 +2202,12 @@ def noise_name(name: str, callsigns: bool = False) -> bool:
     return 7 <= len(p) <= 16 and " " not in p and not re.search("[a-z]", p) \
         and not any(ch.isalpha() and not ch.isascii() for ch in p) \
         and re.search(r"[^A-Z0-9\-_./]", p) is not None
+
+
+def keyboard_name(name: str) -> bool:
+    """noise_name, but the odd character must be an ordinary keyboard symbol (not a bullet or a Greek letter)."""
+    p = strip_emoji(name).strip()
+    return noise_name(name, True) and re.search(r"[!-,:-@\[-\^`{-~]", p) is not None and all(ord(ch) < 128 or ch == "£" for ch in p)
 
 
 # Experimental: eight keyboard characters with no lower case, a digit and punctuation people rarely put in a
@@ -12314,7 +12321,11 @@ class SpamGuard:
                         fresh.add(e.sender)
                 msgs_new = sum(1 for e in evs if e.sender in fresh)
                 key = f"newnames:{ch}"
-                if len(fresh) < need or msgs_new * 4 < len(evs):
+                weight = len(fresh)
+                if c.get("newname_strong_weight"):
+                    weight += sum(1 for e_ in {e.sender: e for e in evs if e.sender in fresh}.values()
+                                  if e_.random or e_.obfuscated or keyboard_name(e_.sender))
+                if weight < need or msgs_new * 4 < len(evs):
                     continue   # too few new names, or ordinary chat from people it knows makes up nearly all of the channel
                 if self.suppressed.get(key, 0) > now:
                     continue   # you removed the hold: it is not put back for a day
