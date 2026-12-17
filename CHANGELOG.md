@@ -22,7 +22,8 @@ Fewer genuine newcomers held. FloodGuard stays at 1.7.7.
 - A flood of brand-new names on a channel is now held only where it came in, when it arrives through a few repeaters, and the hold ends sooner once the flood stops.
 - The flood entry tables are now called "First repeater seen".
 - The "trusted name from a new place" note appears at most once a day per name.
-- More tests for the page's short reuse of totals and the rows control.
+- Clearer wording on when channel counting began.
+- More tests: the page's short reuse of totals, the rows control, saves at the same moment, and Health when openHop stops answering.
 
 ## v6.79.0
 

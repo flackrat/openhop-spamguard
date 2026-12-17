@@ -15010,7 +15010,7 @@ class SpamGuard:
         if out["covered_h"] < 24:
             q.insert(0, {"k": "missing", "t": f"Only {out['covered_h']} hours of detail so far, so patterns here are early."})
         if out["onset"]["near_start"]:
-            q.append({"k": "missing", "t": "SpamGuard only began counting channels around the first day shown, so that may not be when this channel started."})
+            q.append({"k": "missing", "t": "This is when SpamGuard began counting every channel, not when this channel was first used: it may have been active before."})
         out["quality"] = q
         return out
 
