@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.79.0"
+VERSION = "6.79.1"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.7"
@@ -4326,7 +4326,7 @@ class SpamGuard:
         return b.get("match") or self.cfg.get("hop_match_mode", "starts_known")
 
     # ---- known people ----
-    TRUST_WARN_SECONDS = 12 * 3600
+    TRUST_WARN_SECONDS = 24 * 3600
 
     def trusted_here(self, name: str, channel) -> bool:
         """Trusted on this channel only (from marking a held message there as not spam)."""
@@ -9349,7 +9349,7 @@ class SpamGuard:
             if trusted and e.first_hop not in h["hops"] and h["hops"] and not any(
                     hops_related(e.first_hop, x) for x in h["hops"]) \
                     and now - self._trust_warned.get(e.sender, 0) >= self.TRUST_WARN_SECONDS:
-                # At most twice a day for one name: someone who moves about would otherwise fill the Activity list.
+                # At most once a day for one name: someone who moves about would otherwise fill the Activity list.
                 self._trust_warned[e.sender] = now
                 self.note(f"Trusted name '{e.sender}' arrived from a new place (first hop {e.first_hop}) - "
                           "names can be faked, so check this is really them")
