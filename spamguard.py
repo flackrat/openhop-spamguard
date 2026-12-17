@@ -266,7 +266,7 @@ SETTINGS_META: list[dict] = [
      "choices": [["hold", "Hold new names on that channel, and warn (recommended)"], ["warn", "Warn me only"], ["off", "Don't watch for this"]],
      "risk": "While a channel is being flooded with brand-new names, a genuine newcomer on that channel waits until the flood stops. People SpamGuard knows, and names you trusted, always get through. Other channels are untouched.",
      "label": "A flood of brand-new names on a channel you filter",
-     "help": "When many names nobody has heard before start posting on one of your channels within minutes, new names on that channel are held for an hour, renewed while it carries on. It ends by itself, and removing the hold on the Blocks page stops it coming back for a day."},
+     "help": "When many names nobody has heard before start posting on one of your channels within minutes, new names on that channel are held for 20 minutes, renewed only while new names keep arriving. It ends by itself, and removing the hold on the Blocks page stops it coming back for a day."},
     {"key": "newname_flood_names", "group": "Timing", "type": "int", "min": 4, "max": 100, "unit": "names",
      "label": "Brand-new names that count as a flood",
      "risk": "Lower = acts sooner, but a busy event with many genuine newcomers on one channel could trigger it. Higher = slower to act.",
@@ -12315,6 +12315,8 @@ class SpamGuard:
                     continue   # too few new names, or ordinary chat from people it knows makes up nearly all of the channel
                 if self.suppressed.get(key, 0) > now:
                     continue   # you removed the hold: it is not put back for a day
+                if max((e.ts for e in evs if e.sender in fresh), default=0) < now - self.NEWNAME_QUIET:
+                    continue   # the flood has stopped: let the hold run out so newcomers aren't kept waiting
                 if len(known_here.get(ch, ())) < self.NEWNAME_CHAN_KNOWN:
                     # Few people SpamGuard knows have spoken on this channel, so a flood there can't be told from a
                     # channel that is simply new or quiet. Nothing is held; it is noted once an hour.
@@ -12324,10 +12326,10 @@ class SpamGuard:
                     continue
                 why = f"{len(fresh)} brand-new names on {ch} in {span // 60} minutes"
                 if mode == "hold":
-                    if self._add_block(key, "newnames", None, why, "newname-flood", channel=ch, ttl=3600,
+                    if self._add_block(key, "newnames", None, why, "newname-flood", channel=ch, ttl=self.NEWNAME_HOLD,
                                        extra={"only_channel": ch}):
                         changed = True
-                        self.note(f"Flood of new names on {ch}: new names there are held for an hour, people SpamGuard knows get through")
+                        self.note(f"Flood of new names on {ch}: new names there are held for 20 minutes while it lasts, people SpamGuard knows get through")
                 else:
                     if now - self.newname_warned.get(ch, 0) > 3600:
                         self.newname_warned[ch] = now
@@ -16684,6 +16686,8 @@ class SpamGuard:
             self.lock.release()
 
     METRICS_PAGE_TTL = 15
+    NEWNAME_HOLD = 1200    # a new-names hold lasts 20 minutes, renewed only while new names keep arriving
+    NEWNAME_QUIET = 600    # no new name for 10 minutes counts as the flood having stopped
 
     def _metrics_for_page(self) -> dict:
         """The charts and totals change slowly and take about a second to work out on a Pi, so the live page reuses
