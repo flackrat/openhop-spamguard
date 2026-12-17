@@ -25,7 +25,7 @@ def scene(action="hold", names=14, regulars=6, per_reg=2, settings=None):
         for k in range(per_reg):
             m.add(REGULARS[i % len(REGULARS)], f"chat number {i}-{k} about the weather", ["6E", "2F"], ago=1500 - 20 * i - k)
     for i in range(names):
-        m.add(newname(), f"this is message{i}", ["C4", "9D", "E1", "A2", "B7", "5C", "11", "22", "33", "44", "55", "66"][:12 - i % 3], ago=1400 - 60 * i)
+        m.add(newname(), f"this is message{i}", ["C4", "9D", "E1", "A2", "B7", "5C", "11", "22", "33", "44", "55", "66"][:12 - i % 3], ago=60 + 60 * (names - 1 - i))
     g.poll_once(); g.poll_once(); g.decide()
     return g, m
 
@@ -36,7 +36,7 @@ g, m = scene()
 bl = {k: b for k, b in g.blocks.items() if b["kind"] == "newnames"}
 check(list(bl) == ["newnames:Public"], "a flood of new names starts one hold on that channel: %s" % list(g.blocks))
 b = bl.get("newnames:Public") or {}
-check(b.get("only_channel") == "Public" and b.get("source") == "newname-flood" and 3000 < b.get("expires", 0) - time.time() <= 3600, "scoped to the channel, one hour")
+check(b.get("only_channel") == "Public" and b.get("source") == "newname-flood" and 900 < b.get("expires", 0) - time.time() <= 1260, "scoped to the channel, about twenty minutes")
 check(g.gated(b), "written after the known-people rule, so people it knows pass")
 rules = g.build_rules()
 mine = [r for r in rules if "newnames:Public" in r.get("name", "")]
@@ -93,7 +93,7 @@ if k2:
     for i in range(3):
         m2.add(f"Regular {i}", f"chat on other number {i}", ["6E", "2F"], ago=1100 - 20 * i, key=k2)
     for i in range(14):
-        m2.add(newname(), f"this is message{i}", ["C4", "9D", "E1"], ago=1000 - 30 * i, key=k2)
+        m2.add(newname(), f"this is message{i}", ["C4", "9D", "E1"], ago=300 + 30 * (13 - i), key=k2)
     g2.poll_once(); g2.poll_once(); g2.decide()
     check("newnames:#other" in g2.blocks and "newnames:Public" not in g2.blocks, "a flood on one channel holds that channel and leaves Public alone: %s" % list(g2.blocks))
 
@@ -106,7 +106,7 @@ for i in range(3): m4.add(f"Regular {i}", f"chat number {i} about lunch", ["6E",
 for i in range(14):
     nm = newname()
     for k in range(4):
-        m4.add(nm, f"hello again number {i}{k}", ["C4", "9D", "E1"], ago=1500 - 40 * i - k)
+        m4.add(nm, f"hello again number {i}{k}", ["C4", "9D", "E1"], ago=200 + 40 * (13 - i) - k)
 g4.poll_once(); g4.poll_once(); g4.decide()
 check("newnames:Public" in g4.blocks, "names sending four messages each are still counted")
 

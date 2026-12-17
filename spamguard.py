@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.79.0"
+VERSION = "6.79.1"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.7"
@@ -266,7 +266,7 @@ SETTINGS_META: list[dict] = [
      "choices": [["hold", "Hold new names on that channel, and warn (recommended)"], ["warn", "Warn me only"], ["off", "Don't watch for this"]],
      "risk": "While a channel is being flooded with brand-new names, a genuine newcomer on that channel waits until the flood stops. People SpamGuard knows, and names you trusted, always get through. Other channels are untouched.",
      "label": "A flood of brand-new names on a channel you filter",
-     "help": "When many names nobody has heard before start posting on one of your channels within minutes, new names on that channel are held for an hour, renewed while it carries on. It ends by itself, and removing the hold on the Blocks page stops it coming back for a day."},
+     "help": "When many names nobody has heard before start posting on one of your channels within minutes, new names on that channel are held for 20 minutes, renewed while it carries on. It ends by itself, and removing the hold on the Blocks page stops it coming back for a day."},
     {"key": "newname_flood_names", "group": "Timing", "type": "int", "min": 4, "max": 100, "unit": "names",
      "label": "Brand-new names that count as a flood",
      "risk": "Lower = acts sooner, but a busy event with many genuine newcomers on one channel could trigger it. Higher = slower to act.",
@@ -4326,7 +4326,7 @@ class SpamGuard:
         return b.get("match") or self.cfg.get("hop_match_mode", "starts_known")
 
     # ---- known people ----
-    TRUST_WARN_SECONDS = 12 * 3600
+    TRUST_WARN_SECONDS = 24 * 3600
 
     def trusted_here(self, name: str, channel) -> bool:
         """Trusted on this channel only (from marking a held message there as not spam)."""
@@ -8969,6 +8969,8 @@ class SpamGuard:
         if b["kind"] == "lockdown":
             return not (e.sender in self.lockdown_pass and self._lockdown_pass_active())
         if b["kind"] == "newnames":
+            if b.get("via") and e.first_hop not in b["via"]:
+                return False   # the flood came in through other repeaters: newcomers arriving elsewhere pass
             return e.channel == b.get("only_channel") and not self.trusted_here(e.sender, e.channel)
         if b["kind"] == "links":
             if b.get("only_channel") and e.channel != b["only_channel"]:
@@ -9347,7 +9349,7 @@ class SpamGuard:
             if trusted and e.first_hop not in h["hops"] and h["hops"] and not any(
                     hops_related(e.first_hop, x) for x in h["hops"]) \
                     and now - self._trust_warned.get(e.sender, 0) >= self.TRUST_WARN_SECONDS:
-                # At most twice a day for one name: someone who moves about would otherwise fill the Activity list.
+                # At most once a day for one name: someone who moves about would otherwise fill the Activity list.
                 self._trust_warned[e.sender] = now
                 self.note(f"Trusted name '{e.sender}' arrived from a new place (first hop {e.first_hop}) - "
                           "names can be faked, so check this is really them")
@@ -10851,7 +10853,8 @@ class SpamGuard:
         if b["kind"] == "lockdown":
             return "lockdown: channel messages from names SpamGuard doesn't know"
         if b["kind"] == "newnames":
-            return f"new names on {b.get('only_channel')}, except people it knows (a flood of brand-new names)"
+            via = f" coming in through {', '.join(b['via'])}" if b.get("via") else ""
+            return f"new names on {b.get('only_channel')}{via}, except people it knows (a flood of brand-new names)"
         if b["kind"] == "suffix":
             route = ">".join(b["value"])
             return (f"new repeaters sending via {route}" if route
@@ -12315,6 +12318,8 @@ class SpamGuard:
                     continue   # too few new names, or ordinary chat from people it knows makes up nearly all of the channel
                 if self.suppressed.get(key, 0) > now:
                     continue   # you removed the hold: it is not put back for a day
+                if max((e.ts for e in evs if e.sender in fresh), default=0) < now - self.NEWNAME_QUIET:
+                    continue   # the flood has stopped: let the hold run out so newcomers aren't kept waiting
                 if len(known_here.get(ch, ())) < self.NEWNAME_CHAN_KNOWN:
                     # Few people SpamGuard knows have spoken on this channel, so a flood there can't be told from a
                     # channel that is simply new or quiet. Nothing is held; it is noted once an hour.
@@ -12323,11 +12328,16 @@ class SpamGuard:
                         self.note(f"{len(fresh)} new names on {ch} in {span // 60} minutes, but SpamGuard knows too few people on that channel to tell a flood from ordinary arrivals, so nothing is held")
                     continue
                 why = f"{len(fresh)} brand-new names on {ch} in {span // 60} minutes"
+                via = self._newname_entries(evs, fresh)
+                if via:
+                    why += f", most through {', '.join(via)}"
                 if mode == "hold":
-                    if self._add_block(key, "newnames", None, why, "newname-flood", channel=ch, ttl=3600,
-                                       extra={"only_channel": ch}):
+                    if self._add_block(key, "newnames", None, why, "newname-flood", channel=ch, ttl=self.NEWNAME_HOLD,
+                                       extra={"only_channel": ch, "via": via}):
                         changed = True
-                        self.note(f"Flood of new names on {ch}: new names there are held for an hour, people SpamGuard knows get through")
+                    if key in self.blocks:   # a renewal follows where the new names are coming in now
+                        self.blocks[key]["via"] = via
+                        self.note(f"Flood of new names on {ch}: new names there are held for 20 minutes while it lasts, people SpamGuard knows get through")
                 else:
                     if now - self.newname_warned.get(ch, 0) > 3600:
                         self.newname_warned[ch] = now
@@ -15000,7 +15010,7 @@ class SpamGuard:
         if out["covered_h"] < 24:
             q.insert(0, {"k": "missing", "t": f"Only {out['covered_h']} hours of detail so far, so patterns here are early."})
         if out["onset"]["near_start"]:
-            q.append({"k": "missing", "t": "SpamGuard only began counting channels around the first day shown, so that may not be when this channel started."})
+            q.append({"k": "missing", "t": "This is when SpamGuard began counting every channel, not when this channel was first used: it may have been active before."})
         out["quality"] = q
         return out
 
@@ -16684,6 +16694,22 @@ class SpamGuard:
             self.lock.release()
 
     METRICS_PAGE_TTL = 15
+    NEWNAME_HOLD = 1200    # a new-names hold lasts 20 minutes, renewed only while new names keep arriving
+    NEWNAME_QUIET = 600
+    NEWNAME_VIA_MAX = 3      # a flood through at most this many first repeaters is held only there
+
+    def _newname_entries(self, evs, fresh) -> list:
+        """The first repeaters the new names came in through, when a few carry most of them. Empty means the flood is
+        spread out (made-up routes, say), so the whole channel is held as before."""
+        first: dict[str, str] = {}
+        for e in sorted(evs, key=lambda x: x.ts):
+            if e.sender in fresh and e.sender not in first and e.path:
+                first[e.sender] = e.first_hop
+        cnt = collections.Counter(first.values())
+        top = [h for h, n in cnt.most_common(self.NEWNAME_VIA_MAX) if n >= 2]
+        if not top or sum(cnt[h] for h in top) * 10 < len(fresh) * 7:
+            return []
+        return sorted(top)    # no new name for 10 minutes counts as the flood having stopped
 
     def _metrics_for_page(self) -> dict:
         """The charts and totals change slowly and take about a second to work out on a Pi, so the live page reuses

@@ -115,7 +115,7 @@ def scene(known_total=24, speakers=4):
     for r in people: gx.known[r] = [t - 12 * 86400, t - 3600, 40]
     for i in range(speakers):
         for k in range(2): m.add(REG[i], f"chat number {i}-{k} about the weather", ["6E", "2F"], ago=1500 - 20 * i - k)
-    for i in range(14): m.add(nn(), f"this is message{i}", ["C4", "9D", "E1", "A2", "B7", "5C", "11", "22", "33", "44", "55", "66"][:12 - i % 3], ago=1400 - 60 * i)
+    for i in range(14): m.add(nn(), f"this is message{i}", ["C4", "9D", "E1", "A2", "B7", "5C", "11", "22", "33", "44", "55", "66"][:12 - i % 3], ago=1300 - 60 * i)
     gx.poll_once(); gx.poll_once(); gx.decide()
     return gx
 held = lambda gx: any(b["kind"] == "newnames" for b in gx.blocks.values())
@@ -137,7 +137,7 @@ check(scene(14, 4).newname_guard_view(time.time())["state"] == "waiting", "waiti
 b = g15.blocks["newnames:Public"]; first = b["created"]
 b["expires"] = time.time() + 600
 g15.decide()
-check(g15.blocks["newnames:Public"]["expires"] - time.time() > 3000, "while the flood goes on, the hold's end moves forward")
+check(g15.blocks["newnames:Public"]["expires"] - time.time() > 1000, "while the flood goes on, the hold's end moves forward")
 check(g15.blocks["newnames:Public"]["created"] == first, "and the start time stays, so its length can be reported")
 g15._save_state(force=True); gr = sg.SpamGuard(dict(g15.file_cfg))
 check("newnames:Public" in gr.blocks and gr.blocks["newnames:Public"]["created"] == first, "the hold survives a restart")
