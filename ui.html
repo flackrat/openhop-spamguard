@@ -1110,7 +1110,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </section>
 <section id="floodSrcPageSec">
   <h2>First repeater seen</h2>
-  <p class="lead">The first repeater on the route of each flood packet FloodGuard stopped, last 7 days. It is where the packet reached this side of the mesh, not where it was sent from. A repeater near the top may be worth a word with its owner.</p>
+  <p class="lead">The first repeater on the route of each flood packet FloodGuard stopped, last 7 days: where it reached this side of the mesh, not where it was sent from. The next repeater seen is the one after it, once there are enough packets.</p>
   <p class="explain" id="floodSrcNone" hidden>FloodGuard hasn't stopped any flood packets in the last 7 days.</p><div class="scroll"><table id="floodSrc"></table></div>
 </section>
 <section class="adv">
@@ -1916,7 +1916,7 @@ function renderBlocks(d){
     const chSel=b.source==="manual"&&b.channel&&b.kind!=="repeat"&&d.channels.length>1?`<select data-k="${esc(b.key)}" onchange="post('/block_channel',{key:this.dataset.k,channel:this.value})" aria-label="Which channels">${
       (d.channels.includes(b.channel)||b.channel==="*"?[]:[b.channel]).concat(d.channels).map(c=>`<option value="${esc(c)}" ${c===b.channel?"selected":""}>On ${esc(c)}</option>`).join("")}<option value="*" ${b.channel==="*"?"selected":""}>On every channel</option></select>`:"";
     return `<li><div><div class="what">${title}${except}${eff(b)}${kindTag(b)}${mapLnk}</div>
-      <div class="why">${esc(b.reason)}. Caught ${b.hits} message${b.hits===1?"":"s"}${b.last_hit?", last "+ago(b.last_hit):""}. ${b.renewed?`Renewed ${b.renewed} time${b.renewed===1?"":"s"} while still catching spam, made ${ago(b.created)}${b.last_spam?`, last caught spam ${ago(b.last_spam)}`:""}. `:""}${left(b.expires_in,b.permanent)}${routes?". "+routes:""}.${adv&&b.rules&&b.rules.length?` <span class="rulenum">openHop rule ${b.rules.length>3?b.rules.slice(0,3).join(", ")+"…":b.rules.join(", ")}</span>`:""}</div></div>
+      <div class="why">${esc(b.reason)}. ${b.still?esc(b.still)+" ":""}Caught ${b.hits} message${b.hits===1?"":"s"}${b.last_hit?", last "+ago(b.last_hit):""}. ${b.renewed?`Renewed ${b.renewed} time${b.renewed===1?"":"s"} while still catching spam, made ${ago(b.created)}${b.last_spam?`, last caught spam ${ago(b.last_spam)}`:""}. `:""}${left(b.expires_in,b.permanent)}${routes?". "+routes:""}.${adv&&b.rules&&b.rules.length?` <span class="rulenum">openHop rule ${b.rules.length>3?b.rules.slice(0,3).join(", ")+"…":b.rules.join(", ")}</span>`:""}</div></div>
       <div class="acts">${btn("Remove","/unblock",{key:b.key},"danger")}</div>${(()=>{ const keep=b.permanent||b.kind==="text"||b.kind==="words"||(b.kind==="hop"&&b.mode==="contains")?"":btn("Keep until I remove it","/extend",{key:b.key,permanent:true},"quiet");
         return chSel||keep||extra?`<details class="blk-change" data-k="${esc(b.key)}"${BLKOPEN.has(b.key)?" open":""}><summary>Change</summary><div class="blk-panel">${chSel||keep?`<div class="inline-form">${chSel}${keep}</div>`:""}${extra}</div></details>`:""; })()}</li>`;
   };
@@ -3164,8 +3164,9 @@ function renderFloodPage(d){
   h+=`<div class="switchrow">${fg.enabled?btn("Turn FloodGuard off","/settings",{floodguard:false},"quiet"):btn("Turn FloodGuard on","/settings",{floodguard:true},"go")}${fg.enabled?`<button class="quiet" data-p="/fg_relearn" data-b="{}" data-confirm="Put every FloodGuard setting back to FloodGuard's own values and learn this repeater's traffic again from scratch? Values you set yourself are cleared. Learning takes ${fg.learn_days} days${fg.learning&&!fg.relearning?"":"; it keeps protecting with the recommended values meanwhile"}." onclick="act(this)">Reset and learn again</button>`:""}</div>`;
   $("#fgCard").innerHTML=h;
   const fs=m.flood_sources||[];
-  $("#floodSrc").innerHTML=`<tr><th>Repeater code</th><th>Likely repeater</th><th class="num">24 h</th><th class="num">7 days</th><th>Last stopped</th></tr>`+
+  $("#floodSrc").innerHTML=`<tr><th>Repeater code</th><th>Likely repeater</th><th>Next repeater seen</th><th class="num">24 h</th><th class="num">7 days</th><th>Last stopped</th></tr>`+
     (fs.length?fs.map(s=>`<tr><td class="lead-cell"><span class="route">${esc(s.hop)}</span></td><td data-label="Likely repeater">${srcName(s)}</td>
+      <td data-label="Next repeater seen">${(s.next||[]).length?s.next.map(x=>`<span class="route">${esc(x.hop)}</span> ${x.share}%`).join(", "):"–"}</td>
       <td class="num" data-label="24 h">${fmtN(s.d1)}</td><td class="num" data-label="7 days">${fmtN(s.d7)}</td><td data-label="Last stopped">${ago(s.last+3599)}</td></tr>`).join("")
     :"");
   $("#floodSrc").hidden=!fs.length; $("#floodSrcNone").hidden=!!fs.length;
