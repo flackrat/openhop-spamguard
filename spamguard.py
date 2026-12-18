@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.80.0"
+VERSION = "6.81.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.7"
@@ -7561,6 +7561,13 @@ class SpamGuard:
             msg += ". " + self._grant_trust(sender, body.get("channel"), body["trust"])
             if fresh:
                 did["let_in"] = sender
+        if v == "not_spam" and sender and body.get("trust") != "none" and sender not in self.allow_senders \
+                and is_obfuscated(sender, name=True):
+            # A name written with look-alike letters can never become known by talking, so marking it fine once
+            # trusts that exact spelling (not a similar-looking one). Undo takes it back.
+            self.allow_senders.add(sender)
+            did["let_in"] = sender
+            msg += f". '{sender}' uses look-alike letters, so it is now trusted as spelled"
         if did:
             self._undo_remember(key, did, did.get("block"))
         out = {"ok": True, "message": msg.rstrip(".") + ".", "undo": True}
@@ -16871,7 +16878,7 @@ class SpamGuard:
             if e.sender in fresh and e.sender not in first and e.path:
                 first[e.sender] = e.first_hop
         cnt = collections.Counter(first.values())
-        top = [h for h, n in cnt.most_common(self.NEWNAME_VIA_MAX) if n >= 2]
+        top = [h for h, n in cnt.most_common(self.NEWNAME_VIA_MAX) if n >= 2 and n * 4 >= len(fresh)]   # a repeater only counts if it carries a real share
         if not top or sum(cnt[h] for h in top) * 10 < len(fresh) * 7:
             return []
         return sorted(top)    # no new name for 10 minutes counts as the flood having stopped
