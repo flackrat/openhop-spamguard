@@ -7562,12 +7562,11 @@ class SpamGuard:
             if fresh:
                 did["let_in"] = sender
         if v == "not_spam" and sender and body.get("trust") != "none" and sender not in self.allow_senders \
-                and is_obfuscated(sender, name=True):
+                and is_obfuscated(sender, name=True) and not self.trusted_here(sender, body.get("channel") or "Public"):
             # A name written with look-alike letters can never become known by talking, so marking it fine once
-            # trusts that exact spelling (not a similar-looking one). Undo takes it back.
-            self.allow_senders.add(sender)
+            # trusts that exact spelling on that channel (not a similar-looking one). Undo takes it back.
+            msg += ". " + self._grant_trust(sender, body.get("channel") or "Public", "channel")
             did["let_in"] = sender
-            msg += f". '{sender}' uses look-alike letters, so it is now trusted as spelled"
         if did:
             self._undo_remember(key, did, did.get("block"))
         out = {"ok": True, "message": msg.rstrip(".") + ".", "undo": True}
