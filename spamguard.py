@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.81.0"
+VERSION = "6.82.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.7"
@@ -7562,7 +7562,8 @@ class SpamGuard:
             if fresh:
                 did["let_in"] = sender
         if v == "not_spam" and sender and body.get("trust") != "none" and sender not in self.allow_senders \
-                and is_obfuscated(sender, name=True) and not self.trusted_here(sender, body.get("channel") or "Public"):
+                and is_obfuscated(sender, name=True) and (body.get("channel") or "Public") in self.cfg["channels"] \
+                and not self.trusted_here(sender, body.get("channel") or "Public"):
             # A name written with look-alike letters can never become known by talking, so marking it fine once
             # trusts that exact spelling on that channel (not a similar-looking one). Undo takes it back.
             msg += ". " + self._grant_trust(sender, body.get("channel") or "Public", "channel")
@@ -7590,6 +7591,8 @@ class SpamGuard:
     def _grant_trust(self, sender: str, channel: Optional[str], how: str) -> str:
         """Let a name through: on one channel, or everywhere. A separate choice from saying a message was fine."""
         ch = channel if channel in self.cfg["channels"] else None
+        if how == "channel" and not ch:
+            raise ValueError("That channel isn't one SpamGuard filters, so nothing was trusted. Choose a channel or trust everywhere.")
         if how == "everywhere" or not ch:
             self.allow_senders.add(sender)
             return f"'{sender}' is now trusted everywhere."
@@ -12054,7 +12057,7 @@ class SpamGuard:
                 # compared without spaces, so punctuation dropped into the middle of words changes nothing
                 norms = {normalise(t).replace(" ", "") for t in originals}
                 bare = {re.sub(r"\s+", " ", t if self.cfg.get("repeat_discount") else unicodedata.normalize("NFKC", t)).strip() for t in originals}   # as openHop sees them when on: full-width letters differ too
-                if len(originals) >= 3 and len(norms) == 1 and max(len(normalise(t)) for t in originals) >= 30 and len(bare) >= 3 \
+                if c.get("auto_lockdown", True) and len(originals) >= 3 and len(norms) == 1 and max(len(normalise(t)) for t in originals) >= 30 and len(bare) >= 3 \
                         and "lockdown" not in self.blocks and self.suppressed.get("lockdown", 0) <= now:
                     # Every copy is the same message with its letters changed (capitals flipped, invisible characters
                     # sprinkled in), so no text rule can match the next one: hold names SpamGuard doesn't know briefly.
@@ -12491,7 +12494,9 @@ class SpamGuard:
                                     and ((self.sender_history.get(e.sender) or {}).get("home") or {}).get(e.first_hop, 0) <= 1:
                                 self._exp("newname_strong_weight", "a known name arrived through a held repeater it had hardly used", ref=e.sender)
                     if nb is not None and not existed:
-                        self.note(f"Flood of new names on {ch}: new names there are held for 20 minutes while it lasts, people SpamGuard knows get through")
+                        if now - self.newname_warned.get(ch + "|held", 0) > 600:   # once, not on every cycle while the hold settles
+                            self.newname_warned[ch + "|held"] = now
+                            self.note(f"Flood of new names on {ch}: new names there are held for 20 minutes while it lasts, people SpamGuard knows get through")
                     elif nb is not None and nb.get("via") != via:
                         # A renewal follows where the new names are coming in now; say so once when that changes.
                         nb["via"] = via

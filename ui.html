@@ -82,8 +82,11 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;ma
 #autoBox>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;font-weight:600}
 #modeConfirm{margin-top:8px}#modeConfirm .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 
-section{background:var(--panel);border:var(--bw,1px) solid var(--line);border-radius:var(--r-card,10px);box-shadow:var(--shadow-card,none);padding:16px 18px;margin:14px 0}
-section > h2{font-size:1rem;font-weight:650;margin:0 0 4px}
+section{background:var(--panel);border:var(--bw,1px) solid var(--line);border-radius:var(--r-card,14px);box-shadow:var(--shadow-card,none);padding:18px 22px;margin:16px 0}
+html.sgfresh section{animation:sgrise .4s ease-out both}
+@keyframes sgrise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){html.sgfresh section{animation:none}}
+section > h2{font-size:1.0625rem;font-weight:700;margin:0 0 6px}
 section > .lead{color:var(--soft);margin:0 0 12px;font-size:0.875rem;max-width:70ch}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 /* With "Looks after itself" hidden, Mode and level take the full width like every other box on the page */
@@ -208,7 +211,7 @@ ul.q-list>li.sel{background:var(--signal-tint)}
 .explain strong{color:var(--ink);font-weight:600}
 
 button,select,input,textarea{font:inherit;color:inherit}
-button{background:var(--panel);border:var(--bw-ctl,1px) solid var(--line);border-radius:var(--r-ctl,6px);box-shadow:var(--btn-shadow,none);padding:5px 11px;cursor:pointer;font-size:0.875rem}
+button{background:var(--panel);border:var(--bw-ctl,1px) solid var(--line);border-radius:var(--r-ctl,8px);box-shadow:var(--btn-shadow,none);padding:6px 12px;cursor:pointer;font-size:0.875rem}
 button:hover{border-color:var(--soft)}
 button.go{background:var(--signal);border-color:var(--signal);color:var(--signal-ink);font-weight:600}
 button.quiet{border-color:var(--line);color:var(--ink);padding:5px 10px}
@@ -1369,6 +1372,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <p>If you won't check in often, press <strong>Look after itself</strong> on the Overview. Updates, the protection level and route blocks then look after themselves, and a log of the last few days is kept on this device so the level can be worked out. Look at held messages now and then to free anyone genuine.</p>
   <h3>If it blocks someone genuine</h3>
   <p>Press <strong>Not spam</strong> on their message. Their name is trusted from then on, and if a text block caught them, that block is removed. If a whole repeater was blocked, remove that block above. Busy events and people repeating the same message are the usual causes. A gentler protection level makes both less likely.</p>
+  <p>A name written with look-alike letters can't be learnt by talking, so <strong>Not spam</strong> trusts that exact spelling on that channel straight away. Where a button asks <strong>Stop flagging this name</strong>, press it to do the same. <strong>Undo</strong> takes it back, and other channels are never affected.</p>
   <h3>A rush of new names</h3>
   <p>When many brand-new names arrive on a channel through a few repeaters, new names are held there for a short while and the hold ends by itself once the rush stops. People SpamGuard knows get through. On Blocks, the hold says why it is still in place and when it ends if nothing more arrives, and you can remove it at any time.</p>
   <h3>Finding your way around</h3>
@@ -1413,6 +1417,7 @@ const TTLS = [["1800","for 30 minutes"],["3600","for 1 hour"],["21600","for 6 ho
 function ago(ts){ if(!ts) return "never"; const s=Math.max(0,Date.now()/1000-ts);
   if(s<90) return "just now"; if(s<3600) return Math.round(s/60)+" min ago"; if(s<86400) return Math.round(s/3600)+" h ago"; const d=Math.round(s/86400); return d+(d===1?" day ago":" days ago"); }
 function left(sec, perm){ if(perm) return "Stays until removed"; if(sec<3600) return Math.max(1,Math.round(sec/60))+" min left"; if(sec<172800) return Math.round(sec/3600)+" h left"; return Math.round(sec/86400)+" days left"; }
+document.documentElement.classList.add("sgfresh"); setTimeout(()=>document.documentElement.classList.remove("sgfresh"),900);   // the fade-in plays on first load only, never on refreshes
 function toast(t,bad){ if(bad){ const a=$("#alertBox"); a.textContent=""; setTimeout(()=>a.textContent=t,50); } const e=$("#toast"); e.textContent=t; e.className="show"+(bad?" bad":""); clearTimeout(toast.t); toast.t=setTimeout(()=>e.className="",3500); }
 
 function optLabel(b){ /* show a label at once; the refresh below confirms it */
@@ -1429,7 +1434,8 @@ async function post(path, body){
   let d={}; try{ d=await r.json(); }catch(e){}
   if(d.confirm){ if(confirm(d.confirm)) return post(path, Object.assign({}, body, {confirm:true})); toast("Nothing changed"); return; }
   if(d.error){ toast(d.error,true); } else { toast(d.message || "Saved"); }
-  if(d.offer_trust && path==="/verdict" && confirm(d.offer_trust.question))
+  if(d.offer_trust && path==="/verdict" && $("#qTrustAsk") && typeof qTrustAsk==="function"){ qTrustAsk([{o:d.offer_trust,r:body}]); }
+  else if(d.offer_trust && path==="/verdict" && confirm(d.offer_trust.question))
     return post("/verdict",{verdict:"not_spam",sender:d.offer_trust.sender,text:body.text,path:body.path,packet:body.packet,channel:d.offer_trust.channel,status:"trust",trust:d.offer_trust.channel?"channel":"everywhere",confirm:true});
   await Promise.all([load(true), (typeof PAGE!=="undefined"&&PAGE==="messages")?qLoad():null]);
 }
