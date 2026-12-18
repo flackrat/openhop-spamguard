@@ -54,6 +54,7 @@ install -d /opt/openhop_spamguard /etc/openhop_spamguard
 install -m 0755 spamguard.py /opt/openhop_spamguard/spamguard.py
 install -m 0644 ui.html /opt/openhop_spamguard/ui.html
 install -m 0755 replay.py /opt/openhop_spamguard/replay.py
+install -m 0644 campaign_ledger.py /opt/openhop_spamguard/campaign_ledger.py
 install -m 0755 tune-openhop.sh /opt/openhop_spamguard/tune-openhop.sh
 install -m 0755 update.sh /opt/openhop_spamguard/update.sh
 install -m 0755 uninstall.sh /opt/openhop_spamguard/uninstall.sh

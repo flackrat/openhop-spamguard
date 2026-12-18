@@ -40,7 +40,7 @@ check(not g.block_matches(b, ev("Trusted Friend", "C4")) or not isinstance(g.all
 # RT-05: the entry repeater changes during the flood; the scope follows, with one extra note and no stale scope
 n0 = notes(g)
 t = time.time()
-for i in range(14): m.add(nn(), f"made-up later line {i}", ["77", "9D", "E1"], ago=40 + 20 * (13 - i))
+for i in range(30): m.add(nn(), f"made-up later line {i}", ["77", "9D", "E1"], ago=10 + 10 * (29 - i))
 g.poll_once(); g.decide(); g.decide()
 b = g.blocks[KEY]
 check(b.get("via") in (["77"], ["77", "C4"], ["C4", "77"]), "RT-05 scope follows the flood to the new repeater: %s" % b.get("via"))

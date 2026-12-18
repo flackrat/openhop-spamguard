@@ -15,6 +15,17 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.81.0
+
+Steadier holds, new tests and a clearer Help page. FloodGuard stays at 1.7.7.
+
+- **New names:** a hold on a flood of new names now lists a repeater only if it carries a real share of them, so a few first-timers elsewhere are no longer swept in.
+- **Names known for a short while:** counting recently known names as new during a flood is now an optional setting, off by default, and needs six messages and half an hour.
+- **Look-alike letters:** marking a message fine from a name written with look-alike letters now trusts that exact spelling, so it doesn't have to be marked again. Undo takes it back.
+- **Help:** the rush of new names, where to find things, and Experimental settings are explained.
+- **Campaign ledger:** the first part is included, report-only, switched off and hidden.
+- **Tests:** weak signals together, ordinary accented and non-English names, rule limits under pressure, a long and wide attack on small hardware, and a pinned check on regulars wrongly held.
+
 ## v6.80.0
 
 The hold on a flood of new names now covers only the repeaters it came in through, on air as well as in the records. It is also quicker to start for obviously made-up names, notices a slow flood over two hours, and treats names learned only in the last day as new while it is on. The symbol-junk holds cover more characters. Flood entry tables show the next repeater seen, and a hold says why it is still there. More tests, including varied attacks. FloodGuard stays at 1.7.7.

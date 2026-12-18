@@ -41,7 +41,7 @@ def build(out_dir: str) -> str:
         pkg = os.path.join(stage, "openhop_spamguard")
         os.makedirs(pkg)
         open(os.path.join(pkg, "__init__.py"), "w").write(f'__version__ = "{v}"\n')
-        for f in ("spamguard.py", "ui.html", "replay.py"):
+        for f in ("spamguard.py", "ui.html", "replay.py", "campaign_ledger.py"):
             shutil.copy2(os.path.join(HERE, f), pkg)
         shutil.copy2(os.path.join(HERE, "plugin", "plugin.py"), pkg)
         shutil.copytree(os.path.join(HERE, "plugin", "spamguard-ui"), os.path.join(pkg, "spamguard-ui"))

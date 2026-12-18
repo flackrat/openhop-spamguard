@@ -20,7 +20,7 @@ RUN set -e; \
     useradd --system --uid 1000 --home /data spamguard; \
     mkdir -p /app /data && chown spamguard /data
 
-COPY spamguard.py ui.html replay.py docker-entrypoint.sh /app/
+COPY spamguard.py ui.html replay.py campaign_ledger.py docker-entrypoint.sh /app/
 
 ENV SPAMGUARD_DOCKER=1 \
     SPAMGUARD_DATA=/data \

@@ -2,6 +2,7 @@
 !spamguard.py
 !ui.html
 !replay.py
+!campaign_ledger.py
 !docker-entrypoint.sh
 !requirements.txt
 !requirements-pip.txt
