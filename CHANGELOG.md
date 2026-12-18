@@ -19,7 +19,7 @@ The detail is below, newest first. In short:
 
 - A softer look across the pages: rounder cards, a little more room, clearer headings and a gentle fade-in (off for people who prefer less motion). Every theme still applies.
 - When a name can't be learnt by talking, the offer to trust it is now a button on the page instead of a pop-up.
-- New tests: trust on one channel stays on that channel and survives a restart, held-message growth stays bounded, and a standing set of earlier attacks, including a slow multi-hour drip, is rerun on every build, and the optional recent-known setting is checked to treat all repeaters alike.
+- New tests: trust on one channel stays on that channel and survives a restart, held-message growth stays bounded, and a standing set of earlier attacks, including a slow multi-hour drip and genuine newcomers, is rerun on every build, and the optional recent-known setting is checked to treat all repeaters alike.
 
 ## v6.81.0
 

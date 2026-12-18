@@ -82,9 +82,10 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;ma
 #autoBox>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;font-weight:600}
 #modeConfirm{margin-top:8px}#modeConfirm .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 
-section{background:var(--panel);border:var(--bw,1px) solid var(--line);border-radius:var(--r-card,14px);box-shadow:var(--shadow-card,none);padding:18px 22px;margin:16px 0;animation:sgrise .4s ease-out both}
+section{background:var(--panel);border:var(--bw,1px) solid var(--line);border-radius:var(--r-card,14px);box-shadow:var(--shadow-card,none);padding:18px 22px;margin:16px 0}
+html.sgfresh section{animation:sgrise .4s ease-out both}
 @keyframes sgrise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){section{animation:none}}
+@media (prefers-reduced-motion:reduce){html.sgfresh section{animation:none}}
 section > h2{font-size:1.0625rem;font-weight:700;margin:0 0 6px}
 section > .lead{color:var(--soft);margin:0 0 12px;font-size:0.875rem;max-width:70ch}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -1416,6 +1417,7 @@ const TTLS = [["1800","for 30 minutes"],["3600","for 1 hour"],["21600","for 6 ho
 function ago(ts){ if(!ts) return "never"; const s=Math.max(0,Date.now()/1000-ts);
   if(s<90) return "just now"; if(s<3600) return Math.round(s/60)+" min ago"; if(s<86400) return Math.round(s/3600)+" h ago"; const d=Math.round(s/86400); return d+(d===1?" day ago":" days ago"); }
 function left(sec, perm){ if(perm) return "Stays until removed"; if(sec<3600) return Math.max(1,Math.round(sec/60))+" min left"; if(sec<172800) return Math.round(sec/3600)+" h left"; return Math.round(sec/86400)+" days left"; }
+document.documentElement.classList.add("sgfresh"); setTimeout(()=>document.documentElement.classList.remove("sgfresh"),900);   // the fade-in plays on first load only, never on refreshes
 function toast(t,bad){ if(bad){ const a=$("#alertBox"); a.textContent=""; setTimeout(()=>a.textContent=t,50); } const e=$("#toast"); e.textContent=t; e.className="show"+(bad?" bad":""); clearTimeout(toast.t); toast.t=setTimeout(()=>e.className="",3500); }
 
 function optLabel(b){ /* show a label at once; the refresh below confirms it */

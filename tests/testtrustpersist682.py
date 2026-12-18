@@ -29,5 +29,14 @@ check(g.trusted_here(NAME, "Public") and len(g.trust_on.get(NAME, {})) <= 2, "re
 g._save_join(); g._save_state(force=True); g._save_join()
 g3 = sg.SpamGuard(dict(g.file_cfg))
 check(g3.trusted_here(NAME, "Public") and not g3.trusted_here(NAME, "Second"), "after undo and restart the state is as left")
+# the server checks the channel itself: a made-up channel name never turns into trust anywhere
+try:
+    g.give_verdict({"verdict": "not_spam", "sender": "Q1Plain Name", "text": "hi", "path": ["07"], "packet": "z1", "channel": "No such channel", "status": "trust", "trust": "channel", "confirm": True})
+    refused = False
+except ValueError:
+    refused = True
+check(refused and "Q1Plain Name" not in g.allow_senders and "Q1Plain Name" not in g.trust_on, "an unknown channel is refused, not widened to everywhere")
+r = g.give_verdict({"verdict": "not_spam", "sender": NAME + "x", "text": "hi", "path": ["07"], "packet": "z2", "channel": "No such channel", "status": "genuine", "confirm": True})
+check(r.get("ok") and NAME + "x" not in g.allow_senders, "a mark from an unknown channel still works and trusts nothing everywhere")
 print(f"testtrustpersist682: {ok} passed, {fail} failed")
 raise SystemExit(1 if fail else 0)

@@ -7562,7 +7562,8 @@ class SpamGuard:
             if fresh:
                 did["let_in"] = sender
         if v == "not_spam" and sender and body.get("trust") != "none" and sender not in self.allow_senders \
-                and is_obfuscated(sender, name=True) and not self.trusted_here(sender, body.get("channel") or "Public"):
+                and is_obfuscated(sender, name=True) and (body.get("channel") or "Public") in self.cfg["channels"] \
+                and not self.trusted_here(sender, body.get("channel") or "Public"):
             # A name written with look-alike letters can never become known by talking, so marking it fine once
             # trusts that exact spelling on that channel (not a similar-looking one). Undo takes it back.
             msg += ". " + self._grant_trust(sender, body.get("channel") or "Public", "channel")
@@ -7590,6 +7591,8 @@ class SpamGuard:
     def _grant_trust(self, sender: str, channel: Optional[str], how: str) -> str:
         """Let a name through: on one channel, or everywhere. A separate choice from saying a message was fine."""
         ch = channel if channel in self.cfg["channels"] else None
+        if how == "channel" and not ch:
+            raise ValueError("That channel isn't one SpamGuard filters, so nothing was trusted. Choose a channel or trust everywhere.")
         if how == "everywhere" or not ch:
             self.allow_senders.add(sender)
             return f"'{sender}' is now trusted everywhere."

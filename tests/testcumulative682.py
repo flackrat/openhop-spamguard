@@ -42,9 +42,20 @@ check(regulars_pass(g, "C4"), "C3 a slow drip never holds regulars")
 g, m = build([nn().translate(LOOK) for _ in range(24)], lambda i: "C4")
 check(held(g, nn(), "C4"), "C4 look-alike names still count as new names")
 check(regulars_pass(g, "C4"), "C4 regulars pass")
-# 5. below the line: a handful of newcomers is not a flood
-g, m = build([nn() for _ in range(5)], lambda i: "C4", varied=True)
-check(not any(b["kind"] in ("newnames", "hop") for b in g.blocks.values()), "C5 a few newcomers set no new-names or route hold")
+# 5. below the line: a few genuine newcomers, each with their own words, through different repeaters. Every one of their
+# own messages must pass (the standing rule against copies under other names never holds the original sender),
+# nothing is trusted or blocked on their account, and no new-names or route hold forms.
+names5 = [nn() for _ in range(5)]
+g, m = build(names5, lambda i: ["C4", "D5", "E6", "F7", "A1"][i], varied=True)
+own = [e for e in g.events if e.sender in names5]
+check(len(own) == 5, "C5 all five newcomer messages were seen")
+check(all(not any(g.block_matches(b, e) for b in g.blocks.values()) for e in own), "C5 each newcomer's own message passes every hold and block")
+check(not any(b["kind"] in ("newnames", "hop", "lockdown") for b in g.blocks.values()), "C5 no new-names, route or lockdown hold")
+check(not any(n in g.trust_on or n in g.allow_senders for n in names5), "C5 nobody was trusted by accident")
+# 5b. the same newcomers during an active flood through one repeater: those through other repeaters still pass
+g, m = build([nn() for _ in range(24)] + names5, lambda i: "C4" if i < 24 else ["6E", "A1", "B2", "D5", "E6"][i - 24], varied=True)
+own = [e for e in g.events if e.sender in names5]
+check(any(g.blocks.values()) and all(not any(g.block_matches(b, e) for b in g.blocks.values()) for e in own), "C5b newcomers through other repeaters pass during a flood")
 # 6. a restart during a hold keeps it
 g, m = build([nn() for _ in range(24)], lambda i: "C4")
 g._save_join(); g._save_state(force=True); g._save_join()
