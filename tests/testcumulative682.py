@@ -51,5 +51,28 @@ g._save_join(); g._save_state(force=True); g._save_join()
 g2 = sg.SpamGuard(dict(g.file_cfg))
 check(held(g2, nn(), "C4"), "C6 the hold survives a restart")
 check(regulars_pass(g2, "C4"), "C6 regulars pass after the restart")
+# 7. patient drip over hours, clock stepped a minute at a time: about 14 new names an hour from rotating repeaters
+import time as _t
+_real = _t.time; CLOCK = [_real()]; _t.time = lambda: CLOCK[0]
+try:
+    r = random.Random(4); m = mock(); g = guard(m, floodguard=False, known_min_msgs=3); g.apply_settings({"mode": "protect"})
+    regs = [f"Regular {i}" for i in range(24)]
+    for x in regs: g.known[x] = [CLOCK[0] - 12 * 86400, CLOCK[0] - 3600, 40]
+    held_drip = drip = reg_held = 0; hold_min = 0
+    for minute in range(240):
+        CLOCK[0] += 60; evs = []
+        if r.random() < 0.35: evs.append(("reg", r.choice(regs), f"chat {r.random()} about weather", [r.choice(["6E", "A1"]), "2F"]))
+        if r.random() < 14 / 60: evs.append(("drip", nn(), f"rant variant {r.random()} about things", [r.choice(["C4", "D5", "E6", "F7"]), "9D"]))
+        for kind, name, text, path in evs:
+            h = any(g.block_matches(b, sg.Event(CLOCK[0], path, name, text, "Public")) for b in g.blocks.values())
+            if kind == "reg": reg_held += h
+            else: drip += 1; held_drip += h
+            m.add(name, text, path, ago=0)
+        g.poll_once(); g.decide()
+        hold_min += bool(g.blocks)
+    check(hold_min > 60 and held_drip > drip * 0.3, f"C7 a patient drip is held for much of the time ({held_drip} of {drip}, {hold_min} min)")
+    check(reg_held == 0, f"C7 regulars are never held during it ({reg_held})")
+finally:
+    _t.time = _real
 print(f"testcumulative682: {ok} passed, {fail} failed")
 raise SystemExit(1 if fail else 0)
