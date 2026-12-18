@@ -12057,7 +12057,7 @@ class SpamGuard:
                 # compared without spaces, so punctuation dropped into the middle of words changes nothing
                 norms = {normalise(t).replace(" ", "") for t in originals}
                 bare = {re.sub(r"\s+", " ", t if self.cfg.get("repeat_discount") else unicodedata.normalize("NFKC", t)).strip() for t in originals}   # as openHop sees them when on: full-width letters differ too
-                if len(originals) >= 3 and len(norms) == 1 and max(len(normalise(t)) for t in originals) >= 30 and len(bare) >= 3 \
+                if c.get("auto_lockdown", True) and len(originals) >= 3 and len(norms) == 1 and max(len(normalise(t)) for t in originals) >= 30 and len(bare) >= 3 \
                         and "lockdown" not in self.blocks and self.suppressed.get("lockdown", 0) <= now:
                     # Every copy is the same message with its letters changed (capitals flipped, invisible characters
                     # sprinkled in), so no text rule can match the next one: hold names SpamGuard doesn't know briefly.
@@ -12494,7 +12494,9 @@ class SpamGuard:
                                     and ((self.sender_history.get(e.sender) or {}).get("home") or {}).get(e.first_hop, 0) <= 1:
                                 self._exp("newname_strong_weight", "a known name arrived through a held repeater it had hardly used", ref=e.sender)
                     if nb is not None and not existed:
-                        self.note(f"Flood of new names on {ch}: new names there are held for 20 minutes while it lasts, people SpamGuard knows get through")
+                        if now - self.newname_warned.get(ch + "|held", 0) > 600:   # once, not on every cycle while the hold settles
+                            self.newname_warned[ch + "|held"] = now
+                            self.note(f"Flood of new names on {ch}: new names there are held for 20 minutes while it lasts, people SpamGuard knows get through")
                     elif nb is not None and nb.get("via") != via:
                         # A renewal follows where the new names are coming in now; say so once when that changes.
                         nb["via"] = via
