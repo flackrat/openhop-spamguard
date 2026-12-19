@@ -261,10 +261,10 @@ textarea{width:100%;min-height:60px;font-family:ui-monospace,Consolas,monospace;
 .dir-green .dot{background:var(--signal)}.dir-amber .dot{background:var(--amber)}.dir-red .dot{background:var(--stop)}
 .ppl-bar{display:block;height:8px;border-radius:99px;background:var(--line);overflow:hidden}.ppl-bar i{display:block;height:100%;background:var(--amber)}
 .ppl-index{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px}.ppl-index button{min-width:44px;min-height:44px;flex:none}
-.rows li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;padding:11px 0;border-top:1px solid var(--line)}
+.rows li{display:grid;grid-template-columns:minmax(min(14rem,100%),1fr) minmax(0,auto);gap:4px 14px;padding:11px 0;border-top:1px solid var(--line)}
 .rows li:first-child{border-top:0}
-.rows .what{font-weight:600;overflow-wrap:anywhere}
-.rows .why{color:var(--soft);font-size:0.84375rem}
+.rows .what{font-weight:600;overflow-wrap:break-word}
+.rows .why{color:var(--soft);font-size:0.84375rem;overflow-wrap:break-word}
 .rows .acts{display:flex;gap:4px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end}
 .rows .extra{grid-column:1/-1;font-size:0.84375rem}
 @media (max-width:600px){.rows li{grid-template-columns:minmax(0,1fr)}.rows .acts{justify-content:flex-start}}
@@ -2177,7 +2177,7 @@ function pplRender(){
       ${p.copies&&(p.copies.usual.length||p.copies.others.length)?dirList(p):""}
       ${p.bot_why?`<p class="why"><span class="tag plain">Scheduled bot</span> Posted the same message to Public and another channel ${fmtN(p.bot_why.casts)} time${p.bot_why.casts===1?"":"s"} over ${fmtN(p.bot_why.days)} days this week${p.bot_why.at?`, usually about ${esc(p.bot_why.at)} UTC`:""}. ${p.bot_why.held?"Its Public posts are held a day at a time.":p.bot_why.mode==="hold"?"Its Public posts would be held, but it is trusted here.":"Watch only: nothing is held."} A person posting regular notices can look the same. If this is a person, trust the name.</p>`:""}
       <dl class="q-dl">${p.stage?`<dt>Stage</dt><dd><span class="tag ${({trusted:"ok",known:"ok",quiet:"plain",learning:"plain",new:"plain",watch:"sus",held:"stop"})[p.stage.key]||"plain"}">${esc(p.stage.label)}</span> ${esc(p.stage.meaning)}${p.stage.ends&&p.stage.key!=="held"&&p.stage.key!=="watch"?"":p.stage.ends?` <span class="explain">${p.stage.key==="watch"?"Due":"Until about"} ${new Date(p.stage.ends*1000).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}</span>`:""}</dd>`:""}${p.history&&p.history.length?`<dt>Recent moves</dt><dd>${p.history.map(h=>`${esc(h.to)} <span class="explain">${new Date(h.at*1000).toLocaleDateString(undefined,{day:"numeric",month:"short"})}${h.why?`, ${esc(h.why)}`:""}</span>`).join("; ")} <span class="explain">Checked about every ten minutes, so a brief move can be missed.</span></dd>`:""}${p.ways.length?`<dt>Heard via</dt><dd>${p.ways.map(([h,n])=>`${code(h)} <span class="explain">${fmtN(n)}</span>`).join(" &nbsp; ")}</dd>`:""}
-        ${p.trusted_on&&p.trusted_on.length?`<dt>Trusted on</dt><dd>${p.trusted_on.map(esc).join(", ")} <span class="explain">from your not-spam mark; elsewhere they're treated like anyone else</span></dd>`:""}
+        ${p.trusted_on&&p.trusted_on.length?`<dt>Trusted on</dt><dd>${p.trusted_on.map(esc).join(", ")} <span class="explain">trusted on this channel by you, from your not-spam mark; elsewhere they're treated like anyone else. Use Stop trusting below to undo it</span></dd>`:""}
         ${p.marks?`<dt>Your marks</dt><dd>${fmtN(p.marks.spam)} spam, ${fmtN(p.marks.genuine)} not spam <span class="explain">last ${ago(p.marks.last)}</span></dd>`:""}
         ${p.progress?`<dt>Becoming known</dt><dd>${fmtN(Math.min(p.progress.msgs,p.progress.need_msgs))} of ${fmtN(p.progress.need_msgs)} messages${p.progress.need_minutes?`, ${p.progress.minutes>=p.progress.need_minutes?"heard long enough":`${fmtN(p.progress.minutes)} of ${fmtN(p.progress.need_minutes)} minutes`}`:""}</dd>`:""}
         ${p.device&&p.device.also.length?`<dt>Also called</dt><dd>${p.device.also.map(n=>`<button type="button" class="quietlink" data-pf="${esc(n)}">${esc(n)}</button>`).join(", ")} <span class="explain">names the same device has used in the last month</span></dd>`:""}
