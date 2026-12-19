@@ -3570,6 +3570,8 @@ class SpamGuard:
             b = self.blocks.get(e.matched) if e.matched else None
             cc = self.clusters.get(e.campaign) if e.campaign is not None else None
             self._note_day(e, e.ts)
+            if cc and len(cc["senders"]) >= 2 and not e.matched and is_greeting(e.text):
+                self._hist_bump(e.ts, "gc")   # greetings left out of the review signal, counted so they stay visible
             self.ev({"type": "msg", "ts": round(e.ts, 2), "packet": e.packet, "channel": e.channel,
                      "sender": e.sender, "shape": name_shape(e.sender), "text": e.text,
                      "path": e.path, "hops": len(e.path), "name_score": e.name_score, "random": e.random, "garbage": e.garbage,
@@ -3577,6 +3579,7 @@ class SpamGuard:
                      "obfuscated": e.obfuscated, "trusted": e.sender in self.allow_senders, "known": self.is_known(e.sender),
                      "trusted_here": self.trusted_here(e.sender, e.channel), "history_days": e.history_days,
                      "greeting": is_greeting(e.text),
+                     "greeting_cluster": bool(cc and len(cc["senders"]) >= 2 and not e.matched and is_greeting(e.text)),
                      "known_then": e.known_then, "in_passing": e.in_passing, "exempt": e.exempt, "own": self.is_own(e),
                      "sender_count_24h": h.get("count"), "sender_first_seen": round(h.get("first", e.ts), 2),
                      "campaign_senders": len(cc["senders"]) if cc else 0,
@@ -4467,7 +4470,10 @@ class SpamGuard:
         if e.local or getattr(e, "copy", None):
             return   # a copy of the name says nothing about the real one
         if e.matched:
-            self.day_seen.pop(e.sender, None)   # its own message was caught: its history starts again
+            # Only a catch on what it said (spam words or repeating) starts its history again. A hold caused by a route,
+            # a flood or a look-alike says little about the name, so it neither resets nor adds a clean day.
+            if (self.blocks.get(e.matched) or {}).get("kind") in ("text", "words", "repeat"):
+                self.day_seen.pop(e.sender, None)
             return
         d = int(ts // 86400)
         ds = self.day_seen.setdefault(e.sender, [])

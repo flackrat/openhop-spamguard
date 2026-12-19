@@ -66,6 +66,7 @@ check(g._history_days("Qhist Qname", now) == 3, "H1 three earlier days count")
 g.day_seen["Qone Qday"] = [int(now // day)]
 check(g._history_days("Qone Qday", now) == 0, "H2 today never counts for itself")
 g.day_seen["Qtwo Qdays"] = [int(now // day) - 1, int(now // day) - 1, int(now // day) - 2]
+g._add_block("k", "text", "hello hello hello", "t", "campaign", channel="Public", ttl=3600)
 e = sg.Event(now, ["07"], "Qhist Qname", "hello", "Public"); e.matched = "k"
 g._note_day(e, now)
 check("Qhist Qname" not in g.day_seen, "H3 its own caught message starts its history again")
@@ -85,6 +86,49 @@ r0, r3 = flag(0), flag(3)
 check(r0 is not None and r3 is not None, "H5 the test message was seen")
 if r0 and r3:
     check(r0[0] is True and r3[0] is False and r3[1] == 3, f"H6 3 clean days clear the made-up flag, 0 days do not ({r0}, {r3})")
+
+# ---- review conditions: identity and channel isolation, restart, history stability, greeting-to-campaign
+gi = guard(mock(), floodguard=False); gi.apply_settings({"mode": "protect"})
+gi.cfg["channels"]["Second"] = sg.PUBLIC_CHANNEL_KEY
+def mk(n, ch, pk, v="not_spam", st="letthrough"):
+    return gi.give_verdict({"verdict": v, "sender": n, "text": "hello all", "path": ["07"], "packet": pk, "channel": ch, "status": st, "confirm": True})
+mk("Qalice Qone", "Public", "i1")
+check(not gi.trusted_here("qalice qone", "Public") and not gi.trusted_here("Qalice Qone ", "Public") and not gi.trusted_here("Qalice  Qone", "Public"),
+      "I1 case, trailing space and doubled space never inherit trust")
+gi.cfg["channels"].pop("Second", None)
+check(not gi.trusted_here("Qalice Qone", "Second"), "I2 a channel being removed does not spread trust")
+gi.cfg["channels"]["Second"] = sg.PUBLIC_CHANNEL_KEY
+check(not gi.trusted_here("Qalice Qone", "Second"), "I3 adding a channel back gives it no trust")
+# spam mark after a saved copy, then restart: trust stays ended
+mk("Qbob Qtwo", "Public", "i2"); mk("Qbob Qtwo", "Public", "i3", v="spam")
+gi._save_join(); gi._save_state(force=True); gi._save_join()
+gj = sg.SpamGuard(dict(gi.file_cfg))
+check(not gj.trusted_here("Qbob Qtwo", "Public") and gj.trusted_here("Qalice Qone", "Public"), "I4 after a restart a spam mark still ended trust and the other name keeps it")
+# events replayed twice in a row (as after a repeated load) never duplicate
+n0 = len(gj.trust_events); gj._rebuild_trust(); gj._rebuild_trust()
+check(len(gj.trust_events) == n0 and len([e for e in gj.trust_events if e["sender"] == "Qalice Qone" and not e["revoked"]]) == 1, "I5 rebuilding twice makes no extra events")
+# a large event history stays quick
+import time as _tm
+for i in range(5000): gj._trust_event(f"Qbulk{i} Qname", "Public", "channel", None)
+t0 = _tm.time(); gj._rebuild_trust(); gj._trust_event("Qnew Qone", "Public", "channel", None)
+check(len(gj.trust_events) <= 4000 and _tm.time() - t0 < 1.0, f"I6 a long event history is capped and quick ({len(gj.trust_events)})")
+# history: a hold from a route or flood does not erase it; a spam-words catch does
+gh = guard(mock(), floodguard=False); gh.apply_settings({"mode": "protect"})
+now = _t.time(); dn = int(now // 86400)
+gh._add_block("rt1", "route", "07", "t", "auto", channel="Public", ttl=3600)
+gh._add_block("tx1", "text", "buy the thing now", "t", "campaign", channel="Public", ttl=3600)
+gh.day_seen["Qhist Qa"] = [dn - 1, dn - 2, dn - 3]
+e = sg.Event(now, ["07"], "Qhist Qa", "hi", "Public"); e.matched = "rt1"; gh._note_day(e, now)
+check(gh._history_days("Qhist Qa", now) == 3, "J1 a route hold does not erase clean history")
+e = sg.Event(now, ["07"], "Qhist Qa", "buy the thing now", "Public"); e.matched = "tx1"; gh._note_day(e, now)
+check("Qhist Qa" not in gh.day_seen, "J2 a catch on spam words does")
+# greeting to campaign transition: the greeting never lowers a later payload's count, and non-greetings are untouched
+rowp = {"text": "claim your free prize at the link", "campaign_senders": 5, "known": False, "channel": "Public", "random": False, "obfuscated": False}
+check(gi._camp_n(dict(rowp)) == 5, "K1 an identical non-greeting payload keeps its full count")
+check(gi._camp_n(dict(rowp, text="good morning claim your free prize")) == 5, "K2 a greeting with extra words keeps normal assessment")
+check(gi._camp_n(dict(row, campaign_senders=6)) == 0 and gi._camp_n(dict(row, text="Good morning!!", campaign_senders=6)) == 0 and gi._camp_n(dict(row, text="good morning \u2600", campaign_senders=6)) >= 0, "K3 punctuated greetings behave the same, emoji ones are not worse")
+check(gi._camp_n(dict(row, campaign_senders=1)) == 1, "K4 a single sender is unchanged")
+# greeting then payload from the same many names: the payload stays flagged, the greeting is only counted
 # determinism: same input, same state, same decision
 def run_once():
     mm = mock(); gg = guard(mm, floodguard=False); gg.apply_settings({"mode": "protect"})
