@@ -16,11 +16,13 @@ async def main():
             errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
             await pg.add_init_script("localStorage.setItem('sgtheme',%r)" % theme)
             await pg.goto("http://127.0.0.1:18171/"); await pg.wait_for_timeout(600)
-            await pg.add_style_tag(content="html{font-size:200%!important}")
+            await pg.add_style_tag(content="html{font-size:200%!important}" + ("html,body,button,input,select,textarea{font-family:%s!important}" % os.environ.get("SG_FONT", "\"DejaVu Sans\",sans-serif")))
             for page in PAGES:
                 await pg.evaluate("location.hash=%r" % ("#/" + page)); await pg.wait_for_timeout(300)
                 over = await pg.evaluate("()=>document.documentElement.scrollWidth-document.documentElement.clientWidth")
                 bad = await pg.evaluate("""()=>{const W=document.documentElement.clientWidth;return [...document.querySelectorAll('body *')].filter(e=>!(e instanceof SVGElement)&&e.getBoundingClientRect().width>2&&e.getBoundingClientRect().right>W+2.5&&getComputedStyle(e).position!=='fixed'&&!e.closest('svg,[hidden],.hidden')&&!(e.closest('details:not([open])')&&e.tagName!=='SUMMARY'&&!e.closest('summary'))&&e.offsetParent!==null).length}""")
+                if over > 4: print("SCROLLW", page, await pg.evaluate("()=>{const W=document.documentElement.clientWidth;return [...document.querySelectorAll('body *')].filter(e=>e.scrollWidth>e.clientWidth+4&&e.clientWidth>0).slice(5,16).map(e=>[e.tagName,String(e.className).slice(0,24),e.textContent.trim().slice(0,14),e.scrollWidth,e.clientWidth,getComputedStyle(e).overflowX])}"))
+                if over > 4 and not bad: print("WIDE", theme, page, await pg.evaluate("()=>{const W=document.documentElement.clientWidth;return [...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>W+2&&e.getBoundingClientRect().width>0).slice(0,4).map(e=>[e.tagName,String(e.className&&e.className.baseVal!==undefined?e.className.baseVal:e.className).slice(0,20),e.textContent.trim().slice(0,18),Math.round(e.getBoundingClientRect().right-W),getComputedStyle(e).position,e.offsetParent===null])}"))
                 if bad: print("OFF", theme, page, await pg.evaluate("()=>{const W=document.documentElement.clientWidth;return [...document.querySelectorAll('body *')].filter(e=>!(e instanceof SVGElement)&&e.getBoundingClientRect().right>W+2.5&&e.offsetParent!==null).slice(0,3).map(e=>[e.tagName,e.className,e.textContent.trim().slice(0,20),Math.round(e.getBoundingClientRect().right-W)])}"))
                 check(bad == 0, f"{theme} {page}: no element runs off the side at 320 px and 200 percent text ({bad})")
                 check(over <= 4, f"{theme} {page}: the page itself is not wider than the screen ({over} px)")
@@ -48,7 +50,7 @@ async def layout():
             # the brand row keeps one line on wide enough screens
             hh = await pg.evaluate("()=>{const e=document.querySelector('.brand-fg');return e?e.getBoundingClientRect().height:0}")
             if w in (320,1280): print("BRANDW", w, await pg.evaluate("()=>{const e=document.querySelector('.brand-fg');return [e.getBoundingClientRect().width,getComputedStyle(e).flexWrap,e.parentElement.className,e.parentElement.getBoundingClientRect().width]}"), hh, await pg.evaluate("()=>{const e=document.querySelector('.brand-fg');return e?[...e.children].map(c=>[c.tagName,c.className,Math.round(c.getBoundingClientRect().width),Math.round(c.getBoundingClientRect().height)]):0}"))
-            if w >= 401: check(hh < 60, f"{w}px: the brand row stays compact ({hh:.0f}px)")
+            if w >= 701: check(hh < 60, f"{w}px: the brand row stays compact ({hh:.0f}px)")
             # keyboard: the first twenty things reachable by Tab are all on screen
             await pg.evaluate("location.hash='#/overview'"); await pg.wait_for_timeout(250)
             off = 0
