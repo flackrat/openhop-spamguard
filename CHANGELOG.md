@@ -15,6 +15,13 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.84.0
+
+- A "Not spam" answer now also trusts the name on that channel, so you only have to say it once. Spam marks, repeating and Undo end it, and it is recorded so People can say where it came from.
+- Plain greetings from several names no longer make a message look like a spam campaign in your review lists. Blocks and holds are unchanged.
+- A name that looks made up but has been heard on several separate days with nothing against it is no longer listed for review for its spelling alone (default 3 days, adjustable).
+- Evidence log notes per-channel trust and the days of history behind each message.
+
 ## v6.83.0
 
 - Nothing runs off the side on the smallest phones even with text enlarged to 200 percent: search boxes, chips, banners, tags and headers now wrap.

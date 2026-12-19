@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.83.0"
+VERSION = "6.84.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.7"
@@ -356,6 +356,18 @@ SETTINGS_META: list[dict] = [
      "risk": "On: more to answer, most of it ordinary chat. Off: those messages are still listed under Missed spam.",
      "label": "Ask me about messages that looked like spam but went out",
      "help": "Messages already sent on can't be called back, so answering them only teaches SpamGuard. Off by default: they stay under Missed spam for a glance, and To review keeps held messages plus any with a link or garbled text."},
+    {"key": "mark_trusts", "group": "Evidence log", "type": "bool",
+     "risk": "On: a Not spam mark also trusts that name on that channel until you or the name's own behaviour says otherwise. Off: a mark only teaches SpamGuard.",
+     "label": "A Not spam mark trusts the name on that channel",
+     "help": "So you only have to say it once. Trust is for that channel only, you can undo it from People, a Spam mark ends it, and someone copying the name never counts against it."},
+    {"key": "greeting_calm", "group": "Evidence log", "type": "bool",
+     "risk": "On: plain greetings such as good morning no longer make a message look like a spam campaign in your lists. Blocks are not changed.",
+     "label": "Plain greetings are not a spam campaign when you review",
+     "help": "Many people say good morning at once. This only changes what is listed for you to review; nothing is blocked or released because of it."},
+    {"key": "history_days", "group": "Evidence log", "type": "int", "min": 0, "max": 30, "unit": "days",
+     "risk": "Lower = trusts a name's history sooner. 0 = off.",
+     "label": "Days of normal history before an odd-looking name stops looking made up",
+     "help": "A name that looks random but has been heard on this many separate earlier days, with no spam marks or its own blocks, is not listed for review for its spelling alone. Every block and hold still applies."},
     {"key": "level_preview", "group": "Evidence log", "type": "bool",
      "risk": "Uses a few minutes of the repeater computer's spare time each day.",
      "label": "Work out what each protection level would have held",
@@ -812,6 +824,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "drop_damaged": False,
     "evidence_log": False,
     "review_missed": False,
+    "mark_trusts": True,
+    "greeting_calm": True,
+    "history_days": 3,
     "channel_discovery": True,
     "find_channel_names": False,
     "bot_channel_guard": "ask",
@@ -2229,6 +2244,17 @@ def shingles(norm: str, n: int = 4) -> frozenset:
     return frozenset(s[i:i + n] for i in range(len(s) - n + 1))
 
 
+GREETING_WORDS = frozenset("good morning afternoon evening night hello hi hiya hey heya eyup morn mornin evenin all everyone folks "
+                           "mesh meshcore meshers team there lads guys rx thanks thank ta cheers lol haha yes yep no ok okay nice one "
+                           "mate welcome back cya bye later again here and the a to for you from".split())
+
+
+def is_greeting(text: str) -> bool:
+    """A short plain greeting or thanks (a few common words, nothing else). A test message is never one."""
+    w = re.sub(r"[^\w\s]|_", " ", re.sub(r"@\[[^\]]*\]", " ", str(text or "")).lower()).split()
+    return 0 < len(w) <= 6 and "test" not in w and all(x in GREETING_WORDS for x in w)
+
+
 def is_obfuscated(text: str, name: bool = False) -> bool:
     """Tricks used to make copies of a message look different:
     hidden characters or emoji placed inside words, invisible tag letters,
@@ -2842,7 +2868,7 @@ class Event:
                  "name_score", "random", "obfuscated", "matched", "campaign", "exempt", "recorded", "logged", "packet", "seen_at",
                  "length", "leaked", "known_then", "in_passing", "local", "sent_ts", "replay", "unverified", "keyed", "machine", "rssi", "snr",
                  "direction", "copy", "reaction", "mode_then", "trust_then", "chan_then", "way_known", "new_via",
-                 "replay_watch", "xp_counted")
+                 "replay_watch", "xp_counted", "history_days")
 
     def __init__(self, ts, path, sender, text, channel):
         self.ts = ts
@@ -2854,6 +2880,7 @@ class Event:
         self.norm = normalise(text)
         self.shingles = shingles(self.norm)
         self.name_score = 0
+        self.history_days = 0
         self.random = False
         # @[name] mentions are someone else's name, not this message's text
         self.obfuscated = is_obfuscated(MENTION.sub(" ", text)) or is_obfuscated(sender, name=True)
@@ -3111,6 +3138,10 @@ class SpamGuard:
         self.allow_senders: set[str] = set()
         self.trust_on: dict[str, dict] = {}      # name -> {channel: when}: trusted on those channels only
         self.mark_counts: dict[str, list] = {}   # name -> [spam marks, genuine marks, last mark]
+        # What each trust came from, kept as events so trust can be explained and rebuilt: {sender, channel, ts, how,
+        # packet, revoked (when), why}. trust_on is what the filter reads; the events are the record behind it.
+        self.trust_events: list[dict] = []
+        self.day_seen: dict[str, list] = {}      # name -> the last calendar days (as day numbers) it was heard on
         self.spam_texts: dict[str, float] = {}   # fingerprints of messages you marked as spam
         self.trust_review: dict[str, float] = {}  # names trusted before 6.44, waiting for you to confirm
         self._trust_warned: dict[str, float] = {}
@@ -3538,11 +3569,14 @@ class SpamGuard:
             h = self.sender_history.get(e.sender, {})
             b = self.blocks.get(e.matched) if e.matched else None
             cc = self.clusters.get(e.campaign) if e.campaign is not None else None
+            self._note_day(e, e.ts)
             self.ev({"type": "msg", "ts": round(e.ts, 2), "packet": e.packet, "channel": e.channel,
                      "sender": e.sender, "shape": name_shape(e.sender), "text": e.text,
                      "path": e.path, "hops": len(e.path), "name_score": e.name_score, "random": e.random, "garbage": e.garbage,
                      "machine": e.machine,
                      "obfuscated": e.obfuscated, "trusted": e.sender in self.allow_senders, "known": self.is_known(e.sender),
+                     "trusted_here": self.trusted_here(e.sender, e.channel), "history_days": e.history_days,
+                     "greeting": is_greeting(e.text),
                      "known_then": e.known_then, "in_passing": e.in_passing, "exempt": e.exempt, "own": self.is_own(e),
                      "sender_count_24h": h.get("count"), "sender_first_seen": round(h.get("first", e.ts), 2),
                      "campaign_senders": len(cc["senders"]) if cc else 0,
@@ -3653,6 +3687,10 @@ class SpamGuard:
         self.allow_senders = set(st.get("allow_senders", []))
         self.trust_on = {str(n): {str(c): float(t) for c, t in v.items() if isinstance(t, (int, float))}
                          for n, v in (st.get("trust_on") or {}).items() if isinstance(v, dict) and v}
+        self.trust_events = [dict(x) for x in (st.get("trust_events") or []) if isinstance(x, dict) and x.get("sender") and x.get("ts")][-4000:]
+        self.day_seen = {str(n): [int(d) for d in v if isinstance(d, (int, float))][-30:]
+                         for n, v in list((st.get("day_seen") or {}).items())[-8000:] if isinstance(v, list)}
+        self._rebuild_trust()
         self.mark_counts = {str(n): [int(v[0]), int(v[1]), float(v[2])] for n, v in (st.get("mark_counts") or {}).items()
                             if isinstance(v, list) and len(v) == 3 and all(isinstance(x, (int, float)) for x in v)}
         self.spam_texts = {str(k): float(v) for k, v in (st.get("spam_texts") or {}).items() if isinstance(v, (int, float))}
@@ -4189,6 +4227,8 @@ class SpamGuard:
                     "busy_hold": self.busy_hold, "busy_allowed": sorted(self.busy_allowed), "busy_dismissed": self.busy_dismissed,
                     "allow_senders": sorted(self.allow_senders),
                     "trust_on": self.trust_on,
+                    "trust_events": self.trust_events[-4000:],
+                    "day_seen": dict(list(self.day_seen.items())[-8000:]),
                     "trust_v": 2,
                     "trust_review": self.trust_review,
                     "mark_counts": dict(list(self.mark_counts.items())[-2000:]),
@@ -4416,6 +4456,26 @@ class SpamGuard:
 
     # ---- known people ----
     TRUST_WARN_SECONDS = 24 * 3600
+
+    def _history_days(self, name: str, ts: float) -> int:
+        """How many separate earlier calendar days this name was heard on with nothing against it."""
+        today = int(ts // 86400)
+        return len([d for d in (self.day_seen.get(name) or ()) if d < today])
+
+    def _note_day(self, e, ts: float) -> None:
+        """Remember today as a clean day for this name (only messages nothing caught, and not from a copy)."""
+        if e.local or getattr(e, "copy", None):
+            return   # a copy of the name says nothing about the real one
+        if e.matched:
+            self.day_seen.pop(e.sender, None)   # its own message was caught: its history starts again
+            return
+        d = int(ts // 86400)
+        ds = self.day_seen.setdefault(e.sender, [])
+        if not ds or ds[-1] != d:
+            ds.append(d)
+            del ds[:-30]
+            while len(self.day_seen) > 8000:
+                self.day_seen.pop(next(iter(self.day_seen)))
 
     def trusted_here(self, name: str, channel) -> bool:
         """Trusted on this channel only (from marking a held message there as not spam)."""
@@ -5480,7 +5540,7 @@ class SpamGuard:
                 continue
             if not (m.get("openhop_policy_dropped") and m.get("openhop_forwarded") is False and m.get("openhop_dropped_by") == "floodguard"):
                 continue
-            if m.get("random") or m.get("obfuscated") or (m.get("campaign_senders") or 0) >= 2:
+            if m.get("random") or m.get("obfuscated") or self._camp_n(m) >= 2:
                 continue
             total += 1
             w = who.setdefault(str(m.get("sender") or "?"), {"name": str(m.get("sender") or "?"), "n": 0, "d1": 0, "last": 0.0, "hop": ""})
@@ -6883,11 +6943,19 @@ class SpamGuard:
     Q_UNLISTED_NEW = "A new arrival"          # left off Missed spam by newcomer_quiet (experimental)
     Q_UNLISTED_BOTSAFE = "On a Bot-safe channel"   # left off Missed spam: copied greetings are normal there
 
+    def _camp_n(self, m: dict) -> int:
+        """Names sending the same words, for the review list. A plain greeting from several names at once is
+        people saying good morning, so it doesn't count here (nothing is blocked or released because of this)."""
+        n = int(m.get("campaign_senders") or 0)
+        if n >= 2 and self.cfg.get("greeting_calm", True) and not m.get("caught_by") and is_greeting(m.get("text")):
+            return 0
+        return n
+
     def _q_classify(self, m: dict) -> tuple:
         """(status, reason) for one message: stopped (spam SpamGuard held back), held (possibly genuine,
         caught up in a block meant for spam), letthrough (looked like spam but went out), or genuine."""
         src, kind = m.get("caught_source"), m.get("caught_kind")
-        spammy = bool(m.get("random") or m.get("obfuscated") or (m.get("campaign_senders") or 0) >= 2)
+        spammy = bool(m.get("random") or m.get("obfuscated") or self._camp_n(m) >= 2)
         if m.get("caught_by"):
             people = kind in PEOPLE_KINDS and src not in ("manual", "junk")
             sender = str(m.get("sender") or "")
@@ -6924,7 +6992,7 @@ class SpamGuard:
                 return "genuine", self.Q_UNLISTED_NEW + " that came in the way people SpamGuard knows come in. Passed on as normal"
         if spammy and not m.get("known"):
             why = ("Hidden or look-alike characters in the name" if m.get("obfuscated")
-                   else "The same message as other names" if (m.get("campaign_senders") or 0) >= 2
+                   else "The same message as other names" if self._camp_n(m) >= 2
                    else "A made-up looking name")
             return "letthrough", why + ", but nothing had repeated yet"
         if m.get("machine"):
@@ -7523,6 +7591,7 @@ class SpamGuard:
             # stops; People still shows them, and marking one of their messages not spam trusts them again.
             self.allow_senders.discard(sender)
             self.trust_on.pop(sender, None)
+            self._revoke_trust(sender, "you marked one of its messages as spam")
             self.note(f"'{sender}' is no longer trusted: you marked one of their messages as spam")
             msg += f". '{sender}' is no longer trusted"
         if v == "spam" and status in ("letthrough", "genuine") and sender not in self.allow_senders and not self.is_known(sender):
@@ -7558,15 +7627,23 @@ class SpamGuard:
                 did["let_in"] = sender
         elif v == "not_spam" and sender and body.get("trust") in ("channel", "everywhere"):
             fresh = sender not in self.allow_senders and not self.trusted_here(sender, body.get("channel") or "Public")
-            msg += ". " + self._grant_trust(sender, body.get("channel"), body["trust"])
+            msg += ". " + self._grant_trust(sender, body.get("channel"), body["trust"], body.get("packet"))
             if fresh:
                 did["let_in"] = sender
+        if v == "not_spam" and sender and sender not in ("?", "Unknown") and body.get("trust") is None and self.cfg.get("mark_trusts", True) \
+                and sender not in self.allow_senders and (body.get("channel") or "Public") in self.cfg["channels"] \
+                and not self.trusted_here(sender, body.get("channel") or "Public") \
+                and not (status in ("held", "stopped") and (self.blocks.get(str(body.get("matched") or "")) or {}).get("kind") == "imposter"):
+            # Mark once, it sticks: a Not spam answer trusts the name on that channel only. A copy of the name
+            # (an imposter catch) never gets trust from this, and a Spam mark or Undo ends it.
+            msg += ". " + self._grant_trust(sender, body.get("channel") or "Public", "channel", body.get("packet"))
+            did["let_in"] = sender
         if v == "not_spam" and sender and body.get("trust") != "none" and sender not in self.allow_senders \
                 and is_obfuscated(sender, name=True) and (body.get("channel") or "Public") in self.cfg["channels"] \
                 and not self.trusted_here(sender, body.get("channel") or "Public"):
             # A name written with look-alike letters can never become known by talking, so marking it fine once
             # trusts that exact spelling on that channel (not a similar-looking one). Undo takes it back.
-            msg += ". " + self._grant_trust(sender, body.get("channel") or "Public", "channel")
+            msg += ". " + self._grant_trust(sender, body.get("channel") or "Public", "channel", body.get("packet"))
             did["let_in"] = sender
         if did:
             self._undo_remember(key, did, did.get("block"))
@@ -7588,16 +7665,44 @@ class SpamGuard:
         return noise_name(sender, bool(self.cfg.get("callsign_names"))) or name_score(sender, self.name_res, bool(self.cfg.get("punct_names"))) \
             >= int(self.cfg["name_score_threshold"]) or is_obfuscated(sender, name=True)   # look-alike letters never become known either
 
-    def _grant_trust(self, sender: str, channel: Optional[str], how: str) -> str:
+    def _grant_trust(self, sender: str, channel: Optional[str], how: str, packet: Optional[str] = None) -> str:
         """Let a name through: on one channel, or everywhere. A separate choice from saying a message was fine."""
         ch = channel if channel in self.cfg["channels"] else None
         if how == "channel" and not ch:
             raise ValueError("That channel isn't one SpamGuard filters, so nothing was trusted. Choose a channel or trust everywhere.")
         if how == "everywhere" or not ch:
             self.allow_senders.add(sender)
+            self._trust_event(sender, None, "everywhere", packet)
             return f"'{sender}' is now trusted everywhere."
         self.trust_on.setdefault(sender, {})[ch] = time.time()
+        self._trust_event(sender, ch, "channel", packet)
         return f"'{sender}' is now trusted on {ch}."
+
+    def _trust_event(self, sender: str, channel: Optional[str], how: str, packet: Optional[str]) -> None:
+        """Remember why a name is trusted. The same answer sent twice makes one event, not two."""
+        for ev in self.trust_events:
+            if ev.get("sender") == sender and ev.get("channel") == channel and ev.get("how") == how and not ev.get("revoked"):
+                return
+        self.trust_events.append({"sender": sender, "channel": channel, "ts": time.time(), "how": how,
+                                  "packet": str(packet or "")[:40], "revoked": None, "why": None})
+        del self.trust_events[:-4000]
+
+    def _revoke_trust(self, sender: str, why: str, channel: Optional[str] = None) -> None:
+        """Mark a name's trust events as ended, with the reason. Does not touch trust_on itself."""
+        now = time.time()
+        for ev in self.trust_events:
+            if ev.get("sender") == sender and not ev.get("revoked") and (channel is None or ev.get("channel") == channel):
+                ev["revoked"], ev["why"] = now, why
+
+    def _rebuild_trust(self) -> None:
+        """After a restart, make sure every trust that was granted and not ended is still in force."""
+        for ev in self.trust_events:
+            if ev.get("revoked") or not isinstance(ev.get("sender"), str):
+                continue
+            if ev.get("how") == "channel" and ev.get("channel"):
+                self.trust_on.setdefault(ev["sender"], {}).setdefault(ev["channel"], float(ev["ts"]))
+            elif ev.get("how") == "everywhere":
+                self.allow_senders.add(ev["sender"])
 
     BOT_MARK_DAYS = 7
 
@@ -9465,6 +9570,10 @@ class SpamGuard:
             e.garbage = e.garbage and bool(self.cfg.get("detect_garbage", True)) and not trusted \
                 and not self.is_known(e.sender)
             e.random = not trusted and (e.name_score >= self.cfg["name_score_threshold"] or e.obfuscated or e.garbage)
+            e.history_days = self._history_days(e.sender, ts)
+            if e.random and not e.obfuscated and not e.garbage and e.history_days >= int(self.cfg.get("history_days", 3) or 0) > 0 \
+                    and not self.spam_marked.get(e.sender) and e.sender not in self.offences:
+                e.random = False   # heard on several earlier days with nothing against it: the spelling alone isn't suspicious
             h = self.sender_history.setdefault(e.sender, {"first": ts, "count": 0, "hops": set()})
             h["last"] = max(float(h.get("last") or 0), ts)
             if e.way_known is None and not e.local:
@@ -9967,6 +10076,10 @@ class SpamGuard:
                     hm.pop(h)
 
     def _offence(self, name: str, now: float) -> None:
+        if name in self.trust_on:
+            # Its own repeating, not someone copying it: channel trust from a mark ends (everywhere trust is yours to take back)
+            for ch in list(self.trust_on.pop(name, {})):
+                self._revoke_trust(name, "it kept repeating the same message", channel=ch)
         self.offences.setdefault(name, []).append(now)
         del self.offences[name][:-20]
         while len(self.offences) > 500:
@@ -17508,6 +17621,7 @@ class SpamGuard:
                         self.spam_marked.setdefault(sender, []).append(now)
                         self.spam_marked[sender] = self.spam_marked[sender][-20:]
                         if self.trust_on.pop(sender, None) is not None:
+                            self._revoke_trust(sender, "you marked one of its messages as spam")
                             # Trust from an earlier Not spam tap ends: the name itself sent spam. Trust you gave it
                             # everywhere, from People, is yours to take back.
                             acted = acted or "untrusted"
@@ -17585,8 +17699,10 @@ class SpamGuard:
                     # give a name that anyone can type a pass on every channel for good.
                     if ch and trust == "channel":
                         self.trust_on.setdefault(sender, {})[ch] = now
+                        self._trust_event(sender, ch, "channel", body.get("packet"))
                     else:
                         self.allow_senders.add(sender)
+                        self._trust_event(sender, None, "everywhere", body.get("packet"))
                 key = body.get("matched")
                 b = self.blocks.get(key) if key else None
                 msg = ("Marked as fine; the name isn't trusted, so its next messages are checked as usual."
@@ -17753,6 +17869,8 @@ class SpamGuard:
                 who = str(body.get("sender", ""))
                 self.allow_senders.add(who)
                 self.trust_on.pop(who, None)   # trusted everywhere now
+                self._revoke_trust(who, "trusted everywhere instead")
+                self._trust_event(who, None, "everywhere", None)
                 # Trusting a name also ends SpamGuard's own holds on that name (never ones you made yourself).
                 for k in [k for k, b in self.blocks.items() if b.get("source") != "manual" and who
                           and ((b["kind"] in ("repeat", "imposter") and b.get("who") == who)
@@ -17778,6 +17896,7 @@ class SpamGuard:
             elif op == "unallow_sender":
                 self.allow_senders.discard(str(body.get("sender", "")))
                 self.trust_on.pop(str(body.get("sender", "")), None)
+                self._revoke_trust(str(body.get("sender", "")), "you took the trust back")
             elif op == "allow_text":
                 t = str(body.get("text", "")).strip()
                 if len(t) < 3:
