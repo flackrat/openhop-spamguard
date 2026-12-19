@@ -101,7 +101,7 @@ section > .lead{color:var(--soft);margin:0 0 12px;font-size:0.875rem;max-width:7
 .q-chips button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
 .q-chips i{width:9px;height:9px;border-radius:50%;display:inline-block}
 .ppl-more{display:contents}
-.ppl-more::details-content{display:contents}
+.ppl-more[open]::details-content{display:contents}
 .ppl-more>summary{list-style:none;border-radius:999px;display:inline-flex;align-items:center;min-height:36px;background:var(--panel);border:1px solid var(--line);padding:5px 11px;cursor:pointer;font-size:0.875rem}
 .ppl-more>summary::-webkit-details-marker{display:none}
 .ppl-more>summary::after{content:" \25BE";margin-left:4px}

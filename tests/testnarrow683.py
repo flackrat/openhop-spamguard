@@ -20,7 +20,7 @@ async def main():
             for page in PAGES:
                 await pg.evaluate("location.hash=%r" % ("#/" + page)); await pg.wait_for_timeout(300)
                 over = await pg.evaluate("()=>document.documentElement.scrollWidth-document.documentElement.clientWidth")
-                bad = await pg.evaluate("""()=>{const W=document.documentElement.clientWidth;return [...document.querySelectorAll('body *')].filter(e=>!(e instanceof SVGElement)&&e.getBoundingClientRect().width>2&&e.getBoundingClientRect().right>W+2.5&&getComputedStyle(e).position!=='fixed'&&!e.closest('svg,[hidden],.hidden')&&e.offsetParent!==null).length}""")
+                bad = await pg.evaluate("""()=>{const W=document.documentElement.clientWidth;return [...document.querySelectorAll('body *')].filter(e=>!(e instanceof SVGElement)&&e.getBoundingClientRect().width>2&&e.getBoundingClientRect().right>W+2.5&&getComputedStyle(e).position!=='fixed'&&!e.closest('svg,[hidden],.hidden')&&!(e.closest('details:not([open])')&&e.tagName!=='SUMMARY'&&!e.closest('summary'))&&e.offsetParent!==null).length}""")
                 if bad: print("OFF", theme, page, await pg.evaluate("()=>{const W=document.documentElement.clientWidth;return [...document.querySelectorAll('body *')].filter(e=>!(e instanceof SVGElement)&&e.getBoundingClientRect().right>W+2.5&&e.offsetParent!==null).slice(0,3).map(e=>[e.tagName,e.className,e.textContent.trim().slice(0,20),Math.round(e.getBoundingClientRect().right-W)])}"))
                 check(bad == 0, f"{theme} {page}: no element runs off the side at 320 px and 200 percent text ({bad})")
                 check(over <= 4, f"{theme} {page}: the page itself is not wider than the screen ({over} px)")
