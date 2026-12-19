@@ -19,7 +19,7 @@ The detail is below, newest first. In short:
 
 - Nothing runs off the side on the smallest phones even with text enlarged to 200 percent: search boxes, chips, banners, tags and headers now wrap.
 - Fields and selects match the new softer look.
-- New tests: the narrow-screen check, and a patient drip whose entry repeaters rotate, trickles under the lines, and your trust decisions surviving tens of thousands of disposable names.
+- New tests: the narrow-screen check (now also seven widths from 320 to 1280 px, tall buttons and keyboard reach), a patient drip whose entry repeaters rotate, trickles under the lines, trust decisions surviving tens of thousands of disposable names, many simultaneous marks and undos, a damaged saved copy, and small batches of newcomers never being held.
 
 ## v6.82.0
 

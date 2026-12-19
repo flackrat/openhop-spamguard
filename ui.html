@@ -101,6 +101,7 @@ section > .lead{color:var(--soft);margin:0 0 12px;font-size:0.875rem;max-width:7
 .q-chips button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
 .q-chips i{width:9px;height:9px;border-radius:50%;display:inline-block}
 .ppl-more{display:contents}
+.ppl-more::details-content{display:contents}
 .ppl-more>summary{list-style:none;border-radius:999px;display:inline-flex;align-items:center;min-height:36px;background:var(--panel);border:1px solid var(--line);padding:5px 11px;cursor:pointer;font-size:0.875rem}
 .ppl-more>summary::-webkit-details-marker{display:none}
 .ppl-more>summary::after{content:" \25BE";margin-left:4px}
@@ -221,13 +222,15 @@ button.danger{color:var(--stop)}
 select,input,textarea{background:var(--panel);border:1px solid var(--field);border-radius:var(--r-ctl,8px);padding:6px 10px;font-size:0.875rem;max-width:100%;box-sizing:border-box}
 .q-tools input[type=search]{min-width:0}
 .viewpick{max-width:100%;flex-wrap:wrap}
-.viewpick button,.q-chips button{max-width:100%;white-space:normal}
+.viewpick button{max-width:100%;white-space:normal}
+@media (max-width:520px){.q-chips button{max-width:calc(100vw - 96px);white-space:normal}}
 #repoLink{overflow-wrap:anywhere}
 .banner.dismissable{flex-wrap:wrap}
-.brand-fg{flex-wrap:wrap}
+@media (max-width:700px){.brand-fg{flex-wrap:wrap}}
 .ch-line .tag{white-space:normal;max-width:100%}
 dl.stats dd,dl.stats dt,.stats dd{overflow-wrap:anywhere;min-width:0}
-button{max-width:100%;overflow-wrap:anywhere}
+button:not(.q-chip){max-width:100%}
+button{overflow-wrap:break-word}
 textarea{width:100%;min-height:60px;font-family:ui-monospace,Consolas,monospace;font-size:0.8125rem}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 
