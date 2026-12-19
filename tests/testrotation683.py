@@ -1,6 +1,6 @@
 # 6.83.0: from the 18 December review: a patient drip whose entry repeaters rotate gradually, drips just under and well
 # under the lines, and an owner's trust decisions surviving a very large number of disposable names. Made-up names.
-import time as _t, logging, random
+import time as _t, logging, random, os, glob
 from harness import *
 logging.disable(logging.CRITICAL)
 ok = fail = 0
@@ -49,5 +49,21 @@ for r in range(14):
     g.poll_once(); g.decide()
 check(all(n in g.allow_senders for n in OP[:15]) and all(g.trusted_here(n, "Public") for n in OP[15:]), "R4 trust decisions survive 21,000 disposable names")
 check(len(g.known) <= 20000 and len(g.blocks) <= 1100, f"R4 state stays bounded ({len(g.known)} people, {len(g.blocks)} holds)")
+# trust kept whatever the order: decisions made before, during and after the churn all survive, and the saved copy is bounded
+m = mock(); g = guard(m, floodguard=False); g.apply_settings({"mode": "protect"})
+BEF = [f"Q{i}Before Pick" for i in range(8)]; DUR = [f"Q{i}During Pick" for i in range(8)]; AFT = [f"Q{i}After Pick" for i in range(8)]
+for n in BEF: g.trust_on[n] = {"Public": _real()}
+for r in range(10):
+    for i in range(1500): m.add(nn(), f"line {i} {nn()} {nn()}", ["%02X" % rnd.randrange(256), "9D"], ago=3000 - r * 200 + i * 0.1)
+    if r == 5:
+        for n in DUR: g.trust_on[n] = {"Public": _real()}
+    g.poll_once(); g.decide()
+for n in AFT: g.trust_on[n] = {"Public": _real()}
+g.poll_once(); g.decide()
+check(all(g.trusted_here(n, "Public") for n in BEF + DUR + AFT), "R5 trust made before, during and after the churn all survives")
+check(not any(n in g.allow_senders for n in BEF + DUR + AFT), "R5 none of it became trusted everywhere")
+g._save_state(force=True); g._save_join()
+sz = sum(os.path.getsize(f) for f in glob.glob(g.cfg["state_file"] + "*"))
+check(sz < 20_000_000, f"R5 the saved copy stays bounded ({sz // 1000} KB)")
 print(f"testrotation683: {ok} passed, {fail} failed")
 raise SystemExit(1 if fail else 0)

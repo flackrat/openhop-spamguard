@@ -33,7 +33,7 @@ async def main():
 async def layout():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for w in (320, 375, 400, 401, 480, 768, 1280):
+        for w in (320, 375, 399, 400, 401, 480, 519, 520, 521, 540, 699, 700, 701, 768, 1280):
             ctx = await b.new_context(viewport={"width": w, "height": 800}); pg = await ctx.new_page()
             await pg.goto("http://127.0.0.1:18171/"); await pg.wait_for_timeout(600)
             for page in ("overview", "messages", "people", "blocks", "settings"):

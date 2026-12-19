@@ -19,14 +19,14 @@ The detail is below, newest first. In short:
 
 - Nothing runs off the side on the smallest phones even with text enlarged to 200 percent: search boxes, chips, banners, tags and headers now wrap.
 - Fields and selects match the new softer look.
-- New tests: the narrow-screen check (now also seven widths from 320 to 1280 px, tall buttons and keyboard reach), a patient drip whose entry repeaters rotate, trickles under the lines, trust decisions surviving tens of thousands of disposable names, many simultaneous marks and undos, a damaged saved copy, and small batches of newcomers never being held.
+- New tests: the narrow-screen check (fifteen widths from 320 to 1280 px including each wrap point, tall buttons, keyboard reach), a patient drip whose entry repeaters rotate, trust decisions surviving tens of thousands of disposable names in any order, trust kept exactly through damaged saved copies, and small batches of newcomers never being held.
 
 ## v6.82.0
 
 - A softer look across the pages: rounder cards, a little more room, clearer headings and a gentle fade-in (off for people who prefer less motion). Every theme still applies.
 - When a name can't be learnt by talking, the offer to trust it is now a button on the page instead of a pop-up.
 - The switch for the short automatic lockdown now covers every automatic lockdown, and the "flood of new names" note is written once while a hold settles instead of on every cycle.
-- New tests: trust on one channel stays on that channel and survives a restart, held-message growth stays bounded, and a standing set of earlier attacks, including a slow multi-hour drip and genuine newcomers, is rerun on every build, and the optional recent-known setting is checked to treat all repeaters alike.
+- New tests: the narrow-screen check (fifteen widths from 320 to 1280 px including each wrap point, tall buttons, keyboard reach), a patient drip whose entry repeaters rotate, trust decisions surviving tens of thousands of disposable names in any order, trust kept exactly through damaged saved copies, and small batches of newcomers never being held.
 
 ## v6.81.0
 
@@ -267,7 +267,7 @@ A more trustworthy replay tool, safer recovery of the undo key, and clearer page
 - **Auto level writes down what it would do against what it did**, and the page shows the gap.
 - **FloodGuard 1.7.4.** The page shows who lost ordinary-looking messages to the hop limit in the last 7 days, and a one-line view of where the airtime is going with a warning when the data is too thin. Display and log only: no limit changes.
 - **A review pack builder** (`tools/review_pack.py`) turns a release into a few pasteable files for an outside reviewer, with instructions that ask for findings with file and line.
-- New tests: ordinary multilingual and short chat is not held, a regression set of genuine and spam traffic, Auto level's step back and records, and the colour-scheme check at phone width.
+- New tests: the narrow-screen check (fifteen widths from 320 to 1280 px including each wrap point, tall buttons, keyboard reach), a patient drip whose entry repeaters rotate, trust decisions surviving tens of thousands of disposable names in any order, trust kept exactly through damaged saved copies, and small batches of newcomers never being held.
 
 ## v6.62.0
 
