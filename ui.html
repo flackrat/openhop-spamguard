@@ -218,7 +218,16 @@ button.quiet{border-color:var(--line);color:var(--ink);padding:5px 10px}
 button.quiet:hover{color:var(--ink);border-color:var(--line)}
 .q-chips button[aria-pressed=true]:hover,.lbl button[aria-pressed=true]:hover{background:var(--ink);color:var(--panel);border-color:var(--ink)}   /* a chosen chip stays readable under the pointer */
 button.danger{color:var(--stop)}
-select,input,textarea{background:var(--panel);border:1px solid var(--field);border-radius:var(--r-ctl,6px);padding:5px 8px;font-size:0.875rem}
+select,input,textarea{background:var(--panel);border:1px solid var(--field);border-radius:var(--r-ctl,8px);padding:6px 10px;font-size:0.875rem;max-width:100%;box-sizing:border-box}
+.q-tools input[type=search]{min-width:0}
+.viewpick{max-width:100%;flex-wrap:wrap}
+.viewpick button,.q-chips button{max-width:100%;white-space:normal}
+#repoLink{overflow-wrap:anywhere}
+.banner.dismissable{flex-wrap:wrap}
+.brand-fg{flex-wrap:wrap}
+.ch-line .tag{white-space:normal;max-width:100%}
+dl.stats dd,dl.stats dt,.stats dd{overflow-wrap:anywhere;min-width:0}
+button{max-width:100%;overflow-wrap:anywhere}
 textarea{width:100%;min-height:60px;font-family:ui-monospace,Consolas,monospace;font-size:0.8125rem}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 
