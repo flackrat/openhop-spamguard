@@ -3897,7 +3897,12 @@ class SpamGuard:
         cd = st.get("chan_deep")
         self.chan_deep = {}
         if isinstance(cd, dict):
-            for k, e in list(cd.items())[:self.DEEP_TAGS_MAX + self.NAMED_DEEP_MAX]:
+            kept = {"n": 0, "t": 0}
+            for k, e in list(cd.items())[:2000]:
+                pool = "n" if str(k).startswith("n:") else "t"
+                if kept[pool] >= (self.NAMED_DEEP_MAX if pool == "n" else self.DEEP_TAGS_MAX):
+                    continue
+                kept[pool] += 1
                 try:
                     hrs = {str(int(h)): [int(x) for x in v[:4]] for h, v in e["hours"].items()
                            if isinstance(v, list) and len(v) >= 4 and int(h) > now - self.DEEP_HOURS * 3600 - 3600}
@@ -14329,8 +14334,8 @@ class SpamGuard:
         self.note(f"Some older packets could not be read ({why}); about {mins} minute{'s' if mins != 1 else ''} of them were left out.")
 
     def _add_gap(self, gaps: list, lo: float, hi: float) -> None:
-        """Remember an unread stretch. Overlapping stretches are joined, and when there are too many the two oldest are
-        joined into one wider stretch (already-read rows in it are skipped by id), so none is ever dropped to make room."""
+        """Remember an unread stretch. Overlapping stretches are joined, and when there are too many the two closest are
+        joined into one wider stretch (the two closest together; already-read rows in it are skipped by id), so none is ever dropped to make room."""
         for g in list(gaps):
             if lo <= g[1] and hi >= g[0]:
                 lo, hi = min(lo, g[0]), max(hi, g[1])
@@ -14338,11 +14343,13 @@ class SpamGuard:
         gaps.insert(0, [lo, hi, 0])
         gaps.sort(key=lambda g: -g[1])
         while len(gaps) > self.BACKLOG_GAPS:
-            old = gaps.pop()
-            gaps[-1][0] = min(gaps[-1][0], old[0])
-            gaps[-1][1] = max(gaps[-1][1], old[1])
+            # join the two stretches closest together, so the least already-read time is added to what is read again
+            i = min(range(len(gaps) - 1), key=lambda j: gaps[j][0] - gaps[j + 1][1])
+            a, b = gaps[i], gaps[i + 1]
+            gaps[i] = [min(a[0], b[0]), max(a[1], b[1]), 0]
+            del gaps[i + 1]
 
-    def _catch_up(self, packets: list, since: float, limit: int) -> list:
+    def _catch_up(self, packets: list, since: float, limit: int, seen_to: Optional[float] = None) -> list:
         """openHop lists the newest packets first and then applies the limit, so a page that comes back full may have
         left older ones behind. The unread stretch is remembered and read, a page per poll, newest first, until a page
         comes back short. A stretch that fails stays on the list and is tried again until it is older than the long
@@ -14352,8 +14359,9 @@ class SpamGuard:
         if len(packets) >= limit:
             stamps = [_num(p.get("timestamp")) for p in packets if isinstance(p, dict)]
             stamps = [t for t in stamps if t]
-            if stamps and since < min(stamps):
-                self._add_gap(gaps, since, min(stamps))
+            lo = max(since, seen_to) if seen_to else since   # rows up to the newest one already seen were read before
+            if stamps and lo < min(stamps):
+                self._add_gap(gaps, lo, min(stamps))
         floor = time.time() - float(self.cfg.get("long_window_seconds") or 7200)
         for gap in list(gaps):
             if gap[1] < floor:
@@ -14416,7 +14424,7 @@ class SpamGuard:
                 if self.use_filtered is None:
                     log.info("Reading only new packets from openHop")
                 self.use_filtered = True
-                packets = self._catch_up(packets or [], since, limit)
+                packets = self._catch_up(packets or [], since, limit, self.last_packet_ts)
                 self._note_newest(packets)
                 return packets
             except urllib.error.HTTPError as e:
@@ -15264,6 +15272,9 @@ class SpamGuard:
         if name:
             self._deep_rec(k, ts, pkt, len(payload))
             self.__dict__.setdefault("_vol_tag", {})[f"{h:02x}"] = k
+            vn = self.__dict__.setdefault("_vol_names", {}).setdefault(f"{h:02x}", set())
+            if len(vn) < 8:
+                vn.add(k)
         e = self.chan_heard.get(k)
         if e is None:
             if len(self.chan_heard) >= self.CHAN_HEARD_MAX and not self._chan_make_room(bool(name)):
@@ -15556,6 +15567,11 @@ class SpamGuard:
               else {"k": "measured", "t": "This channel is read, so who is known here and how newcomers look are shown above."})]
         if out["covered_h"] < 24:
             q.insert(0, {"k": "missing", "t": f"Only {out['covered_h']} hours of detail so far, so patterns here are early."})
+        if not unread:
+            tg = next((t for t, names in (self.__dict__.get("_vol_names") or {}).items() if key in names), None)
+            others = len((self.__dict__.get("_vol_names") or {}).get(tg, ())) - 1 if tg else 0
+            if others > 0:
+                q.append({"k": "estimated", "t": f"This channel shares its one-byte tag with {others} other channel{'s' if others != 1 else ''}, so some repeat receptions may be counted under the wrong one."})
         if out["onset"]["near_start"]:
             q.append({"k": "missing", "t": "This is when SpamGuard began counting every channel, not when this channel was first used: it may have been active before."})
         out["quality"] = q

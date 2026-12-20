@@ -20,7 +20,7 @@ check(all("seen" in r for r in rows), "R3 every row carries the field")
 check("Qb" not in json.dumps([r.get("seen") for r in rows]) and all(set((r["seen"] or {})) <= {"msgs", "channels", "first", "last"} for r in rows), "R4 counts and times only, no names or text")
 check(g._sender_seen("?") is None and g._sender_seen("") is None and g._sender_seen("Qnobody Qx") is None, "R5 an unknown or missing name has none")
 ui = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui.html")).read()
-check("Name as sent, not verified" in ui and "r.seen.msgs" in ui, "R6 the card says the name is not verified and shows the counts")
+check("Name as sent · identity unverified" in ui and "Signed by your trusted key" in ui and "r.seen.msgs" in ui, "R6 the card says the name is not verified and shows the counts")
 # carried-over trust shows on the People page; catching up shows in health; retired helpers are gone
 g.trust_events.append({"sender": "Qh00001 Qx", "channel": "Public", "ts": time.time() - 9000, "how": "channel", "packet": "", "revoked": None, "why": None, "carried": True, "reason": "unknown"})
 rowsp = g.people({"limit": 50})["rows"] if isinstance(g.people({"limit": 50}), dict) and "rows" in g.people({"limit": 50}) else []
