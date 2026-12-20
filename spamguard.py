@@ -7437,6 +7437,7 @@ class SpamGuard:
                               "known": bool(m.get("known")), "spammer": self.repeat_spammer(m.get("sender") or ""),
                               "cant_learn": bool(m.get("sender")) and self._cannot_learn_name(str(m.get("sender")), m.get("channel")),
                               "marks": self._marks_of(str(m.get("sender") or "")) if m.get("sender") and m.get("sender") != "?" else None,
+                              "seen": self._sender_seen(str(m.get("sender") or "")),
                               "machine": m.get("machine"), "identity": m.get("identity"), "like": "spam" if like else None,
                               "copy": self._copy_row(m.get("copy")),
                               "reaction": m.get("reaction") if isinstance(m.get("reaction"), dict) else None,
@@ -15640,6 +15641,16 @@ class SpamGuard:
             q.append({"k": "missing", "t": "This is when SpamGuard began counting every channel, not when this channel was first used: it may have been active before."})
         out["quality"] = q
         return out
+
+    def _sender_seen(self, name: str) -> Optional[dict]:
+        """What SpamGuard has heard under this name on the channels it reads: how many messages, on how many channels, first
+        and last heard. Counts only. A name is whatever the sender typed, so this says nothing about who they are."""
+        if not name or name == "?":
+            return None
+        rec = [w[name] for w in self.chan_who.values() if name in w]
+        if not rec:
+            return None
+        return {"msgs": sum(r[1] for r in rec), "channels": len(rec), "first": round(min(r[0] for r in rec)), "last": round(max(r[2] for r in rec))}
 
     def _lineup(self, now: float, bursts: list, hours: list, top_hops: list, skip: str = "") -> list:
         """Do this channel's busy spells fall in the same hours as spam caught on channels SpamGuard reads? Shown only when

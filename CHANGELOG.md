@@ -20,6 +20,7 @@ The detail is below, newest first. In short:
 - A stretch of packets that could not be read is now kept until it is too old to matter, instead of being given up after a number of tries, and overlapping stretches are joined so none is dropped.
 - The page now says when some older packets were left out and for how long.
 - Channels: the details panel now shows the same volume details (last day, busiest hour and minute, receptions for each message, 48 hour chart, bursts, how far it travelled and first repeaters) for protected and counted-only channels, not just channels that cannot be read. They build up from this version onward.
+- Answering: each message now says its name is as sent and not verified, and how many messages SpamGuard has heard under that name, on how many channels and when. "Everything from this name" is offered for any name heard more than once.
 
 ## v6.88.0
 
