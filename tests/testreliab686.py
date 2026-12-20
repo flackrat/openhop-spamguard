@@ -282,4 +282,22 @@ for txt in ("Merry Christmas all", "Happy New Year everyone", "Season's greeting
     m = mock(); h = guard(m, known_min_msgs=1, quick_resend_hold=True); h.apply_settings({"mode": "protect"})
     m.add("Qfest Q", txt, ["4C"], ago=50); m.add("Qfest Q", txt, ["4C"], ago=30); cycle(h)
     check(not any(k.startswith("resend:") for k in h.blocks), f"'{txt}' sent twice by one person is not held")
+
+# 16. the timing readout keeps the last 20, is never saved, and reaches health and diagnostics
+g = guard(mock(), floodguard=False); g.cfg["listen_api_key"] = "quarry-test-key"
+srv = sg.QuietServer(("127.0.0.1", 0), sg.make_handler(g)); port = srv.server_address[1]
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+def rq2(path, body):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+    c.request("POST", path, body=json.dumps(body), headers={"Content-Type": "application/json", "Host": "localhost", "X-API-Key": "quarry-test-key"})
+    r = c.getresponse(); r.read(); c.close(); return r.status
+check(g.record_timings()["ledger"]["n"] == 0 and g.record_timings()["ledger"]["avg_ms"] is None, "nothing is shown before the views are used")
+for i in range(30): rq2("/ledger", {"name": "Qx Q"}); rq2("/metrics", {"days": 7})
+rt = g.record_timings()
+check(rt["ledger"]["n"] == 20 and rt["metrics"]["n"] == 20, f"only the last 20 are kept ({rt['ledger']['n']}, {rt['metrics']['n']})")
+check(rt["ledger"]["max_ms"] >= rt["ledger"]["avg_ms"] > 0, "average and slowest are worked out")
+check("record_ms" not in json.dumps(g.state_dict(), default=str) and "record_timings" not in json.dumps(g.state_dict(), default=str), "the readings are never saved")
+check(g.health().get("record_timings") == g.record_timings() or "record_timings" in g.health(), "health carries them for the Diagnostics page")
+d = json.dumps(g.diagnostics(), default=str)
+check("record_timings" in d and "Qx" not in d, "the diagnostics copy carries timings and no names")
 print(f"{ok} passed, {fail} failed")

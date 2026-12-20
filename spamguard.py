@@ -3216,6 +3216,7 @@ class SpamGuard:
         self._last_save = 0.0
         self._save_lock = threading.Lock()         # one state writer at a time, and the check of which save is newest
         self._written_seq = 0                      # the newest save number that has reached the card
+        self.record_ms: dict = {"ledger": collections.deque(maxlen=20), "metrics": collections.deque(maxlen=20)}   # last 20 times, in memory only
         self._note_lock = threading.Lock()   # two notes made at the same moment never share a number
         self._save_req_lock = threading.Lock()     # asking for a save: the number, the snapshot and the start of the writer are one step
         self.save_audit = collections.deque(maxlen=40)   # the last few save and recovery steps (time, step, number, outcome); small, in memory only
@@ -4535,6 +4536,21 @@ class SpamGuard:
                                     "t": round(now, 1), "e": engine, "k": kind, "who": str(who)[:60], "ch": channel, "why": why[:140],
                             "x": round(now + ttl, 1) if ttl else 0, "neg": bool(neg), "ref": ref[:40]})
         del self.evidence_notes[:-3000]
+
+    def timed(self, which: str, fn, body):
+        """Run the ledger or metrics view and remember how long it took (the last 20, never saved)."""
+        t0 = time.monotonic()
+        try:
+            return fn(body)
+        finally:
+            self.record_ms[which].append(round((time.monotonic() - t0) * 1000, 2))
+
+    def record_timings(self) -> dict:
+        out = {}
+        for k, dq in self.record_ms.items():
+            v = list(dq)
+            out[k] = {"n": len(v), "avg_ms": round(sum(v) / len(v), 2) if v else None, "max_ms": max(v) if v else None}
+        return out
 
     def ledger_view(self, body: Optional[dict] = None) -> dict:
         """What the ledger holds about one name, and the summary worked out from it."""
@@ -16350,7 +16366,7 @@ class SpamGuard:
                 "kind": install_kind(), "last_sync": self.last_sync, "last_save": self._last_save or None,
                 "status_ms": getattr(self, "status_ms", None), "evidence_mb": self._evidence_mb(),
                 "save_failures": getattr(self, "_save_failures", 0), "state_bytes": getattr(self, "state_bytes", None),
-                "save_ms": getattr(self, "save_ms", None), "save_parts": getattr(self, "save_parts", None),
+                "save_ms": getattr(self, "save_ms", None), "save_parts": getattr(self, "save_parts", None), "record_timings": self.record_timings(),
                 "saves_written": getattr(self, "saves_written", 0), "saves_skipped": getattr(self, "saves_skipped", 0),
                 "bytes_written": getattr(self, "bytes_written", 0), "sync_report": self._sync_report(now),
                 "status_sizes_kb": getattr(self, "status_sizes", None), "status_built_ms": getattr(self, "status_built_ms", None),
@@ -16391,7 +16407,7 @@ class SpamGuard:
     DIAG_HEALTH = ("campaign_memory", "saves_deferred", "saves_stale", "save_audit", "records", "history_gaps", "check_ms", "cpus", "disk_free_mb", "engine_off", "errors_hour", "evidence_mb", "jobs_failing", "kind",
                    "live_feed", "load", "mem_avail_pct", "openhop_lag_s", "openhop_ms", "openhop_ok", "openhop_service",
                    "pi_uptime", "released_week", "restarts", "restored_from_backup", "rss_mb", "rules_expected",
-                   "rules_seen", "save_failures", "save_ms", "save_parts", "sync_report", "status_parts", "status_sizes_kb", "status_built_ms", "saves_skipped", "saves_written", "bytes_written",
+                   "rules_seen", "save_failures", "save_ms", "save_parts", "record_timings", "sync_report", "status_parts", "status_sizes_kb", "status_built_ms", "saves_skipped", "saves_written", "bytes_written",
                    "self_heals", "state", "state_bytes", "status_ms", "sync_ms",
                    "uptime", "watchdog")
 
@@ -18691,9 +18707,9 @@ def make_handler(guard: SpamGuard):
                 if path == "people":
                     return self._send(200, guard.people(body))
                 if path == "ledger":
-                    return self._send(200, guard.ledger_view(body))
+                    return self._send(200, guard.timed("ledger", guard.ledger_view, body))
                 if path == "metrics":
-                    return self._send(200, guard.workload_metrics(body))
+                    return self._send(200, guard.timed("metrics", guard.workload_metrics, body))
                 if path == "chan_detail":
                     return self._send(200, guard.chan_detail(body))
                 if path == "decisions_export":

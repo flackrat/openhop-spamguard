@@ -27,6 +27,7 @@ A reliability release. No change to what is caught or held.
 - Seasonal and festive greetings (Christmas, New Year, Easter, Eid, Diwali, Hanukkah, birthdays and more) count as greetings.
 - A plain greeting or thanks, or a greeting with a short tag, sent twice by the same person is no longer held as a double send.
 - The live work card ignores an older answer that arrives late, and says "at least" when its record is too short.
+- Diagnostics shows how long the notes and work-card views take (last 20, kept in memory only).
 - More tests for the new record and its endpoints.
 
 ## v6.85.0
