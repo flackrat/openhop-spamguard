@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.85.0"
+VERSION = "6.86.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.7"
@@ -3704,8 +3704,15 @@ class SpamGuard:
         self.day_seen = {str(n): [int(d) for d in v if isinstance(d, (int, float))][-30:]
                          for n, v in list((st.get("day_seen") or {}).items())[-8000:] if isinstance(v, list)}
         self.dirty_days = {str(n): [int(d) for d in v if isinstance(d, (int, float))][-30:]
-                           for n, v in list((st.get("dirty_days") or {}).items())[-4000:] if isinstance(v, list)}
+                           for n, v in list((st.get("dirty_days") or {}).items())[-8000:] if isinstance(v, list)}
         self.evidence_notes = [x for x in (st.get("evidence_notes") or []) if isinstance(x, dict) and x.get("k") and x.get("t")][-3000:]
+        seq = int(st.get("note_seq") or 0) if isinstance(st.get("note_seq"), (int, float)) else 0
+        for x in self.evidence_notes:   # never reuse a number already given out, even if the saved counter is missing or behind
+            try:
+                seq = max(seq, int(str(x.get("id", "0")).rsplit("-", 1)[-1]))
+            except ValueError:
+                pass
+        self._note_seq = seq
         have = {(ev.get("sender"), ev.get("channel")) for ev in self.trust_events if not ev.get("revoked")}
         for n, v in self.trust_on.items():
             for c, t in v.items():
@@ -4252,8 +4259,9 @@ class SpamGuard:
                     "trust_on": self.trust_on,
                     "trust_events": self.trust_events[-4000:],
                     "day_seen": dict(list(self.day_seen.items())[-8000:]),
-                    "dirty_days": dict(list(self.dirty_days.items())[-4000:]),
+                    "dirty_days": dict(list(self.dirty_days.items())[-8000:]),
                     "evidence_notes": self.evidence_notes[-3000:],
+                    "note_seq": int(getattr(self, "_note_seq", 0)),
                     "trust_v": 2,
                     "trust_review": self.trust_review,
                     "mark_counts": dict(list(self.mark_counts.items())[-2000:]),
@@ -4551,6 +4559,13 @@ class SpamGuard:
         out["legacy_trust"] = sum(1 for ev in self.trust_events if ev.get("carried") and not ev.get("revoked"))
         out["interventions_per_1000"] = round(1000 * (len(fine) + spam) / msgs, 1) if msgs else None
         out["not_spam_per_1000"] = round(1000 * len(fine) / msgs, 1) if msgs else None
+        hb = self.hist.get(str(int(time.time() // 3600 * 3600)), {})
+        out["this_hour"] = {"messages": hb.get("m", 0), "stopped": hb.get("c", 0), "spam": hb.get("c", 0) + hb.get("x", 0)}
+        first = min((x["t"] for x in self.evidence_notes), default=None)
+        out["history_from"] = round(first) if first else None
+        out["history_full"] = len(self.evidence_notes) >= 3000
+        # when the record is full its oldest part has been dropped, so the earliest part of the period may be undercounted
+        out["history_trimmed"] = bool(out["history_full"] and first and first > since)
         out["note"] = "Counts from this instance since it started recording; replay figures are kept separately."
         return out
 
@@ -4574,8 +4589,10 @@ class SpamGuard:
                     dd.append(int(ts // 86400))
                     del dd[:-30]
                     self._obs("spamguard", "own_catch", e.sender, e.channel, "its own words were caught; its clean history starts again", neg=True)
-                while len(self.dirty_days) > 4000:
-                    self.dirty_days.pop(next(iter(self.dirty_days)))
+                while len(self.dirty_days) > 8000:
+                    old = next(iter(self.dirty_days))
+                    self.dirty_days.pop(old)
+                    self.day_seen.pop(old, None)   # a name can never keep clean days once its dirty record is gone
             return
         d = int(ts // 86400)
         if d in (self.dirty_days.get(e.sender) or ()):

@@ -64,6 +64,13 @@ async def main():
         await pg.goto("http://127.0.0.1:18171/#/overview"); await pg.wait_for_timeout(2500)
         r=await pg.evaluate("fetch('/metrics',{method:'POST',headers:{'Content-Type':'application/json'},body:'{\"days\":7}'}).then(r=>r.json())")
         check("review_volume" in r and "corrections_per_1000_reviewed" in r and "first_time_marks" in r,"the workload figures include review volume and first-time marks")
+        # 6.86: the live panel has three periods and asks for the one chosen
+        await pg.evaluate("document.querySelector('#workSec').hidden=false")
+        asked=[]; pg.on("request",lambda r: asked.append(r.post_data) if r.url.endswith("/metrics") and r.method=="POST" else None)
+        await pg.evaluate("document.querySelector('#workSpan [data-d=\"30\"]').click()"); await pg.wait_for_timeout(1200)
+        check(any(a and '"days":30' in a for a in asked),"choosing 30 days asks for 30 days")
+        check(await pg.get_attribute('#workSpan [data-d="30"]',"aria-pressed")=="true","the chosen period is marked pressed")
+        check(await pg.locator("#workHour b").count()==3,"this-hour figures are shown")
         await b.close()
 asyncio.run(main())
 print(f"{ok} passed, {fail} failed")
