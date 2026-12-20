@@ -141,11 +141,11 @@ ul.q-list>li.sel{background:var(--signal-tint)}
 .fg-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 10px}.fg-c{border:1px solid var(--line);border-radius:14px;padding:14px 16px;animation:fgrise .5s .08s ease-out both}.fg-c h3{margin:0 0 8px;font-size:1rem}.fg-c p{display:flex;justify-content:space-between;gap:10px;margin:6px 0;font-size:.875rem}.fg-c p span{color:var(--soft)}.fg-c p b{text-align:right;overflow-wrap:break-word;min-width:0}
 @keyframes fgrise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@keyframes fgfill{from{width:0}}
 @media (max-width:700px){.fg-cards{grid-template-columns:minmax(0,1fr)}}
-@media (prefers-reduced-motion:reduce){.fg-strip,.fg-c,.fg-bar i{animation:none}}
+@media (prefers-reduced-motion:reduce){.fg-strip,.fg-c,.fg-bar i,.chd-tiles div{animation:none}}
 .ch-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:10px 0;animation:fgrise .5s ease-out both}.ch-tile{text-align:left;min-height:84px;display:flex;flex-direction:column;gap:2px;border:2px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;overflow-wrap:break-word}.ch-tile b{font-size:1.5rem}.ch-tile span{font-weight:600;font-size:.875rem}.ch-tile small{color:var(--soft);font-size:.8125rem}.ch-tile[aria-pressed="true"]{border-color:var(--accent,#0e7c86)}
 @media (max-width:700px){.ch-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){.ch-tiles{animation:none}}
-.pgsz{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:.8125rem}.pgsz select{min-height:32px}.fg-glance{grid-template-columns:repeat(3,minmax(0,1fr))!important}@media (max-width:520px){.fg-glance{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))!important}}.fg-more>summary{cursor:pointer}.fg-more{margin:12px 0}.chd-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}.chd-tiles div{border:1px solid var(--line);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column}.chd-tiles b{font-size:1.125rem}.chd-tiles span{font-size:.8125rem;color:var(--soft)}
+.pgsz{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:.8125rem}.pgsz select{min-height:32px}.fg-glance{grid-template-columns:repeat(3,minmax(0,1fr))!important}@media (max-width:520px){.fg-glance{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))!important}}.fg-more>summary{cursor:pointer}.fg-more{margin:12px 0}.chd-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9.5rem,100%),1fr));gap:12px;margin:10px 0}.chd-tiles div{border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:break-word;animation:fgrise .5s ease-out both}.chd-tiles b{font-size:1.5rem}.chd-tiles span{font-size:.8125rem;color:var(--soft)}
 .ch-big{display:block;width:100%;max-width:380px;height:auto;color:var(--soft);margin:6px 0 2px}.ch-try{margin:6px 0 0;gap:8px}.ch-try input{max-width:11em}.ov-btns{display:flex;flex-direction:column;gap:6px}.ch-prot{min-height:32px;padding:0 10px;font-size:.8125rem;margin-left:auto}
 .q-badge{font-size:0.75rem;font-weight:650;padding:3px 9px;border-radius:var(--r-pill,999px);white-space:nowrap}
 .q-stopped{background:var(--signal-tint);color:var(--signal-text)}
@@ -375,8 +375,8 @@ dialog#rulesDlg::backdrop{background:rgba(0,0,0,.45)}
 .hlist li{margin:3px 0}
 .hlist li.bad{color:var(--stop)}
 .hlist li.warn{color:var(--amber-text)}
-.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px 18px;margin:12px 0 0}
-.stats div{min-width:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(170px,100%),1fr));gap:10px 12px;margin:12px 0 0}
+.stats div{min-width:0;border:1px solid var(--line);border-radius:14px;padding:10px 14px}
 .stats dt{font-size:0.78125rem;color:var(--soft)}
 .stats dd{margin:1px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
 .stats .wide{grid-column:1/-1}.exlist{margin-top:2px}.exlist summary{cursor:pointer;color:var(--signal);font-size:.8125rem;font-weight:600;min-height:32px;display:flex;align-items:center}
@@ -390,6 +390,7 @@ body.advanced .stats.adv{display:grid}
 .blk-ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 2px}
 .msg-meta.when{white-space:nowrap}
 
+.tbl-more{display:none}
 /* ---------- phones ---------- */
 @media (max-width:640px){
   .wrap{padding:12px 12px 48px}
@@ -410,6 +411,14 @@ body.advanced .stats.adv{display:grid}
   td[data-label]::before{content:attr(data-label) " ";font-weight:400;color:var(--soft);font-size:0.78125rem}
   td.lead-cell{font-weight:600;padding-bottom:4px}
   td.act-cell{padding-top:6px}
+  /* compact phone rows: short facts sit side by side, long ones wrap on their own line */
+  td[data-label]:not(.num):not(.route):not(.msg-text){display:inline-block;width:auto;max-width:100%;margin:0 14px 0 0;vertical-align:top}
+  tr{padding:6px 10px}
+  td{padding:2px 0}
+  td.msg-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+  tr.tr-more{display:none}
+  table.open tr.tr-more{display:block}
+  .tbl-more{display:block;width:100%;margin:2px 0 6px}
   td.act-cell button{min-height:44px}
   td.msg-meta.when{white-space:normal;color:var(--soft)}
   .scroll{overflow:visible}
@@ -1000,7 +1009,9 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </section>
 <section id="workSec" class="adv" hidden>
   <h2>How much work you are doing</h2>
-  <p class="explain">Live figures from this instance for the last 7 days, not predictions. Fewer repeated Not spam marks means SpamGuard is remembering your answers.</p>
+  <p class="explain">Live figures from this instance, not predictions. They refresh by themselves. Periods roll: the last 24 hours, 7 days or 30 days. A higher number is not automatically bad: a busier repeater needs more answers.</p>
+  <div class="seg" id="workSpan" role="group" aria-label="Period shown"><button type="button" data-d="1">Last 24 hours</button><button type="button" data-d="7">7 days</button><button type="button" data-d="30">30 days</button></div>
+  <div class="chd-tiles" id="workHour"></div>
   <div class="chd-tiles" id="workTiles"></div>
   <p class="explain" id="workNote"></p>
 </section>
@@ -1407,8 +1418,10 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <p>If you won't check in often, press <strong>Look after itself</strong> on the Overview. Updates, the protection level and route blocks then look after themselves, and a log of the last few days is kept on this device so the level can be worked out. Look at held messages now and then to free anyone genuine.</p>
   <h3>If it blocks someone genuine</h3>
   <p>Press <strong>Not spam</strong> on their message. Their name is trusted from then on, and if a text block caught them, that block is removed. If a whole repeater was blocked, remove that block above. Busy events and people repeating the same message are the usual causes. A gentler protection level makes both less likely.</p>
-  <p>A name written with look-alike letters can't be learnt by talking, so <strong>Not spam</strong> trusts that exact spelling on that channel straight away. Where a button asks <strong>Stop flagging this name</strong>, press it to do the same. <strong>Undo</strong> takes it back, and other channels are never affected.</p>
-  <p>Every <strong>Not spam</strong> answer trusts the name on that channel only, so you should not need to say it twice. A Spam answer, the name repeating itself, <strong>Stop trusting</strong> or <strong>Undo</strong> ends it, and People shows where it came from. A name that looks made up stops being flagged for its spelling once it has been heard on three separate days with nothing against it, and plain greetings from several names are no longer listed as a campaign for review. None of that changes what is blocked or held. The three switches are under Settings, and the figures on the Overview show whether they are saving you work.</p>
+  <p>A name written with look-alike letters can't be learnt by talking, and people keep the same name on every channel, so <strong>Not spam</strong> trusts that exact spelling on that channel and SpamGuard stops listing it for review on every channel (a similar-looking spelling is listed on its own). Being reviewed is not trust: the checks still apply, and a repeater cannot tell who is behind a name. Where a button asks <strong>Stop flagging this name</strong>, press it to do the same. <strong>Undo</strong>, a Spam answer or <strong>Stop trusting</strong> takes it back.</p>
+  <p>Every <strong>Not spam</strong> answer trusts the name on that channel only (a look-alike name is also not listed again elsewhere, see above), so you should not need to say it twice. A Spam answer, the name repeating itself, <strong>Stop trusting</strong> or <strong>Undo</strong> ends it, and People shows where it came from. A name that looks made up stops being flagged for its spelling once it has been heard on three separate days with nothing against it, and plain greetings from several names are no longer listed as a campaign for review. None of that changes what is blocked or held. The three switches are under Settings, and the figures on the Overview show whether they are saving you work.</p>
+  <h3>How much work you are doing</h3>
+  <p>On Overview, <strong>How much work you are doing</strong> shows live figures from this instance for the last 24 hours, 7 days or 30 days, and refreshes by itself. It counts your Spam and Not spam answers, how many messages were listed for review, and how many are waiting now. Plain greetings are counted separately. More answers is not automatically worse: a busier repeater or harder traffic needs more of them. If the record behind the figures has filled up, the card says the start of the period may be undercounted.</p>
   <h3>A rush of new names</h3>
   <p>When many brand-new names arrive on a channel through a few repeaters, new names are held there for a short while and the hold ends by itself once the rush stops. People SpamGuard knows get through. On Blocks, the hold says why it is still in place and when it ends if nothing more arrives, and you can remove it at any time.</p>
   <h3>Finding your way around</h3>
@@ -1879,6 +1892,7 @@ function renderHealth(d){
     st("Saving what it learnt", h.save_ms!=null?`${fmtN(h.save_ms)} ms`:"–")+
     st("Saved copy", h.state_bytes?`${(h.state_bytes[0]/1048576).toFixed(1)} MB, ${(h.state_bytes[1]/1048576).toFixed(1)} MB on the card`:"–")+
     st("Where a save's time goes", h.save_parts&&!h.save_parts.skipped?`gather ${fmtN(h.save_parts.build_ms)}, write out ${fmtN(h.save_parts.dump_ms)}, compress ${fmtN(h.save_parts.zip_ms||0)}, store ${fmtN(h.save_parts.write_ms||0)} ms`:"–")+
+    st("Notes and figures views", (()=>{ const r=h.record_timings||{}, f=k=>r[k]&&r[k].n?`${r[k].avg_ms} ms average, ${r[k].max_ms} ms slowest (last ${r[k].n})`:"not used yet"; return `evidence notes ${f("ledger")}; work card ${f("metrics")}`; })())+
     st("Saves since restart", `${fmtN(h.saves_written||0)} written (${((h.bytes_written||0)/1048576).toFixed(0)} MB), ${fmtN(h.saves_skipped||0)} skipped as unchanged`)+
     st("Writing rules to openHop", h.sync_ms!=null?`${fmtN(h.sync_ms)} ms`:"–")+
     st("Rule writes in the last day", h.sync_report?`${fmtN(h.sync_report.writes)} writes of ${fmtN(h.sync_report.rules)} rules (${fmtN(h.sync_report.kb)} KB); ${h.sync_report.changed_avg==null?"changes are counted from the second write":`on average ${h.sync_report.changed_avg} had changed`} since the last restart (${h.sync_report.since_start_hours==null?"":fmtN(h.sync_report.since_start_hours)+" hours"})${h.sync_report.failed?`, ${h.sync_report.failed_24h==null?h.sync_report.failed:h.sync_report.failed_24h} failed in the last 24 hours${h.sync_report.failed>h.sync_report.failed_24h?` (${h.sync_report.failed} since the last restart)`:""}`:""}; openHop took ${fmtN(h.sync_report.write_ms_avg)} ms to accept one`:"none yet")+
@@ -2809,7 +2823,16 @@ function labelTables(root){ (root||document).querySelectorAll("table").forEach(t
   const heads=[...hr.children].map(c=>c.tagName==="TH"?c.textContent.trim():"");
   t.querySelectorAll("tr").forEach(r=>{ if(r===hr) return; let i=0; [...r.children].forEach(c=>{ const span=+(c.getAttribute("colspan")||1);
     if(c.tagName==="TD"&&!c.hasAttribute("data-label")&&heads[i]&&!c.classList.contains("lead-cell")&&!c.classList.contains("act-cell")&&r.children.length>1) c.setAttribute("data-label",heads[i]); i+=span; }); }); }); }
-let _lblRaf=0; new MutationObserver(()=>{ if(_lblRaf) return; _lblRaf=requestAnimationFrame(()=>{ _lblRaf=0; labelTables(); }); }).observe(document.body,{childList:true,subtree:true});
+/* Long tables fold on a phone: the first few rows, then a button for the rest (the CSS only acts at phone width). */
+const TBL_KEEP=5;
+function foldTables(){ document.querySelectorAll(".page table[id]").forEach(t=>{ const hr=t.querySelector("tr"); if(!hr||!hr.querySelector("th")) return;
+  const rows=[...t.rows].filter(r=>r!==hr&&!r.querySelector("th")); const many=rows.length>TBL_KEEP+2; const host=t.closest(".scroll")||t; let b=host.nextElementSibling; b=b&&b.classList&&b.classList.contains("tbl-more")&&b.dataset.for===t.id?b:null;
+  rows.forEach((r,i)=>{ const more=many&&i>=TBL_KEEP; if(r.classList.contains("tr-more")!==more) r.classList.toggle("tr-more",more); });
+  if(!many){ if(b) b.remove(); return; }
+  if(!b){ b=document.createElement("button"); b.type="button"; b.className="quiet tbl-more"; b.dataset.for=t.id; b.setAttribute("aria-controls",t.id); host.after(b);
+    b.addEventListener("click",()=>{ const o=t.classList.toggle("open"); b.setAttribute("aria-expanded",o?"true":"false"); b.textContent=o?"Show fewer":"Show all "+b.dataset.n; }); }
+  const o=t.classList.contains("open"); const txt=o?"Show fewer":"Show all "+rows.length; b.dataset.n=rows.length; if(b.textContent!==txt) b.textContent=txt; if(b.getAttribute("aria-expanded")!==(o?"true":"false")) b.setAttribute("aria-expanded",o?"true":"false"); }); }
+let _lblRaf=0; new MutationObserver(()=>{ if(_lblRaf) return; _lblRaf=requestAnimationFrame(()=>{ _lblRaf=0; labelTables(); foldTables(); }); }).observe(document.body,{childList:true,subtree:true});
 /* ---------- menu and pages ---------- */
 const isDark=()=>{ const t=document.documentElement.dataset.theme; return t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches); };
 const reduceMotion=()=>document.documentElement.dataset.motion==="reduce"||matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -3163,18 +3186,25 @@ function renderOhAdverts(fg){
   el.innerHTML=`<p class="explain">openHop can limit how often each node's adverts are passed on (a burst of ${a.burst}, then one every ${a.per_hours} hours)${a.penalty?", and sit out nodes that keep breaking it":""}. ${a.on?"It is on.":"It is off."}${a.dropped!=null?` Since openHop last started it has let ${fmtN(a.allowed)} adverts through and stopped ${fmtN(a.dropped)}${a.penalties?`; ${a.penalties} node${a.penalties===1?" is":"s are"} sitting out now`:""}.`:""} This is openHop's setting, separate from FloodGuard's.</p>
   <p>${a.on?`<button class="quiet" data-confirm="Switch off openHop's own advert limit?" onclick="post('/oh_advert_limit',{on:false})">Switch it off</button>`:`<button class="quiet" data-confirm="Switch on openHop's own advert limit? Nodes that advert far more often than usual have the extra adverts dropped by openHop." onclick="post('/oh_advert_limit',{on:true})">Switch it on</button>`}</p>`;
 }
-let WORKT=0;
-async function loadWork(){
-  if(Date.now()-WORKT<60000) return; WORKT=Date.now();
+let WORKT=0, WORKSEQ=0, WORKAC=null;
+function workDays(){ const d=+store.get("sgWorkDays"); return d===1||d===30?d:7; }
+async function loadWork(force){
+  if(!force&&Date.now()-WORKT<60000) return; WORKT=Date.now();
+  const sp=$("#workSpan"); if(sp){ const dd=workDays(); sp.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.d===dd))); }
+  const my=++WORKSEQ; try{ if(WORKAC) WORKAC.abort(); }catch(e){} WORKAC=("AbortController" in window)?new AbortController():null;
   try{
-    const r=await fetch("/metrics",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},body:JSON.stringify({days:7})});
-    const m=await r.json(); if(m.error||!$("#workSec")) return;
-    const sec=$("#workSec"); sec.hidden=!(m.not_spam_marks||m.spam_marks||m.trust_grants||m.greetings_calmed);
+    const r=await fetch("/metrics",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},body:JSON.stringify({days:workDays()}),signal:WORKAC?WORKAC.signal:undefined});
+    const m=await r.json(); if(my!==WORKSEQ||m.error||!$("#workSec")) return;   // an older answer never replaces a newer one
+    const sec=$("#workSec"); sec.hidden=!(m.not_spam_marks||m.spam_marks||m.trust_grants||m.greetings_calmed||m.messages);
     const t=(n,l)=>`<div><b>${n==null?"–":fmtN(n)}</b><span>${l}</span></div>`;
-    $("#workTiles").innerHTML=t(m.interventions_per_1000,"of your answers per 1,000 messages")+t(m.review_volume,"messages listed for review")+t(m.waiting_for_review,"waiting for you now")+t(m.corrections_per_1000_reviewed,"of your answers per 1,000 reviewed")+t(m.first_time_marks,"first Not spam answers")+t(m.repeated_fine_marks,"repeats for a name you had already cleared there")+t(m.trust_grants,"names trusted by your answers, "+m.trust_revoked+" ended"+(m.legacy_trust?", "+m.legacy_trust+" carried over from before":""));
-    $("#workNote").textContent=`${fmtN(m.not_spam_marks)} Not spam and ${fmtN(m.spam_marks)} Spam answers from you in ${m.days} days. ${fmtN(m.greetings_calmed)} plain greetings were left out of review, counted separately from your answers.${m.greeting_new_name_waves?` ${m.greeting_new_name_waves} time${m.greeting_new_name_waves===1?"":"s"} several new names sent the same greeting close together (only noted, nothing held).`:""}`;
+    const tl=(n,l)=>m.history_trimmed&&n!=null?`<div><b>at least ${fmtN(n)}</b><span>${l}</span></div>`:t(n,l);   // an incomplete record can only say "at least", never a plain zero
+    const h=m.this_hour||{}, hr0=new Date((h.from||Math.floor(Date.now()/3600000)*3600)*1000);
+    $("#workHour").innerHTML=t(h.messages,"messages since "+hr0.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}))+t(h.stopped,"stopped since "+hr0.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}))+t(m.waiting_for_review,"waiting for you right now, whichever period is shown");
+    $("#workTiles").innerHTML=t(m.interventions_per_1000,"of your answers per 1,000 messages")+t(m.review_volume,"messages listed for review")+t(m.waiting_for_review,"waiting for you now")+t(m.corrections_per_1000_reviewed,"of your answers per 1,000 reviewed")+tl(m.first_time_marks,"first Not spam answers")+tl(m.repeated_fine_marks,"repeats for a name you had already cleared there")+t(m.trust_grants,"names trusted by your answers, "+m.trust_revoked+" ended"+(m.legacy_trust?", "+m.legacy_trust+" carried over from before":""));
+    $("#workNote").textContent=`${fmtN(m.not_spam_marks)} Not spam and ${fmtN(m.spam_marks)} Spam answers from you in ${m.days} days. ${fmtN(m.greetings_calmed)} plain greetings were left out of review, counted separately from your answers.${m.greeting_new_name_waves?` ${m.greeting_new_name_waves} time${m.greeting_new_name_waves===1?"":"s"} several new names sent the same greeting close together (only noted, nothing held).`:""}${m.history_trimmed?` The record behind these answers is full, so the start of this period may be undercounted (it goes back to ${new Date(m.history_from*1000).toLocaleDateString()}).`:""} Updated ${new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}.`;
   }catch(e){}
 }
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("#workSpan button"); if(!b) return; store.set("sgWorkDays",b.dataset.d); loadWork(true); });
 function renderFloodPage(d){
   const m=d.metrics; if(!m) return;
   const fg=m.floodguard||{}, hh=t=>new Date(t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});

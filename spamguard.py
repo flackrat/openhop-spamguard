@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.85.0"
+VERSION = "6.86.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.7"
@@ -2246,13 +2246,32 @@ def shingles(norm: str, n: int = 4) -> frozenset:
 
 GREETING_WORDS = frozenset("good morning afternoon evening night hello hi hiya hey heya eyup morn mornin evenin all everyone folks "
                            "mesh meshcore meshers team there lads guys rx thanks thank ta cheers lol haha yes yep no ok okay nice one "
-                           "mate welcome back cya bye later again here and the a to for you from".split())
+                           "mate welcome back cya bye later again here and the a to for you from "
+                           # seasons, festivals and occasions people greet each other on
+                           "merry happy christmas xmas noel yule yuletide festive season seasons s greetings wishes wishing wish best warm "
+                           "warmest regards lovely holiday holidays break family everybody have enjoy safe new year years hogmanay eve boxing "
+                           "day days easter diwali eid mubarak hanukkah chanukah sameach shana tova halloween birthday anniversary "
+                           "congratulations congrats well done blessed of us great wonderful nadolig llawen blwyddyn newydd dda nollaig chridheil "
+                           "bliadhna mhath ùr frohe weihnachten feliz navidad joyeux noël".split())
 
 
 def is_greeting(text: str) -> bool:
     """A short plain greeting or thanks (a few common words, nothing else). A test message is never one."""
-    w = re.sub(r"[^\w\s]|_", " ", re.sub(r"@\[[^\]]*\]", " ", str(text or "")).lower()).split()
+    w = re.sub(r"[^\w\s]|_", " ", re.sub(r"@\[[^\]]*\]", " ", str(text or "").replace("'", "").replace("\u2019", "")).lower()).split()
     return 0 < len(w) <= 6 and "test" not in w and all(x in GREETING_WORDS for x in w)
+
+
+def is_greeting_with_tag(text: str) -> bool:
+    """A greeting followed by one or two short plain words, such as a group's nickname ("hey" and a tag). Opens with a
+    recognised greeting word, three words at most, no web address, nothing hidden. Only used to keep a person who says
+    it twice from being held; it never makes anything count as safer elsewhere."""
+    t = str(text or "")
+    w = re.sub(r"[^\w\s]|_", " ", re.sub(r"@\[[^\]]*\]", " ", t).lower()).split()
+    if not 2 <= len(w) <= 3 or w[0] not in GREETING_WORDS or "test" in w:
+        return False
+    if re.search(r"https?:|www\.|\.(com|co|uk|org|net|io|me|ly)\b|\d{4,}", t.lower()) or is_obfuscated(t):
+        return False
+    return all(len(x) <= 12 and x.isalpha() for x in w)
 
 
 def is_obfuscated(text: str, name: bool = False) -> bool:
@@ -3141,6 +3160,7 @@ class SpamGuard:
         # What each trust came from, kept as events so trust can be explained and rebuilt: {sender, channel, ts, how,
         # packet, revoked (when), why}. trust_on is what the filter reads; the events are the record behind it.
         self.trust_events: list[dict] = []
+        self.reviewed_names: dict[str, float] = {}   # exact look-alike spellings you have answered Not spam for: not listed for review again (not trust)
         self.dirty_days: dict[str, list] = {}    # name -> days with a spam-words catch of its own (never count as clean)
         # Shared evidence ledger (read-only): what each engine and you noted about a name, kept so it can be explained.
         # Nothing here decides anything; {t, e: engine, k: kind, who, ch, why, x: expiry, neg: counts against the name}
@@ -3197,6 +3217,8 @@ class SpamGuard:
         self._last_save = 0.0
         self._save_lock = threading.Lock()         # one state writer at a time, and the check of which save is newest
         self._written_seq = 0                      # the newest save number that has reached the card
+        self.record_ms: dict = {"ledger": collections.deque(maxlen=20), "metrics": collections.deque(maxlen=20)}   # last 20 times, in memory only
+        self._note_lock = threading.Lock()   # two notes made at the same moment never share a number
         self._save_req_lock = threading.Lock()     # asking for a save: the number, the snapshot and the start of the writer are one step
         self.save_audit = collections.deque(maxlen=40)   # the last few save and recovery steps (time, step, number, outcome); small, in memory only
         self.clusters: dict[int, dict] = {}
@@ -3698,14 +3720,23 @@ class SpamGuard:
         self.busy_dismissed = {str(k): [float(v[0]), float(v[1])] for k, v in (st.get("busy_dismissed") or {}).items()
                                if isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v)}
         self.allow_senders = set(st.get("allow_senders", []))
+        self.reviewed_names = {str(n): float(t) for n, t in (st.get("reviewed_names") or {}).items() if isinstance(t, (int, float))} \
+            if isinstance(st.get("reviewed_names"), dict) else {}
         self.trust_on = {str(n): {str(c): float(t) for c, t in v.items() if isinstance(t, (int, float))}
                          for n, v in (st.get("trust_on") or {}).items() if isinstance(v, dict) and v}
         self.trust_events = [dict(x) for x in (st.get("trust_events") or []) if isinstance(x, dict) and x.get("sender") and x.get("ts")][-4000:]
         self.day_seen = {str(n): [int(d) for d in v if isinstance(d, (int, float))][-30:]
                          for n, v in list((st.get("day_seen") or {}).items())[-8000:] if isinstance(v, list)}
         self.dirty_days = {str(n): [int(d) for d in v if isinstance(d, (int, float))][-30:]
-                           for n, v in list((st.get("dirty_days") or {}).items())[-4000:] if isinstance(v, list)}
+                           for n, v in list((st.get("dirty_days") or {}).items())[-8000:] if isinstance(v, list)}
         self.evidence_notes = [x for x in (st.get("evidence_notes") or []) if isinstance(x, dict) and x.get("k") and x.get("t")][-3000:]
+        seq = int(st.get("note_seq") or 0) if isinstance(st.get("note_seq"), (int, float)) else 0
+        for x in self.evidence_notes:   # never reuse a number already given out, even if the saved counter is missing or behind
+            try:
+                seq = max(seq, int(str(x.get("id", "0")).rsplit("-", 1)[-1]))
+            except ValueError:
+                pass
+        self._note_seq = seq
         have = {(ev.get("sender"), ev.get("channel")) for ev in self.trust_events if not ev.get("revoked")}
         for n, v in self.trust_on.items():
             for c, t in v.items():
@@ -4251,9 +4282,11 @@ class SpamGuard:
                     "allow_senders": sorted(self.allow_senders),
                     "trust_on": self.trust_on,
                     "trust_events": self.trust_events[-4000:],
+                    "reviewed_names": dict(list(self.reviewed_names.items())[-4000:]),
                     "day_seen": dict(list(self.day_seen.items())[-8000:]),
-                    "dirty_days": dict(list(self.dirty_days.items())[-4000:]),
+                    "dirty_days": dict(list(self.dirty_days.items())[-8000:]),
                     "evidence_notes": self.evidence_notes[-3000:],
+                    "note_seq": int(getattr(self, "_note_seq", 0)),
                     "trust_v": 2,
                     "trust_review": self.trust_review,
                     "mark_counts": dict(list(self.mark_counts.items())[-2000:]),
@@ -4365,6 +4398,7 @@ class SpamGuard:
         self._signed_ok.clear()
         self.allow_hops.clear()
         self.allow_senders.clear()
+        self.reviewed_names.clear()
         self.trust_on.clear()
         self.mark_counts.clear()
         self.verdict_done.clear()
@@ -4500,11 +4534,28 @@ class SpamGuard:
             neg = False   # these can never count against the name, however many engines note them
         if kind == "clean_day" and any(x.get("k") == "clean_day" and x.get("who") == who and now - x["t"] < 80000 for x in self.evidence_notes[-200:]):
             return
-        self._note_seq = int(getattr(self, "_note_seq", 0)) + 1
-        self.evidence_notes.append({"id": f"{int(now)}-{self._note_seq}", "src": self.NOTE_SRC.get(engine, "observation"), "q": self.NOTE_QUALITY[kind],
+        with self._note_lock:
+            self._note_seq = int(getattr(self, "_note_seq", 0)) + 1
+            nid = f"{int(now)}-{self._note_seq}"
+        self.evidence_notes.append({"id": nid, "src": self.NOTE_SRC.get(engine, "observation"), "q": self.NOTE_QUALITY[kind],
                                     "t": round(now, 1), "e": engine, "k": kind, "who": str(who)[:60], "ch": channel, "why": why[:140],
                             "x": round(now + ttl, 1) if ttl else 0, "neg": bool(neg), "ref": ref[:40]})
         del self.evidence_notes[:-3000]
+
+    def timed(self, which: str, fn, body):
+        """Run the ledger or metrics view and remember how long it took (the last 20, never saved)."""
+        t0 = time.monotonic()
+        try:
+            return fn(body)
+        finally:
+            self.record_ms[which].append(round((time.monotonic() - t0) * 1000, 2))
+
+    def record_timings(self) -> dict:
+        out = {}
+        for k, dq in self.record_ms.items():
+            v = list(dq)
+            out[k] = {"n": len(v), "avg_ms": round(sum(v) / len(v), 2) if v else None, "max_ms": max(v) if v else None}
+        return out
 
     def ledger_view(self, body: Optional[dict] = None) -> dict:
         """What the ledger holds about one name, and the summary worked out from it."""
@@ -4551,6 +4602,14 @@ class SpamGuard:
         out["legacy_trust"] = sum(1 for ev in self.trust_events if ev.get("carried") and not ev.get("revoked"))
         out["interventions_per_1000"] = round(1000 * (len(fine) + spam) / msgs, 1) if msgs else None
         out["not_spam_per_1000"] = round(1000 * len(fine) / msgs, 1) if msgs else None
+        hs = int(time.time() // 3600 * 3600)
+        hb = self.hist.get(str(hs), {})
+        out["this_hour"] = {"from": hs, "messages": hb.get("m", 0), "stopped": hb.get("c", 0), "spam": hb.get("c", 0) + hb.get("x", 0)}
+        first = min((x["t"] for x in self.evidence_notes), default=None)
+        out["history_from"] = round(first) if first else None
+        out["history_full"] = len(self.evidence_notes) >= 3000
+        # when the record is full its oldest part has been dropped, so the earliest part of the period may be undercounted
+        out["history_trimmed"] = bool(out["history_full"] and first and first > since)
         out["note"] = "Counts from this instance since it started recording; replay figures are kept separately."
         return out
 
@@ -4574,8 +4633,10 @@ class SpamGuard:
                     dd.append(int(ts // 86400))
                     del dd[:-30]
                     self._obs("spamguard", "own_catch", e.sender, e.channel, "its own words were caught; its clean history starts again", neg=True)
-                while len(self.dirty_days) > 4000:
-                    self.dirty_days.pop(next(iter(self.dirty_days)))
+                while len(self.dirty_days) > 8000:
+                    old = next(iter(self.dirty_days))
+                    self.dirty_days.pop(old)
+                    self.day_seen.pop(old, None)   # a name can never keep clean days once its dirty record is gone
             return
         d = int(ts // 86400)
         if d in (self.dirty_days.get(e.sender) or ()):
@@ -7103,6 +7164,10 @@ class SpamGuard:
             if self.cfg.get("newcomer_quiet") and int(m.get("way_known") or 0) >= 1 and int(m.get("new_via") or 99) < 2 \
                     and not URL.search(text) and not WEB_ADDRESS.search(text):
                 return "genuine", self.Q_UNLISTED_NEW + " that came in the way people SpamGuard knows come in. Passed on as normal"
+        if spammy and not m.get("known") and (m.get("trusted_here") or m.get("reviewed")) and self._camp_n(m) < 2:
+            # You have said this name is fine: look-alike letters or an odd-looking name are not listed again
+            return "genuine", ("A name you trusted on this channel. Passed on as normal" if m.get("trusted_here")
+                               else "A name you have already reviewed. Passed on as normal")
         if spammy and not m.get("known"):
             why = ("Hidden or look-alike characters in the name" if m.get("obfuscated")
                    else "The same message as other names" if self._camp_n(m) >= 2
@@ -7126,7 +7191,7 @@ class SpamGuard:
                     cc = self.clusters.get(e.campaign) if e.campaign is not None else None
                     rows.append({"ts": e.ts, "packet": e.packet, "sender": e.sender, "text": e.text, "path": list(e.path),
                                  "channel": e.channel, "random": e.random, "obfuscated": e.obfuscated,
-                                 "known": self.is_known(e.sender), "campaign_senders": len(cc["senders"]) if cc else 0,
+                                 "known": self.is_known(e.sender), "trusted_here": self.trusted_here(e.sender, e.channel), "reviewed": e.sender in self.reviewed_names, "campaign_senders": len(cc["senders"]) if cc else 0,
                                  "identity": self.identity_of(e),
                                  "caught_by": e.matched, "caught_kind": b["kind"] if b else None,
                                  "caught_source": b.get("source") if b else None, "own": self.is_own(e), "machine": e.machine,
@@ -7667,6 +7732,9 @@ class SpamGuard:
                     failed.append("the block")
             else:
                 left.pop("block", None)   # already gone, or no longer this answer's: nothing to lift
+        if did.get("reviewed"):
+            self.reviewed_names.pop(did["reviewed"], None)
+            left.pop("reviewed", None)
         if did.get("let_in"):
             try:
                 self.action("unallow_sender", {"sender": did["let_in"]})
@@ -7701,6 +7769,8 @@ class SpamGuard:
                       "you marked a message as spam" if v == "spam" else "you marked a message as not spam", neg=(v == "spam"), ref=str(body.get("packet") or ""))
             mc[2] = time.time()
             self.mark_counts[sender] = self.mark_counts.pop(sender)   # most recently marked last (kept when trimming)
+        if v == "spam" and sender:
+            self.reviewed_names.pop(sender, None)
         if v == "spam" and sender and (sender in self.allow_senders or sender in self.trust_on):
             # Spam under a trusted name: that trust was a mistake, or someone is using the name. Either way it
             # stops; People still shows them, and marking one of their messages not spam trusts them again.
@@ -7753,13 +7823,14 @@ class SpamGuard:
             # (an imposter catch) never gets trust from this, and a Spam mark or Undo ends it.
             msg += ". " + self._grant_trust(sender, body.get("channel") or "Public", "channel", body.get("packet"))
             did["let_in"] = sender
-        if v == "not_spam" and sender and body.get("trust") != "none" and sender not in self.allow_senders \
-                and is_obfuscated(sender, name=True) and (body.get("channel") or "Public") in self.cfg["channels"] \
-                and not self.trusted_here(sender, body.get("channel") or "Public"):
-            # A name written with look-alike letters can never become known by talking, so marking it fine once
-            # trusts that exact spelling on that channel (not a similar-looking one). Undo takes it back.
-            msg += ". " + self._grant_trust(sender, body.get("channel") or "Public", "channel", body.get("packet"))
-            did["let_in"] = sender
+        if v == "not_spam" and sender and sender not in ("?", "Unknown") and is_obfuscated(sender, name=True) \
+                and body.get("trust") != "none" and sender not in self.reviewed_names \
+                and not (status in ("held", "stopped") and (self.blocks.get(str(body.get("matched") or "")) or {}).get("kind") == "imposter"):
+            # A name in look-alike letters can never become known by talking, and people keep the same name on every
+            # channel. Remember that you reviewed this exact spelling so it is not listed again anywhere. That is not
+            # trust: the checks still apply, and trust stays per channel. A Spam answer, Stop trusting or Undo ends it.
+            self.reviewed_names[sender] = time.time()
+            did["reviewed"] = sender
         if did:
             self._undo_remember(key, did, did.get("block"))
         out = {"ok": True, "message": msg.rstrip(".") + ".", "undo": True}
@@ -7815,6 +7886,7 @@ class SpamGuard:
     def _revoke_trust(self, sender: str, why: str, channel: Optional[str] = None) -> None:
         """Mark a name's trust events as ended, with the reason. Does not touch trust_on itself."""
         now = time.time()
+        self.reviewed_names.pop(sender, None)   # whatever ends trust also ends "already reviewed"
         for ev in self.trust_events:
             if ev.get("sender") == sender and not ev.get("revoked") and (channel is None or ev.get("channel") == channel):
                 ev["revoked"], ev["why"] = now, why
@@ -12414,8 +12486,8 @@ class SpamGuard:
         pending, self.resend_new = self.resend_new, []
         if c.get("quick_resend", True) and c.get("quick_resend_hold", False) and c.get("repeat_guard", True):
             for who, ch, content, ts in pending:
-                if len(content) < 6:
-                    continue   # counted, but a hold on a word or two would match too much of what they say next
+                if len(content) < 6 or is_greeting(content) or is_greeting_with_tag(content):
+                    continue   # counted, but a hold on a word or two, or on a plain greeting said twice, would match too much of what they say next
                 snip = middle_chunk(content, c["text_rule_chars"])
                 key = "resend:" + hashlib.sha1(f"{who}|{snip}".encode(), usedforsecurity=False).hexdigest()[:10]
                 if self.suppressed.get(key, 0) > now:
@@ -16310,7 +16382,7 @@ class SpamGuard:
                 "kind": install_kind(), "last_sync": self.last_sync, "last_save": self._last_save or None,
                 "status_ms": getattr(self, "status_ms", None), "evidence_mb": self._evidence_mb(),
                 "save_failures": getattr(self, "_save_failures", 0), "state_bytes": getattr(self, "state_bytes", None),
-                "save_ms": getattr(self, "save_ms", None), "save_parts": getattr(self, "save_parts", None),
+                "save_ms": getattr(self, "save_ms", None), "save_parts": getattr(self, "save_parts", None), "record_timings": self.record_timings(),
                 "saves_written": getattr(self, "saves_written", 0), "saves_skipped": getattr(self, "saves_skipped", 0),
                 "bytes_written": getattr(self, "bytes_written", 0), "sync_report": self._sync_report(now),
                 "status_sizes_kb": getattr(self, "status_sizes", None), "status_built_ms": getattr(self, "status_built_ms", None),
@@ -16351,7 +16423,7 @@ class SpamGuard:
     DIAG_HEALTH = ("campaign_memory", "saves_deferred", "saves_stale", "save_audit", "records", "history_gaps", "check_ms", "cpus", "disk_free_mb", "engine_off", "errors_hour", "evidence_mb", "jobs_failing", "kind",
                    "live_feed", "load", "mem_avail_pct", "openhop_lag_s", "openhop_ms", "openhop_ok", "openhop_service",
                    "pi_uptime", "released_week", "restarts", "restored_from_backup", "rss_mb", "rules_expected",
-                   "rules_seen", "save_failures", "save_ms", "save_parts", "sync_report", "status_parts", "status_sizes_kb", "status_built_ms", "saves_skipped", "saves_written", "bytes_written",
+                   "rules_seen", "save_failures", "save_ms", "save_parts", "record_timings", "sync_report", "status_parts", "status_sizes_kb", "status_built_ms", "saves_skipped", "saves_written", "bytes_written",
                    "self_heals", "state", "state_bytes", "status_ms", "sync_ms",
                    "uptime", "watchdog")
 
@@ -18651,9 +18723,9 @@ def make_handler(guard: SpamGuard):
                 if path == "people":
                     return self._send(200, guard.people(body))
                 if path == "ledger":
-                    return self._send(200, guard.ledger_view(body))
+                    return self._send(200, guard.timed("ledger", guard.ledger_view, body))
                 if path == "metrics":
-                    return self._send(200, guard.workload_metrics(body))
+                    return self._send(200, guard.timed("metrics", guard.workload_metrics, body))
                 if path == "chan_detail":
                     return self._send(200, guard.chan_detail(body))
                 if path == "decisions_export":

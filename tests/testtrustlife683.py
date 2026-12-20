@@ -11,7 +11,7 @@ def check(c, msg):
 m = mock(); g = guard(m, floodguard=False); g.apply_settings({"mode": "protect"})
 CH = ["Public", "Second", "Third"]
 g.cfg["channels"] = list(dict.fromkeys(list(g.cfg["channels"]) + CH))
-NAMES = [f"\u0405tu\u0415Q{i}{i}" for i in range(12)]
+NAMES = [f"Qtuq Q{i}{i}" for i in range(12)]
 def mark(n, ch, pk, v="not_spam"):
     return g.give_verdict({"verdict": v, "sender": n, "text": "evening all", "path": ["07"], "packet": pk, "channel": ch, "status": "genuine", "confirm": True})
 errs = []

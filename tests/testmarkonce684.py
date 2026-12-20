@@ -11,7 +11,7 @@ def check(c, msg):
 m = mock(); g = guard(m, floodguard=False); g.apply_settings({"mode": "protect"})
 CH = ["Public", "Second"]
 g.cfg["channels"] = list(dict.fromkeys(list(g.cfg["channels"]) + CH))
-N1, N2 = "\u0405tu\u0415Q11", "Qzxkwv Qplm"
+N1, N2 = "Qtuqv Q11", "Qzxkwv Qplm"
 def mark(n, ch, pk, v="not_spam", status="genuine", **kw):
     return g.give_verdict(dict({"verdict": v, "sender": n, "text": "good morning all", "path": ["07"], "packet": pk, "channel": ch, "status": status, "confirm": True}, **kw))
 # --- trust sticks, scoped, one event per decision
@@ -137,5 +137,67 @@ def run_once():
     return json.dumps(sorted((k, b["kind"]) for k, b in gg.blocks.items())), [x for x in gg.trust_events]
 a1, _e1 = run_once(); a2, _e2 = run_once()
 check(a1 == a2, "D1 same messages, same decisions")
+
+# --- 6.86: a look-alike name you have answered Not spam for is not listed for review again anywhere. That is a review
+# memory, not trust: trust stays on the channel it was given on.
+L1 = "\u0405tu\u0415Q99"
+def lrow(name, ch, **kw):
+    r = {"sender": name, "channel": ch, "obfuscated": True, "known": g.is_known(name), "trusted_here": g.trusted_here(name, ch),
+         "reviewed": name in g.reviewed_names, "caught_by": None, "campaign_senders": 0, "text": "Morning"}
+    r.update(kw); return r
+check(g._q_classify(lrow(L1, "Second"))[0] != "genuine", "L0 before any answer it is listed")
+mark(L1, "Public", "l1")
+check(L1 in g.reviewed_names and L1 not in g.allow_senders and not g.is_known(L1), "L1 one answer records a review, not everywhere-trust")
+check(g.trusted_here(L1, "Public") and not g.trusted_here(L1, "Second"), "L2 trust stays on the channel it was given on")
+check(not any(e["sender"] == L1 and e["how"] == "everywhere" for e in g.trust_events), "L3 no everywhere trust record is written")
+mark(L1, "Second", "l2")
+check(len([e for e in g.reviewed_names if e == L1]) == 1, "L4 a second answer adds nothing new")
+g.trust_on.pop(L1, None)
+check(g._q_classify(lrow(L1, "Third"))[0] == "genuine", "L5 on a channel it was never trusted on it is not listed again")
+check(g._q_classify(lrow(L1, "Third", campaign_senders=4, text="claim your free prize at the link"))[0] != "genuine", "L6 a campaign match is still listed")
+check(g._q_classify(lrow("\u0405tu\u0415Q9\u0430", "Third"))[0] != "genuine", "L7 a similar-looking spelling is listed on its own")
+g._save_join(); g._save_state(force=True); g._save_join()
+g9 = sg.SpamGuard(dict(g.file_cfg))
+check(L1 in g9.reviewed_names and L1 not in g9.allow_senders, "L8 a restart keeps the review and adds no trust")
+g.action("unallow_sender", {"sender": L1})
+check(L1 not in g.reviewed_names, "L9 Stop trusting ends it")
+L2 = "\u0405tu\u0415Q98"
+mark(L2, "Public", "l3")
+check(L2 in g.reviewed_names, "L10 a new name is reviewed")
+mark(L2, "Public", "l3", v="spam")
+check(L2 not in g.reviewed_names and L2 not in g.allow_senders, "L11 a Spam answer ends it")
+L3 = "\u0405tu\u0415Q97"
+mark(L3, "Public", "l4")
+mark(L3, "Public", "l4", v="none")
+check(L3 not in g.reviewed_names, "L12 Undo takes it back")
+mark("Qplain Q88", "Public", "l5")
+check("Qplain Q88" not in g.reviewed_names, "L13 an ordinary name is not affected")
+# reviewer-requested lifecycle checks
+LR = "\u0405tu\u0415Q96"
+mark(LR, "Public", "l6")
+check(LR in g.reviewed_names, "L14a reviewed before an exact-spelling copy appears")
+g._add_block("imp2", "imposter", LR, "test", "spoof", channel="Public", ttl=3600)
+imp = lrow(LR, "Public", caught_by="imp2", caught_kind="imposter", caught_source="spamguard")
+check(g._q_classify(imp)[0] != "genuine", "L14b a catch on the exact spelling is not passed as a reviewed name")
+r14 = g.give_verdict({"verdict": "not_spam", "sender": LR, "text": "hi", "path": ["07"], "packet": "l7", "channel": "Public", "status": "held", "matched": "imp2"})
+check(r14.get("confirm"), "L14c a Not spam answer on that catch still asks first")
+check(g._q_classify(lrow(LR, "Public", caught_by="tx1", caught_kind="text", caught_source="spamguard"))[0] != "genuine", "L15 an actual catch after review stays visible and actionable")
+LT = "\u0405tu\u0415Q95"
+g.cfg["channels"]["Second"] = "0" * 32
+mark(LT, "Public", "l8"); mark(LT, "Second", "l9")
+check(LT in g.reviewed_names and g.trusted_here(LT, "Public") and g.trusted_here(LT, "Second"), "L16a reviewed with trust on two channels")
+g._revoke_trust(LT, "it kept repeating the same message", channel="Public")
+check(LT not in g.reviewed_names, "L16b trust ending on one channel ends the review: the name misbehaved, so it is checked again")
+orphans = [n for n in g.reviewed_names if not any(e["sender"] == n and not e.get("revoked") for e in g.trust_events)]
+check(not orphans, "L16d no review is left without live trust behind it")
+LU = "\u0405tu\u0415Q94"
+mark(LU, "Public", "l10")
+g._save_join(); g._save_state(force=True); g._save_join()
+gu = sg.SpamGuard(dict(g.file_cfg))
+def urow(n): return dict(lrow(n, "Third"), known=False, trusted_here=False, reviewed=n in gu.reviewed_names)
+variants = [LU.replace("\u0405", "S"), LU.replace("\u0415", "E"), LU.replace("\u0405", "\u0455"), LU + "\u200b", LU.lower()]
+check(all(v not in gu.reviewed_names and gu._q_classify(urow(v))[0] != "genuine" for v in variants), "L17a codepoint-different spellings are all listed, after a restart")
+check(gu._q_classify(urow(LU))[0] == "genuine", "L17b the exact spelling is not, after a restart")
+
 print(f"{ok} passed, {fail} failed")
 raise SystemExit(1 if fail else 0)
