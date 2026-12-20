@@ -24,6 +24,7 @@ A reliability release. No change to what is caught or held.
 - Names you have trusted stay trusted and explained however many there are.
 - Overview: the work card is live, with 24 hour, 7 and 30 day views and this-hour figures, and says when its record is too short for the period.
 - Figures and cards share one look across the pages.
+- Seasonal and festive greetings (Christmas, New Year, Easter, Eid, Diwali, Hanukkah, birthdays and more) count as greetings.
 - A plain greeting or thanks, or a greeting with a short tag, sent twice by the same person is no longer held as a double send.
 - The live work card ignores an older answer that arrives late, and says "at least" when its record is too short.
 - More tests for the new record and its endpoints.

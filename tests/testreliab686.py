@@ -269,4 +269,17 @@ try:
     check(g.workload_metrics({"days": 7})["not_spam_marks"] == 0 and g.workload_metrics({"days": 30})["not_spam_marks"] == 1, "7 day and 30 day boundaries differ as they should")
 finally:
     sg.time.time = real
+
+# 15. seasonal and festive greetings count as greetings; spam dressed up as one does not
+seasonal = ["Merry Christmas everyone!", "Happy New Year all", "Season's greetings from all of us", "Happy Christmas", "Merry Xmas folks",
+            "Wishing you all a lovely Christmas", "Happy Hanukkah", "Eid Mubarak all", "Best wishes for the New Year", "Happy Easter everyone",
+            "Have a great Christmas all", "Nadolig Llawen", "Blwyddyn Newydd Dda", "Happy Birthday mate", "Happy Diwali everyone"]
+check(all(sg.is_greeting(x) for x in seasonal), "festive greetings are recognised: " + str([x for x in seasonal if not sg.is_greeting(x)]))
+dressed = ["Merry Christmas buy cheap watches", "Happy new year www.q-shop.co", "Merry Christmas http://q.co", "Christmas sale 50% off", "Happy Christmas test",
+           "Happy new year join my group chat now", "free crypto this Christmas"]
+check(not any(sg.is_greeting(x) for x in dressed), "spam dressed as a festive greeting is not: " + str([x for x in dressed if sg.is_greeting(x)]))
+for txt in ("Merry Christmas all", "Happy New Year everyone", "Season's greetings from all of us"):
+    m = mock(); h = guard(m, known_min_msgs=1, quick_resend_hold=True); h.apply_settings({"mode": "protect"})
+    m.add("Qfest Q", txt, ["4C"], ago=50); m.add("Qfest Q", txt, ["4C"], ago=30); cycle(h)
+    check(not any(k.startswith("resend:") for k in h.blocks), f"'{txt}' sent twice by one person is not held")
 print(f"{ok} passed, {fail} failed")

@@ -2246,12 +2246,18 @@ def shingles(norm: str, n: int = 4) -> frozenset:
 
 GREETING_WORDS = frozenset("good morning afternoon evening night hello hi hiya hey heya eyup morn mornin evenin all everyone folks "
                            "mesh meshcore meshers team there lads guys rx thanks thank ta cheers lol haha yes yep no ok okay nice one "
-                           "mate welcome back cya bye later again here and the a to for you from".split())
+                           "mate welcome back cya bye later again here and the a to for you from "
+                           # seasons, festivals and occasions people greet each other on
+                           "merry happy christmas xmas noel yule yuletide festive season seasons s greetings wishes wishing wish best warm "
+                           "warmest regards lovely holiday holidays break family everybody have enjoy safe new year years hogmanay eve boxing "
+                           "day days easter diwali eid mubarak hanukkah chanukah sameach shana tova halloween birthday anniversary "
+                           "congratulations congrats well done blessed of us great wonderful nadolig llawen blwyddyn newydd dda nollaig chridheil "
+                           "bliadhna mhath ùr frohe weihnachten feliz navidad joyeux noël".split())
 
 
 def is_greeting(text: str) -> bool:
     """A short plain greeting or thanks (a few common words, nothing else). A test message is never one."""
-    w = re.sub(r"[^\w\s]|_", " ", re.sub(r"@\[[^\]]*\]", " ", str(text or "")).lower()).split()
+    w = re.sub(r"[^\w\s]|_", " ", re.sub(r"@\[[^\]]*\]", " ", str(text or "").replace("'", "").replace("\u2019", "")).lower()).split()
     return 0 < len(w) <= 6 and "test" not in w and all(x in GREETING_WORDS for x in w)
 
 
