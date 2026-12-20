@@ -64,7 +64,7 @@ check(st["long_watch"] and st["long_watch"]["active"] is False,"status shows the
 m,g=setup(); g.fg.update(limit=12,since=now-3*86400); g.fg_long_watch(now)
 s=g.fg_status()["long_watch"]
 check(s["active"] and s["checks"]==1,"status shows a live watch")
-g._save_state()
+g._save_state(force=True); g._save_join()
 st2=read_state(g.cfg["state_file"])
 text=json.dumps(st2)
 check("long_watch" in text,"the watch survives a restart")
