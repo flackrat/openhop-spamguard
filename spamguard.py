@@ -2255,6 +2255,19 @@ def is_greeting(text: str) -> bool:
     return 0 < len(w) <= 6 and "test" not in w and all(x in GREETING_WORDS for x in w)
 
 
+def is_greeting_with_tag(text: str) -> bool:
+    """A greeting followed by one or two short plain words, such as a group's nickname ("hey" and a tag). Opens with a
+    recognised greeting word, three words at most, no web address, nothing hidden. Only used to keep a person who says
+    it twice from being held; it never makes anything count as safer elsewhere."""
+    t = str(text or "")
+    w = re.sub(r"[^\w\s]|_", " ", re.sub(r"@\[[^\]]*\]", " ", t).lower()).split()
+    if not 2 <= len(w) <= 3 or w[0] not in GREETING_WORDS or "test" in w:
+        return False
+    if re.search(r"https?:|www\.|\.(com|co|uk|org|net|io|me|ly)\b|\d{4,}", t.lower()) or is_obfuscated(t):
+        return False
+    return all(len(x) <= 12 and x.isalpha() for x in w)
+
+
 def is_obfuscated(text: str, name: bool = False) -> bool:
     """Tricks used to make copies of a message look different:
     hidden characters or emoji placed inside words, invisible tag letters,
@@ -4562,8 +4575,9 @@ class SpamGuard:
         out["legacy_trust"] = sum(1 for ev in self.trust_events if ev.get("carried") and not ev.get("revoked"))
         out["interventions_per_1000"] = round(1000 * (len(fine) + spam) / msgs, 1) if msgs else None
         out["not_spam_per_1000"] = round(1000 * len(fine) / msgs, 1) if msgs else None
-        hb = self.hist.get(str(int(time.time() // 3600 * 3600)), {})
-        out["this_hour"] = {"messages": hb.get("m", 0), "stopped": hb.get("c", 0), "spam": hb.get("c", 0) + hb.get("x", 0)}
+        hs = int(time.time() // 3600 * 3600)
+        hb = self.hist.get(str(hs), {})
+        out["this_hour"] = {"from": hs, "messages": hb.get("m", 0), "stopped": hb.get("c", 0), "spam": hb.get("c", 0) + hb.get("x", 0)}
         first = min((x["t"] for x in self.evidence_notes), default=None)
         out["history_from"] = round(first) if first else None
         out["history_full"] = len(self.evidence_notes) >= 3000
@@ -12434,8 +12448,8 @@ class SpamGuard:
         pending, self.resend_new = self.resend_new, []
         if c.get("quick_resend", True) and c.get("quick_resend_hold", False) and c.get("repeat_guard", True):
             for who, ch, content, ts in pending:
-                if len(content) < 6 or len(content.split()) <= 3 or is_greeting(content):
-                    continue   # counted, but a hold on a few words or a plain greeting said twice would match too much of what they say next
+                if len(content) < 6 or is_greeting(content) or is_greeting_with_tag(content):
+                    continue   # counted, but a hold on a word or two, or on a plain greeting said twice, would match too much of what they say next
                 snip = middle_chunk(content, c["text_rule_chars"])
                 key = "resend:" + hashlib.sha1(f"{who}|{snip}".encode(), usedforsecurity=False).hexdigest()[:10]
                 if self.suppressed.get(key, 0) > now:

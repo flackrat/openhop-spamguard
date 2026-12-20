@@ -114,7 +114,8 @@ check(a < 0.25 and b < 0.5, "both answer well inside a second at full capacity h
 # 7. greetings and a few words sent twice are not held; a real message sent twice still is
 def cycle(g):
     g.poll_once(); g.last_sync=0; g.sync_pending=True; g.poll_once()
-for txt, held in (("hey bbn", False), ("good morning all", False), ("thanks very much", False), ("see you all at the meet on Sunday", True)):
+for txt, held in (("hey bbn", False), ("good morning all", False), ("thanks very much", False), ("see you all at the meet on Sunday", True),
+                  ("buy crypto now", True), ("hey buy crypto now", True), ("hey www.q-shop.co", True), ("hey 12345678", True)):
     m = mock(); h = guard(m, known_min_msgs=1, quick_resend_hold=True); h.apply_settings({"mode": "protect"})
     m.add("Qgreet Q", txt, ["4C"], ago=50); m.add("Qgreet Q", txt, ["4C"], ago=30); cycle(h)
     got = any(k.startswith("resend:") for k in h.blocks)
@@ -192,4 +193,80 @@ g.day_seen["Qold Q"] = [day - 4, day - 3]
 first = next(iter(g.dirty_days)); g.dirty_days.pop(first); g.day_seen.pop(first, None)
 g = fresh(g)
 check(not any(n not in g.dirty_days and n.startswith("Qev ") for n in g.day_seen), "after a restart a name without a caught record has none of its old clean days either")
+
+# 12. a save that fails part-way leaves the last good state intact and ids stay unique after the restart
+import os, glob
+g = guard(mock(), floodguard=False)
+for i in range(10): g._obs("you", "fine_mark", f"Qf Q{i}", "Public", "x")
+g._save_state(force=True); g._save_join()
+good = [x["id"] for x in g.evidence_notes]
+for i in range(10): g._obs("you", "fine_mark", f"Qf2 Q{i}", "Public", "x")
+real_replace = sg.os.replace
+def boom(a, b, *r):
+    if str(b).endswith(".gz") or "state" in str(b): raise OSError("disk full (made up)")
+    return real_replace(a, b, *r)
+sg.os.replace = boom
+try:
+    g._save_state(force=True); g._save_join()
+finally:
+    sg.os.replace = real_replace
+g2 = sg.SpamGuard(dict(g.file_cfg))
+ids = [x["id"] for x in g2.evidence_notes]
+check(ids == good, f"after a failed save the last good state is what loads ({len(ids)} notes)")
+check(g2._note_seq >= max(int(i.rsplit("-", 1)[-1]) for i in ids), "and the counter is not behind its notes")
+for i in range(5): g2._obs("you", "fine_mark", f"Qf3 Q{i}", "Public", "x")
+ids2 = [x["id"] for x in g2.evidence_notes]
+check(len(ids2) == len(set(ids2)), "new notes after it never repeat an id")
+# 13. reading the saved file while it is being written again and again never shows a half-written or inconsistent copy
+g = guard(mock(), floodguard=False)
+for i in range(1500): g._obs("you", "fine_mark", f"Qr Q{i}", "Public", "x")
+g._save_state(force=True); g._save_join()
+path = [p for p in sg.state_candidates(g.file_cfg["state_file"]) if os.path.exists(p)][0]
+stop = []; bad = []; reads = [0]
+def saver():
+    i = 0
+    while not stop:
+        g._obs("you", "fine_mark", f"Qr2 Q{i % 40}", "Public", "x"); i += 1
+        g._save_state(force=True); g._save_join()
+def reader():
+    while not stop:
+        st = None
+        for p in sg.state_order(g.file_cfg["state_file"]):   # the same order a restart uses: the file, then the last good copy
+            try:
+                st = sg.read_state_file(p); break
+            except FileNotFoundError:
+                continue
+            except Exception as e:
+                bad.append(repr(e)[:60]); break
+        if st is None:
+            bad.append("no readable copy"); continue
+        reads[0] += 1
+        n = st.get("evidence_notes") or []
+        top = max((int(str(x.get("id", "0")).rsplit("-", 1)[-1]) for x in n), default=0)
+        if int(st.get("note_seq") or 0) < top: bad.append("counter behind notes")
+ths = [threading.Thread(target=saver), threading.Thread(target=reader), threading.Thread(target=reader)]
+[x.start() for x in ths]; _t.sleep(6); stop.append(1); [x.join() for x in ths]
+check(reads[0] > 20 and not bad, f"{reads[0]} reads during repeated saves, none half-written or inconsistent {bad[:2]}")
+# 14. hour and period boundaries on a controlled clock
+g = guard(mock(), floodguard=False)
+base = (int(real() // 86400) + 1) * 86400   # a midnight
+def at(ts):
+    sg.time.time = lambda: ts
+try:
+    at(base - 1); g._hist_bump(base - 1, "m"); g._obs("you", "fine_mark", "Qm Q1", "Public", "x")
+    m1 = g.workload_metrics({"days": 1})
+    at(base + 1); g._hist_bump(base + 1, "m")
+    m2 = g.workload_metrics({"days": 1})
+    check(m1["this_hour"]["from"] == base - 3600 and m2["this_hour"]["from"] == base, "the hour the figures start from moves on at the hour")
+    check(m1["this_hour"]["messages"] == 1 and m2["this_hour"]["messages"] == 1, "this-hour figures start again for the new hour")
+    check(m2["messages"] == 2 and m2["not_spam_marks"] == 1, "the last 24 hours spans midnight without losing or doubling anything")
+    at(base + 86400 - 5); n = [x for x in g.evidence_notes][0]
+    check(g.workload_metrics({"days": 1})["not_spam_marks"] == 1, "a note just inside the last 24 hours still counts")
+    at(base + 86400 + 5)
+    check(g.workload_metrics({"days": 1})["not_spam_marks"] == 0, "a note just outside the last 24 hours no longer counts")
+    check(g.workload_metrics({"days": 7})["not_spam_marks"] == 1 and g.workload_metrics({"days": 30})["not_spam_marks"] == 1, "it is still inside 7 and 30 days")
+    at(base + 7 * 86400 + 10)
+    check(g.workload_metrics({"days": 7})["not_spam_marks"] == 0 and g.workload_metrics({"days": 30})["not_spam_marks"] == 1, "7 day and 30 day boundaries differ as they should")
+finally:
+    sg.time.time = real
 print(f"{ok} passed, {fail} failed")
