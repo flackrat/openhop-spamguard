@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.88.0"
+VERSION = "6.89.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.8.0"
@@ -3897,14 +3897,14 @@ class SpamGuard:
         cd = st.get("chan_deep")
         self.chan_deep = {}
         if isinstance(cd, dict):
-            for k, e in list(cd.items())[:self.DEEP_TAGS_MAX]:
+            for k, e in list(cd.items())[:self.DEEP_TAGS_MAX + self.NAMED_DEEP_MAX]:
                 try:
                     hrs = {str(int(h)): [int(x) for x in v[:4]] for h, v in e["hours"].items()
                            if isinstance(v, list) and len(v) >= 4 and int(h) > now - self.DEEP_HOURS * 3600 - 3600}
                     hops = [int(x) for x in e["hops"]][:12]
                     hops += [0] * (12 - len(hops))
                     fh = {str(a)[:32]: int(b) for a, b in list(e["fh"].items())[:30]}
-                    self.chan_deep[str(k)[:2].lower()] = {"first": float(e["first"]), "n": int(e["n"]), "hours": hrs, "hops": hops, "fh": fh}
+                    self.chan_deep[str(k)[:66] if str(k).startswith("n:") else str(k)[:2].lower()] = {"first": float(e["first"]), "n": int(e["n"]), "hours": hrs, "hops": hops, "fh": fh}
                 except (KeyError, TypeError, ValueError, AttributeError):
                     continue
         try:
@@ -14391,26 +14391,56 @@ class SpamGuard:
 
     BACKLOG_PAGES = 1        # older pages read per poll, so a big backlog is caught up in steps and the poll stays quick
     BACKLOG_GAPS = 16        # unread stretches remembered at once
-    BACKLOG_TRIES = 20       # failed attempts at one stretch before it is given up
+    BACKLOG_TRIES = 20       # failed attempts at one stretch before the page says so (it is still retried)
 
     @staticmethod
     def _row_key(p):
         return p.get("id") if p.get("id") is not None else (p.get("packet_hash"), p.get("timestamp"))
 
+    def _skip_note(self, why: str, since: float, until: float) -> None:
+        """One page note per kind of skipped stretch, with how long it was."""
+        tot = self.__dict__.setdefault("_left_out", {})
+        tot[why] = tot.get(why, 0.0) + abs(until - since)
+        done = self.__dict__.setdefault("_skip_noted", set())
+        if why in done:
+            return
+        done.add(why)
+        mins = max(1, int(round(abs(until - since) / 60)))
+        self.note(f"Some older packets could not be read ({why}); about {mins} minute{'s' if mins != 1 else ''} of them were left out.")
+
+    def _add_gap(self, gaps: list, lo: float, hi: float) -> None:
+        """Remember an unread stretch. Overlapping stretches are joined, and when there are too many the two oldest are
+        joined into one wider stretch (already-read rows in it are skipped by id), so none is ever dropped to make room."""
+        for g in list(gaps):
+            if lo <= g[1] and hi >= g[0]:
+                lo, hi = min(lo, g[0]), max(hi, g[1])
+                gaps.remove(g)
+        gaps.insert(0, [lo, hi, 0])
+        gaps.sort(key=lambda g: -g[1])
+        while len(gaps) > self.BACKLOG_GAPS:
+            old = gaps.pop()
+            gaps[-1][0] = min(gaps[-1][0], old[0])
+            gaps[-1][1] = max(gaps[-1][1], old[1])
+
     def _catch_up(self, packets: list, since: float, limit: int) -> list:
         """openHop lists the newest packets first and then applies the limit, so a page that comes back full may have
-        left older ones behind. The unread stretch is remembered and read, a few pages per poll, newest first, until
-        a page comes back short. A stretch that fails stays on the list and is tried again; nothing is skipped.
-        (A full page ends at its oldest timestamp, which the next request includes, so a later page is never empty
-        unless something went wrong.)"""
+        left older ones behind. The unread stretch is remembered and read, a page per poll, newest first, until a page
+        comes back short. A stretch that fails stays on the list and is tried again until it is older than the long
+        window (then it is let go, with a page note saying so). Overlapping stretches are joined, never dropped."""
         gaps = self.__dict__.setdefault("_gaps", [])
         out = list(packets)
         if len(packets) >= limit:
             stamps = [_num(p.get("timestamp")) for p in packets if isinstance(p, dict)]
             stamps = [t for t in stamps if t]
             if stamps and since < min(stamps):
-                gaps.insert(0, [since, min(stamps), 0])
-                del gaps[self.BACKLOG_GAPS:]
+                self._add_gap(gaps, since, min(stamps))
+        floor = time.time() - float(self.cfg.get("long_window_seconds") or 7200)
+        for gap in list(gaps):
+            if gap[1] < floor:
+                gaps.remove(gap)
+                self._skip_note("older than the reading window", gap[0], gap[1])
+            elif gap[0] < floor:
+                gap[0] = floor
         budget = self.BACKLOG_PAGES
         seen = {self._row_key(p) for p in out if isinstance(p, dict)}
         for gap in list(gaps):
@@ -14425,9 +14455,8 @@ class SpamGuard:
                 except Exception as e:
                     gap[2] += 1
                     log.info("Reading older packets failed (%s); trying again next time", e)
-                    if gap[2] >= self.BACKLOG_TRIES:
-                        gaps.remove(gap)
-                        log.warning("Gave up on one stretch of older packets after %d tries", gap[2])
+                    if gap[2] == self.BACKLOG_TRIES:
+                        self.note("openHop has not answered requests for older packets for a while. They will be tried again until they are too old to matter.")
                     budget = 0
                     break
                 gap[2] = 0
@@ -14440,7 +14469,7 @@ class SpamGuard:
                     break
                 if not new or low >= gap[1]:
                     gaps.remove(gap)           # a whole page at one timestamp: it cannot be read past
-                    log.warning("A full page of packets shares one timestamp; not read past it")
+                    self._skip_note("many packets share one time", gap[0], low)
                     break
                 gap[1] = low
             if budget <= 0:
@@ -15312,6 +15341,9 @@ class SpamGuard:
                 if path:
                     self.chan_events.append((ts, h, path[0].upper()))
         k = f"n:{name}" if name else f"h:{h:02x}"
+        if name:
+            self._deep_rec(k, ts, pkt, len(payload))
+            self.__dict__.setdefault("_vol_tag", {})[f"{h:02x}"] = k
         e = self.chan_heard.get(k)
         if e is None:
             if len(self.chan_heard) >= self.CHAN_HEARD_MAX and not self._chan_make_room(bool(name)):
@@ -15331,16 +15363,20 @@ class SpamGuard:
     DEEP_TAGS_MAX = 12   # unreadable channels followed in detail
     DEEP_HOURS = 168     # hours of detail kept for each
 
-    def _deep_rec(self, tag: int, ts: float, pkt: Optional[dict], size: int) -> None:
+    NAMED_DEEP_MAX = 40  # channels SpamGuard can read, followed in the same detail
+
+    def _deep_rec(self, tag, ts: float, pkt: Optional[dict], size: int) -> None:
         """A first-time packet on a channel SpamGuard cannot read: when it came (by the hour and the busiest minute),
         how far it had travelled and the first repeater it reached. Counts only: nothing of the message, which can't be
         read, and no name. Kept for the details panel."""
         deep = self.__dict__.setdefault("chan_deep", {})
-        k = f"{tag:02x}"
+        named = isinstance(tag, str)
+        k = tag[:66] if named else f"{tag:02x}"
         e = deep.get(k)
         if e is None:
-            if len(deep) >= self.DEEP_TAGS_MAX:
-                worst = min(deep, key=lambda x: deep[x].get("n", 0))
+            pool = [x for x in deep if x.startswith("n:") == named]
+            if len(pool) >= (self.NAMED_DEEP_MAX if named else self.DEEP_TAGS_MAX):
+                worst = min(pool, key=lambda x: deep[x].get("n", 0))
                 if deep[worst].get("n", 0) >= 20:
                     return
                 del deep[worst]
@@ -15378,7 +15414,8 @@ class SpamGuard:
             deep = self.__dict__.get("chan_deep")
             if not deep:
                 return
-            e = deep.get((pkt.get("payload") or "")[:2].lower())
+            tg = (pkt.get("payload") or "")[:2].lower()
+            e = deep.get(tg) or deep.get(self.__dict__.get("_vol_tag", {}).get(tg, ""))
             if e is None:
                 return
             r = e["hours"].get(str(int(float(pkt.get("timestamp") or time.time()) // 3600 * 3600)))
@@ -15500,6 +15537,12 @@ class SpamGuard:
             out["note"] = ("No detail recorded for this channel yet. Detail is kept for the busiest channels that can't be read, "
                            "from the time this version first ran." if since else "No detail recorded yet.")
             return out
+        return self._detail_deep(now, tag, e, heard, out, True)
+
+    def _detail_deep(self, now: float, key: str, e: dict, heard: dict, out: dict, unread: bool) -> dict:
+        """Volume, timing, bursts and routes for one channel, from the counts kept for it (nothing of any message)."""
+        tag = key
+        since = self.__dict__.get("chan_deep_since") or 0
         hours = sorted((int(h), v) for h, v in e["hours"].items())
         total = sum(v[0] for _t, v in hours)
         repeats = sum(v[1] for _t, v in hours)
@@ -15584,12 +15627,13 @@ class SpamGuard:
             arr.append({"hop": hop, "share": round(100 * c / tot_fh), "n": c,
                         "names": [str(x.get("name") if isinstance(x, dict) else x) for x in (self.repeaters_for(hop) or [])[:2]] if hop != "DIRECT" else []})
         out["arrivals"] = arr
-        out["lineup"] = self._lineup(now, bursts, hours, [a["hop"] for a in arr[:3]])
+        out["lineup"] = self._lineup(now, bursts, hours, [a["hop"] for a in arr[:3]], key[2:] if key.startswith("n:") else "")
         q = [{"k": "measured", "t": f"{total} messages counted once each, over {out['covered_h']} hours of detail. Repeat receptions ({repeats}) are counted separately and are not extra messages."},
              {"k": "measured", "t": f"Message size is measured ({out['avg_payload'] or 0} bytes of payload on average), not the whole packet."},
              {"k": "missing", "t": "Airtime is not measured for a single channel here, so no share of airtime is shown. FloodGuard measures how busy the radio is overall."},
              {"k": "estimated", "t": "The arrival repeater is the first one each packet reached, not where it was sent from. Routes can be faked or incomplete."},
-             {"k": "missing", "t": "The sender, the text and the channel's name are encrypted, so none of them can be shown."}]
+             ({"k": "missing", "t": "The sender, the text and the channel's name are encrypted, so none of them can be shown."} if unread
+              else {"k": "measured", "t": "This channel is read, so who is known here and how newcomers look are shown above."})]
         if out["covered_h"] < 24:
             q.insert(0, {"k": "missing", "t": f"Only {out['covered_h']} hours of detail so far, so patterns here are early."})
         if out["onset"]["near_start"]:
@@ -15597,7 +15641,7 @@ class SpamGuard:
         out["quality"] = q
         return out
 
-    def _lineup(self, now: float, bursts: list, hours: list, top_hops: list) -> list:
+    def _lineup(self, now: float, bursts: list, hours: list, top_hops: list, skip: str = "") -> list:
         """Do this channel's busy spells fall in the same hours as spam caught on channels SpamGuard reads? Shown only when
         it happens in several separate bursts, with the number of matches and how often those channels have spam at
         all, since busy channels overlap by chance. Timing and entry point only: it does not show a common sender."""
@@ -15608,6 +15652,8 @@ class SpamGuard:
         names = set(self.cfg.get("channels") or {})
         out = []
         for ch in names:
+            if ch == skip:
+                continue
             spam_h = set()
             for t in range(lo, hi + 1, 3600):
                 c = ((self.hist.get(str(t)) or {}).get("ch") or {}).get(ch) or {}
@@ -15627,9 +15673,15 @@ class SpamGuard:
 
     def _detail_read(self, now: float, ch: str) -> dict:
         out: dict = {"kind": "read", "channel": ch, "now": round(now)}
+        key = f"n:{ch}"
+        e = (self.__dict__.get("chan_deep") or {}).get(key)
+        heard = self.chan_heard.get(key)
+        vol = self._detail_deep(now, key, e, heard, {"now": round(now)}, False) if (e and heard) else None
         if ch not in (self.cfg.get("channels") or {}):
-            out["found"] = False
+            out.update({"kind": "counted", "found": bool(vol), "volume": vol,
+                        "note": "No detail recorded for this channel yet. It is kept from the time this version first ran."})
             return out
+        out["volume"] = vol
         out["found"] = True
         who = self.chan_who.get(ch) or {}
         known = [n for n in who if self.is_known(n)]
@@ -16471,6 +16523,9 @@ class SpamGuard:
                 "errors_hour": errors_hour, "last_error": self.last_error,
                 "undo_secret": {"saved": not self.__dict__.get("_undo_salt_unsaved"),
                                 "lost_at": getattr(self, "undo_lost_at", 0) or None},
+                "catch_up": {"waiting": len(self.__dict__.get("_gaps", [])),
+                             "waiting_s": round(sum(max(0.0, g[1] - g[0]) for g in self.__dict__.get("_gaps", []))),
+                             "left_out_s": {k: round(v) for k, v in self.__dict__.get("_left_out", {}).items()}},
                 "last_heard": self.last_packet_ts, "openhop_lag_s": None if lag is None else round(lag),
                 "openhop_speed_fix": fix, "openhop_rulecheck_fix": rfix, "openhop_fixed_in": OPENHOP_FIXED_IN,
                 "kind": install_kind(), "last_sync": self.last_sync, "last_save": self._last_save or None,

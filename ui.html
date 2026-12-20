@@ -2062,7 +2062,7 @@ function chAuto(r){ const a=r.auto; if(!a) return "";
   if(a.state==="watch") return `. Experimental: counting only for about ${dur(a.left_s||0)} more of running time, then protection switches on by itself if enough is heard${a.waiting?" ("+esc(a.waiting)+")":""}. It would have held ${fmtN(a.would)} so far`;
   return `. Protection was switched on by itself on ${chdDay(a.on_at)} after a 72 hour watch, where ${fmtN(a.would)} would have been held. Messages held since then are held for real`; }
 function provTag(k){ return `<b>${k==="measured"?"Measured":k==="estimated"?"Estimated":"Not available"}:</b>`; }
-function chdBtn(r){ if(!(r.kind==="unnamed"||(r.kind==="read"&&r.d30))) return ""; const k=chdKey(r), on=CHD.open.has(k);
+function chdBtn(r){ if(!(r.kind==="unnamed"||((r.kind==="read"||r.kind==="found")&&r.d30))) return ""; const k=chdKey(r), on=CHD.open.has(k);
   return `<button type="button" class="quiet ch-more" data-chdetail="${esc(k)}" aria-expanded="${on}">${on?"Hide details":"Details"}</button><div class="ch-detail" data-chdetail-panel="${esc(k)}"${on?"":" hidden"}></div>`; }
 function chdWhen(ts){ return ts?new Date(ts*1000).toLocaleString([],{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"never"; }
 function chdDay(ts){ return ts?new Date(ts*1000).toLocaleDateString([],{weekday:"short",day:"numeric",month:"short"}):"never"; }
@@ -2072,13 +2072,16 @@ function chdBars(s){ const m=Math.max(1,...s.map(x=>x[1])), w=300, h=60, pl=30, 
 function chdHtml(d){
   if(!d||d.error) return `<p class="explain">Couldn't load the details. Try again in a moment.</p>`;
   if(!d.found) return `<p class="explain">${esc(d.note||"No details for this channel yet.")}</p>`;
+  if(d.kind==="counted") return d.volume?chdVol(d.volume):`<p class="explain">${esc(d.note||"No details for this channel yet.")}</p>`;
   if(d.kind==="read"){
     const k=d.known||{}, n=d.newcomers, l=d.lookalike, v=d.velocity||[];
-    let h=`<h4>Known people here</h4><p class="explain">${fmtN(k.people)} known ${k.people===1?"person has":"people have"} spoken here: ${fmtN(k.last_24h)} in the last day, ${fmtN(k.last_7d)} in the last week. ${k.last_heard?"A known person was last heard "+esc(ago(k.last_heard))+".":"None heard lately."}</p>`;
+    let h=(d.volume?chdVol(d.volume):`<p class="explain">Volume details build up from the time this version first ran.</p>`)+`<h4>Known people here</h4><p class="explain">${fmtN(k.people)} known ${k.people===1?"person has":"people have"} spoken here: ${fmtN(k.last_24h)} in the last day, ${fmtN(k.last_7d)} in the last week. ${k.last_heard?"A known person was last heard "+esc(ago(k.last_heard))+".":"None heard lately."}</p>`;
     h+=`<h4>New names</h4><p class="explain">${n?`${fmtN(n.today)} new ${n.today===1?"name":"names"} today${n.names_today?` of ${fmtN(n.names_today)} heard (${Math.round(100*n.today/Math.max(1,n.names_today))}%)`:""}. A typical day over ${fmtN(n.days)} days has ${fmtN(n.median)}; the busiest had ${fmtN(n.busiest)}.`:"Not enough days yet to show what is typical."}</p>`;
     if(l) h+=`<h4>Names written alike</h4><p class="explain">${fmtN(l.size)} names here that SpamGuard doesn't know yet are written in the same way. First seen ${esc(chdWhen(l.first))}, most recent ${esc(chdWhen(l.last))}; new names appeared on ${fmtN(l.days_with_new)} of the days on record. Names written alike don't show they belong to one person.</p>`;
     if(v.length) h+=`<h4>Busiest senders this hour</h4><ul class="explain">${v.map(x=>`<li>${esc(x.name)}: ${fmtN(x.last_hour)} in the last hour, usually about ${x.typical_per_hour} an hour (${x.vs==="above"?"above":x.vs==="below"?"below":"close to"} their usual)</li>`).join("")}</ul>`;
     return h; }
+  return chdVol(d); }
+function chdVol(d){
   let h=`<div class="chd-tiles"><div><b>${fmtN(d.d1)}</b><span>in the last day, about ${d.per_hour_now} an hour</span></div><div><b>${fmtN(d.busiest_hour)}</b><span>busiest hour</span></div><div><b>${fmtN(d.busiest_minute)}</b><span>busiest minute</span></div><div><b>${d.copies_each==null?"–":d.copies_each}</b><span>receptions for each message</span></div></div>`;
   h+=chdBars(d.series||[]);
   const o=d.onset||{};
