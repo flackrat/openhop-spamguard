@@ -11,7 +11,7 @@ def check(c, msg):
 m = mock(); g = guard(m, floodguard=False); g.apply_settings({"mode": "protect"})
 CH = ["Public", "Second"]
 g.cfg["channels"] = list(dict.fromkeys(list(g.cfg["channels"]) + CH))
-N1, N2 = "\u0405tu\u0415Q11", "Qzxkwv Qplm"
+N1, N2 = "Qtuqv Q11", "Qzxkwv Qplm"
 def mark(n, ch, pk, v="not_spam", status="genuine", **kw):
     return g.give_verdict(dict({"verdict": v, "sender": n, "text": "good morning all", "path": ["07"], "packet": pk, "channel": ch, "status": status, "confirm": True}, **kw))
 # --- trust sticks, scoped, one event per decision
@@ -137,5 +137,19 @@ def run_once():
     return json.dumps(sorted((k, b["kind"]) for k, b in gg.blocks.items())), [x for x in gg.trust_events]
 a1, _e1 = run_once(); a2, _e2 = run_once()
 check(a1 == a2, "D1 same messages, same decisions")
+
+# --- 6.86: a name written with look-alike letters is trusted on every channel after one answer
+L1 = "\u0405tu\u0415Q99"
+mark(L1, "Public", "l1")
+check(L1 in g.allow_senders and g.is_known(L1), "L1 a Not spam mark on a look-alike name trusts that exact spelling everywhere")
+check(any(e["sender"] == L1 and e["how"] == "everywhere" and not e["revoked"] for e in g.trust_events), "L2 and says so in the record, once")
+mark(L1, "Second", "l2")
+check(len([e for e in g.trust_events if e["sender"] == L1 and not e["revoked"]]) == 1, "L3 a second answer on another channel adds nothing")
+check(g._q_classify({"sender": L1, "channel": "Second", "obfuscated": True, "known": g.is_known(L1), "caught_by": None, "campaign_senders": 0, "text": "Morning"})[0] == "genuine", "L4 it is not listed for review on another channel")
+g.action("unallow_sender", {"sender": L1})
+check(L1 not in g.allow_senders and all(e["revoked"] for e in g.trust_events if e["sender"] == L1), "L5 Stop trusting takes it back everywhere")
+L2 = "\u0405tu\u0415Q98"
+mark(L2, "Public", "l3"); mark(L2, "Public", "l3", v="spam")
+check(L2 not in g.allow_senders, "L6 a Spam answer ends it")
 print(f"{ok} passed, {fail} failed")
 raise SystemExit(1 if fail else 0)

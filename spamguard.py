@@ -7806,7 +7806,7 @@ class SpamGuard:
                 did["let_in"] = sender
         if v == "not_spam" and sender and sender not in ("?", "Unknown") and body.get("trust") is None and self.cfg.get("mark_trusts", True) \
                 and sender not in self.allow_senders and (body.get("channel") or "Public") in self.cfg["channels"] \
-                and not self.trusted_here(sender, body.get("channel") or "Public") \
+                and not self.trusted_here(sender, body.get("channel") or "Public") and not is_obfuscated(sender, name=True) \
                 and not (status in ("held", "stopped") and (self.blocks.get(str(body.get("matched") or "")) or {}).get("kind") == "imposter"):
             # Mark once, it sticks: a Not spam answer trusts the name on that channel only. A copy of the name
             # (an imposter catch) never gets trust from this, and a Spam mark or Undo ends it.
@@ -7814,10 +7814,11 @@ class SpamGuard:
             did["let_in"] = sender
         if v == "not_spam" and sender and body.get("trust") != "none" and sender not in self.allow_senders \
                 and is_obfuscated(sender, name=True) and (body.get("channel") or "Public") in self.cfg["channels"] \
-                and not self.trusted_here(sender, body.get("channel") or "Public"):
-            # A name written with look-alike letters can never become known by talking, so marking it fine once
-            # trusts that exact spelling on that channel (not a similar-looking one). Undo takes it back.
-            msg += ". " + self._grant_trust(sender, body.get("channel") or "Public", "channel", body.get("packet"))
+                and not (status in ("held", "stopped") and (self.blocks.get(str(body.get("matched") or "")) or {}).get("kind") == "imposter"):
+            # A name written with look-alike letters can never become known by talking, and people keep the same
+            # name on every channel, so marking it fine once trusts that exact spelling everywhere (not a similar-
+            # looking one). A Spam answer, Stop trusting or Undo takes it back.
+            msg += ". " + self._grant_trust(sender, body.get("channel") or "Public", "everywhere", body.get("packet"))
             did["let_in"] = sender
         if did:
             self._undo_remember(key, did, did.get("block"))

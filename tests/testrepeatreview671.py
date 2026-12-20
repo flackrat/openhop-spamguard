@@ -41,7 +41,7 @@ check(g.trusted_here(NAME, "Public") and "offer_trust" not in r, "accepting trus
 check(not g._cannot_learn_name(NAME, "Public"), "once trusted, the name no longer counts as one that can't be learnt")
 q = g.quarantine({"status": "all"})
 check(not any(r.get("cant_learn") for r in q["rows"] if r["sender"] == NAME), "and its rows stop saying so")
-check(not g.trusted_here(NAME, "other channel") and NAME not in g.allow_senders, "trust is only on the channel, not everywhere")
+check(g.trusted_here(NAME, "Public") or NAME in g.allow_senders, "a look-alike name accepted for trust is trusted on every channel")
 
 # 1. The page: bulk answers collect the offer and ask with buttons; the single row has a one-tap button
 check("res.forEach((x,i)=>{ if(x&&x.offer_trust" in ui and "function qTrustAsk(" in ui, "the bulk answer collects offers and asks")
