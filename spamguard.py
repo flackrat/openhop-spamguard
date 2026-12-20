@@ -14360,7 +14360,7 @@ class SpamGuard:
             stamps = [_num(p.get("timestamp")) for p in packets if isinstance(p, dict)]
             stamps = [t for t in stamps if t]
             lo = max(since, seen_to) if seen_to else since   # rows up to the newest one already seen were read before
-            if stamps and lo < min(stamps):
+            if stamps and lo <= min(stamps):
                 self._add_gap(gaps, lo, min(stamps))
         floor = time.time() - float(self.cfg.get("long_window_seconds") or 7200)
         for gap in list(gaps):
@@ -14375,7 +14375,7 @@ class SpamGuard:
             while budget > 0:
                 budget -= 1
                 try:
-                    res = self._api("GET", f"/api/filtered_packets?start_timestamp={gap[0]:.3f}&end_timestamp={gap[1]!r}&limit={limit}")
+                    res = self._api("GET", f"/api/filtered_packets?start_timestamp={math.floor(gap[0] * 1000) / 1000:.3f}&end_timestamp={gap[1]!r}&limit={limit}")
                     rows = res.get("data", []) if isinstance(res, dict) else res
                     rows = [r for r in (rows or []) if isinstance(r, dict)]
                     if not rows:
@@ -15571,7 +15571,7 @@ class SpamGuard:
             tg = next((t for t, names in (self.__dict__.get("_vol_names") or {}).items() if key in names), None)
             others = len((self.__dict__.get("_vol_names") or {}).get(tg, ())) - 1 if tg else 0
             if others > 0:
-                q.append({"k": "estimated", "t": f"This channel shares its one-byte tag with {others} other channel{'s' if others != 1 else ''}, so some repeat receptions may be counted under the wrong one."})
+                q.append({"k": "estimated", "t": f"This channel shares its one-byte tag with {others} other channel{'s' if others != 1 else ''}, so which channel some repeat receptions belong to is uncertain."})
         if out["onset"]["near_start"]:
             q.append({"k": "missing", "t": "This is when SpamGuard began counting every channel, not when this channel was first used: it may have been active before."})
         out["quality"] = q

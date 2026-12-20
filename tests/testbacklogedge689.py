@@ -88,4 +88,26 @@ for k in ("n:#qone",):
 g.chan_heard["n:#qone"] = {"name": "#qone", "hash": 0x4c, "first": now - 100, "last": now - 10, "days": {time.strftime("%Y-%m-%d"): [1, 0, []]}}
 d = g._detail_deep(now, "n:#qone", g.chan_deep["n:#qone"], g.chan_heard["n:#qone"], {"now": round(now)}, False)
 check(any("shares its one-byte tag" in x["t"] for x in d["quality"]), "E6 a shared tag is stated as a limit, not hidden")
+# E7: packets sharing the newest timestamp are not lost at the recovery boundary
+m = mock(); now = time.time(); T = now - 100
+for i in range(5): m.packets.append({"id": 100 + i, "timestamp": T - 50 + i, "type": 5, "payload": enc(f"Qd{i:05d} Qx", "before"), "packet_hash": os.urandom(8).hex(), "original_path": json.dumps(["4C"])})
+m.packets.append({"id": 200, "timestamp": T, "type": 5, "payload": enc("Qd90000 Qx", "newest so far"), "packet_hash": os.urandom(8).hex(), "original_path": json.dumps(["4C"])})
+g = guard(m, floodguard=False, fetch_limit=500); g.poll_once()
+for i in range(300): m.packets.append({"id": 1000 + i, "timestamp": T, "type": 5, "payload": enc(f"Qe{i:05d} Qx", f"same instant {i}"), "packet_hash": os.urandom(8).hex(), "original_path": json.dumps(["4C"])})
+for i in range(300): m.packets.append({"id": 2000 + i, "timestamp": T + 1, "type": 5, "payload": enc(f"Qf{i:05d} Qx", f"next instant {i}"), "packet_hash": os.urandom(8).hex(), "original_path": json.dumps(["4C"])})
+run(g, 20)
+n_e = len({e.sender for e in g.events if str(e.sender)[:2] in ("Qe", "Qf")})
+check(n_e == 600, f"E7 packets sharing the newest timestamp are all read when they fit in a page ({n_e} of 600)")
+# E8: a merged stretch straddling the window edge keeps its newer part
+g = guard(mock(), floodguard=False); now = time.time(); w = float(g.cfg.get("long_window_seconds") or 7200); g.__dict__["_gaps"] = []
+g._add_gap(g._gaps, now - w - 300, now - w - 100); g._add_gap(g._gaps, now - w - 120, now - w + 500)
+g._catch_up([], now - w - 300, 500)
+check(len(g._gaps) == 1 and abs(g._gaps[0][1] - (now - w + 500)) < 1e-6 and g._gaps[0][0] >= now - w - 5, f"E8 only the old part of a joined stretch is let go ({g._gaps})")
+# E9: equal distances are joined the same way every time
+def build():
+    g = guard(mock(), floodguard=False); gp = []; g.__dict__["_gaps"] = gp
+    for i in range(30): g._add_gap(gp, i * 100.0, i * 100.0 + 10)
+    return [(a, b) for a, b, _t in gp]
+a1, a2, a3 = build(), build(), build()
+check(a1 == a2 == a3 and len(a1) == 16, "E9 equal distances give the same result each time")
 print(f"testbacklogedge689: {ok} ok, {fail} failed"); sys.exit(1 if fail else 0)
