@@ -40,7 +40,7 @@ except Exception as ex:
     print("note: openHop's engine not available here:",type(ex).__name__)
 # in place: a bad rule is left out, reported once, the others still go
 m=mock(); g=guard(m, floodguard=True, spoof_watch=True)
-g.apply_settings({"mode":"protect","machine_block":"all","public_bots":True,"drop_damaged":True})
+g.apply_settings({"mode":"protect","public_bots":True,"drop_damaged":True})
 for i in range(12): m.add(f"V{i}x",f"Buy now at q-shop.example {i}",["B1","A1","DE"],ago=600-i*20)
 g.poll_once(); g.last_sync=0; g.sync_pending=True; g.poll_once()
 main,tail=g.build_rule_sets()

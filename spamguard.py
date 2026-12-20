@@ -654,11 +654,6 @@ SETTINGS_META: list[dict] = [
      "risk": "A newcomer who uses such an app with its text packing switched on is held on Public until SpamGuard knows them.",
      "label": "Hold app-packed text on Public from names it doesn't know (experimental)",
      "help": "Some companion apps can pack a message into symbols only the same app can read. SpamGuard can't read or count those, so spam can hide in them. High level only: it is off by default, it only looks at Public and at names SpamGuard doesn't know (known names always pass), and every hold shows its reason."},
-    {"key": "machine_block", "group": "Experimental", "type": "choice",
-     "choices": [["off", "Off: count them only"], ["public", "Stop them on Public"], ["all", "Stop them on every channel"]],
-     "risk": "A bridge or program you want on that channel (a Reticulum link, say) is stopped too. Choose Public only, or Off, to let one through on other channels.",
-     "label": "Stop machine messages (experimental)",
-     "help": "Messages that look like a program, not chat (a Reticulum bridge, or long runs of encoded characters), are counted on the Overview. With this on they are not passed on: Reticulum ones from the start, others after the first one from each name. Your own companions are never touched."},
     {"key": "source_holds", "group": "Experimental", "type": "choice",
      "choices": [["off", "Off"], ["watch", "Watch only: say what it would hold"], ["on", "On: hold it for ten minutes"]],
      "risk": "A genuine app polling through that repeater during a flood waits until the hold ends. Channel messages, direct messages and control traffic are never held.",
@@ -709,10 +704,6 @@ SETTINGS_META: list[dict] = [
      "risk": "A hold that is still catching lasts longer, up to a week in all. If it was catching something genuine, release it under Blocks.",
      "label": "Keep a hold going while it is still catching",
      "help": "A hold that has caught something in the last few hours is renewed when it would end, instead of lapsing and letting the next copy through. Holds that have gone quiet still end as before. A hold is never kept longer than seven days from when it was made."},
-    {"key": "spoof_check", "group": "Experimental", "type": "bool",
-     "risk": "It only shows a coloured note, it holds nothing. A note can be wrong, for example when someone really does arrive by a new route.",
-     "label": "Show how real a route looks (experimental)",
-     "help": "Adds a note on the People page and on a message about whether the route looks genuine: is the last repeater one your node hears directly, is it a way that name normally comes in, and have other unknown names sent spam the same way. Green, amber or red, with the reasons in words. A guide for you to judge. Nothing is held because of it."},
     {"key": "text_sense", "group": "Blocking by message text", "type": "bool",
      "risk": "It can be wrong, for example when someone quotes spam while warning others. People SpamGuard knows are never held by it.",
      "label": "Spot reworded spam from my spam marks",
@@ -855,7 +846,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "advert_watch": True,                 # warn about a rush of made-up repeaters (flag only)
     "advert_auto": False,                 # apply advert flood holds without asking (experimental)
     "source_holds": "off",                # congestion holds by entry repeater and packet kind: off, watch or on
-    "machine_block": "off",               # stop machine messages (experimental): off, public or all
     "public_bots_log_only": False,
     "quick_resend": True,
     "quick_resend_hold": True,
@@ -864,7 +854,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "auto_protect_channels": False,
     "campaign_ledger": False,   # hidden (config file only): campaign memory, report-only, off by default
     "show_experimental": False,
-    "spoof_check": False,
     "bot_broadcasts": "off",              # scheduled bots posting to Public and other channels: off, watch or hold
     "punct_names": True,
     "newname_strong_weight": True,
@@ -1079,7 +1068,10 @@ def managed_update() -> Optional[str]:
 LEGACY_KEYS = {"hop_one_shot_senders": "hop_new_senders"}
 # Settings that no longer exist and are thrown away wherever they are found (config file, saved settings, the page).
 # route_checks transmitted trace packets; it was retired in 6.66.0 and nothing can switch it back on.
-RETIRED_KEYS = ("route_checks", "route_checks_per_hour")
+# Experimental ideas retired in 6.87.0 after replays and live use showed no gain. A saved "on" is dropped wherever it is
+# found, so nothing can leave one of them switched on; installs that had one on get a one-time note on the page.
+RETIRED_EXPERIMENTAL = {"machine_block": "Stop machine messages", "spoof_check": "Show how real a route looks"}
+RETIRED_KEYS = ("route_checks", "route_checks_per_hour") + tuple(RETIRED_EXPERIMENTAL)
 
 
 # --------------------------------------------------------------------------- crypto
@@ -3830,18 +3822,24 @@ class SpamGuard:
         hl = st.get("hist_last")
         self._hist_saved = hl if isinstance(hl, dict) else None
         settings = {}
+        retired_on = {k for k in RETIRED_EXPERIMENTAL if (self.file_cfg or {}).get(k) not in (None, False, "off", "")}
         for k, v in (st.get("settings") or {}).items():
             k = LEGACY_KEYS.get(k, k)
             if k == "action":  # v4 and earlier
                 settings["mode"] = "protect" if v == "drop" else "monitor"
             elif k in META_BY_KEY or k in EXTRA_TUNABLES:
                 settings[k] = v
+            elif k in RETIRED_EXPERIMENTAL and v not in (False, "off", None, ""):
+                retired_on.add(k)
         # A value you have since changed in the config file wins over one set earlier on the page
         seen = st.get("file_seen") if isinstance(st.get("file_seen"), dict) else {}
         self.file_took_over = sorted(k for k in settings if k in seen and k in self.file_cfg and self.file_cfg[k] != seen[k])
         for k in self.file_took_over:
             settings.pop(k)
         self.settings = settings
+        if retired_on:
+            self.note("Retired and switched off: " + ", ".join(RETIRED_EXPERIMENTAL[k] for k in sorted(retired_on))
+                      + ". They did not help enough in real use to keep.")
         self.next_rule_id = int(st.get("next_rule_id", RULE_ID_BASE))
         self.activity.extend(st.get("activity", [])[:300])
         if self.file_took_over:
@@ -7426,7 +7424,7 @@ class SpamGuard:
             r = index[key] = {"ts": m.get("ts"), "sender": m.get("sender"), "text": text[:300], "channel": m.get("channel"),
                               "path": ">".join(path) or "direct", "first_hop": path[0] if path else None,
                               "status": st, "why": why, "matched": m.get("caught_by"), "packet": m.get("packet"),
-                              "route": self.route_history(path, who=m.get("sender") or "") if self.cfg.get("spoof_check") else None,
+                              "route": None,
                               "copies": 1, "_names": {m.get("sender")}, "group": group_of(m),
                               "known": bool(m.get("known")), "spammer": self.repeat_spammer(m.get("sender") or ""),
                               "cant_learn": bool(m.get("sender")) and self._cannot_learn_name(str(m.get("sender")), m.get("channel")),
@@ -8885,7 +8883,7 @@ class SpamGuard:
     def refresh_neighbours(self, force: bool = False):
         """The repeaters this node hears directly, from openHop's neighbour links, at most every 5 minutes."""
         now = time.time()
-        if not self.cfg.get("spoof_check") and self.evidence is None:
+        if self.evidence is None:
             return
         if not force and now - self.neighbours_ts < 300:
             return
@@ -9223,7 +9221,7 @@ class SpamGuard:
                         # heard by a way in they have hardly ever used: possibly someone copying the name
                         "unusual": bool(ways and first and not any(first == h or hops_related(first, h) for h in ways)),
                         "forget_at": forget_at,
-                        "route": self.route_status(n) if self.cfg.get("spoof_check") else None,
+                        "route": None,
                         "copies": self.copy_record(n, now) if self.cfg.get("spoof_watch") else None,
                         "warmth": self.warmth(n, st2, now),
                         "device": self.device_names(n, now),
@@ -10848,22 +10846,10 @@ class SpamGuard:
         self.machine.append((e.ts, ms, e.machine))
         self._hist_bump(e.ts, "mt")
         today = time.strftime("%Y-%m-%d", time.localtime(e.ts))
-        stop = e.channel in self.machine_channels()
-        if stop and e.sender and e.sender not in ("?", "Unknown") and not self.is_own(e) and not self.is_known(e.sender) \
-                and e.sender not in self.allow_senders and not self.trusted_here(e.sender, e.channel):
-            # a name SpamGuard knows isn't held for a day over one odd-looking message (2 genuine marks, 26 Nov)
-            key = "machine:" + hashlib.sha1(f"{e.sender}|{e.channel}".encode(), usedforsecurity=False).hexdigest()[:10]
-            if self.suppressed.get(key, 0) <= time.time() and key not in self.blocks:
-                self._exp("machine_block", "held a name sending machine messages", ref=key)
-            if self.suppressed.get(key, 0) <= time.time() and self._add_block(
-                    key, "burst", e.sender, "Sends messages that look like a program, not chat", "machine",
-                    channel=e.channel, ttl=86400, from_ts=e.ts):
-                self._important = self.sync_pending = self._urgent_sync = True   # written to openHop on the next pass
         if getattr(self, "_machine_noted", "") != today:
             self._machine_noted = today
             self.note(f"Heard messages from '{str(e.sender)[:24]}' on {e.channel} that look like a program, not chat "
-                      "(a Reticulum bridge, say). " + ("Stopped there, as you chose under Experimental." if stop
-                                                       else "Counted, not held for that."))
+                      "(a Reticulum bridge, say). Counted, not held for that.")
 
     def _note_echo(self, key, p) -> None:
         """The same packet heard again with this repeater's code in its path and more repeaters after it: another
@@ -13555,7 +13541,7 @@ class SpamGuard:
         # Standing rules are never pushed out by the limit, however many blocks a spam wave creates: the
         # wardriving rule, FloodGuard's rules and the known-people rule they rely on. They count towards
         # the limit; the blocks share what is left.
-        wd = self._not_own(self._build_wardrive() + self._build_busy() + self._build_damaged() + self._build_public_bots() + self._build_machine())
+        wd = self._not_own(self._build_wardrive() + self._build_busy() + self._build_damaged() + self._build_public_bots())
         keep_ids = {r["id"] for r in flood}
         if flood:
             keep_ids.add(self._rid("known:*"))
@@ -13707,32 +13693,6 @@ class SpamGuard:
             rules.append({"id": self._rid(f"pubbot:{i}"), "name": f"{RULE_PREFIX}bots on Public ({i + 1})",
                           "enabled": True, "if": {"all": conds}, "then": {"action": act}})
         return rules
-
-    def machine_channels(self) -> list[str]:
-        """The channels where machine messages are stopped (experimental, off by default)."""
-        scope = self.cfg.get("machine_block") or "off"
-        if scope == "public":
-            return [n for n in self.cfg["channels"] if self.is_public_channel(n)] or ["Public"]
-        if scope == "all":
-            return sorted(n for n in self.cfg["channels"] if n not in self.watch_channels)
-        return []
-
-    def _build_machine(self) -> list[dict]:
-        """Stop Reticulum traffic carried over a channel from its first message: one rule on the chosen channels.
-        Other machine messages can't be described to openHop by their shape, so those are held per name instead
-        (_note_machine). This repeater's own companions are never affected (_not_own)."""
-        chans = self.machine_channels()
-        keys = list(dict.fromkeys(self.cfg["channels"].get(n, PUBLIC_CHANNEL_KEY) for n in chans))
-        if not keys:
-            return []
-        act = "drop" if self.cfg["mode"] == "protect" and not self.cfg.get("paused") else "log_only"
-        chc = {"field": "channel_hash", "op": "equals", "value": keys[0]} if len(keys) == 1 else \
-            {"field": "channel_hash", "op": "in", "value": keys}
-        return [{"id": self._rid("machine:rns"), "name": f"{RULE_PREFIX}machine messages (Reticulum)", "enabled": True,
-                 "if": {"all": [{"field": "payload_type", "op": "equals", "value": PAYLOAD_TYPE_GRP_TXT}, chc,
-                                {"field": "channel_decryptable", "op": "equals", "value": True},
-                                {"field": "channel_message_body", "op": "starts_with", "value": "RNS:"}]},
-                 "then": {"action": act}}]
 
     def damaged_rule_ids(self) -> set:
         return {v for k, v in self.rule_ids.items() if k.startswith("damaged:")}
@@ -17398,7 +17358,7 @@ class SpamGuard:
                             "machine_24h": sum(1 for t, _, _ in self.machine if t >= time.time() - 86400),
                             "machine_reticulum_24h": sum(1 for t, _, k in self.machine if t >= time.time() - 86400 and k == "reticulum"),
                             "machine_airtime_s_24h": round(sum(m for t, m, _ in self.machine if t >= time.time() - 86400) / 1000, 1),
-                            "machine_stop": bool(self.machine_channels()),
+                            "machine_stop": False,
                             "pubbots_24h": sum(1 for t, _ in self.pubbots if t >= time.time() - 86400),
                             "pubbot_airtime_s_24h": round(sum(m for t, m in self.pubbots if t >= time.time() - 86400) / 1000, 1),
                             "pubbots_mode": ("off" if not c.get("public_bots") else ("count" if c.get("public_bots_log_only", False) else "stop")),

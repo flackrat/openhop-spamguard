@@ -22,6 +22,7 @@ FloodGuard 1.8.0: gentler on real people when the radio is always busy. Nothing 
 - FloodGuard shows how many channel messages the busy limit stopped in the last 7 days and how many extra hops would have saved.
 - A new setting gives channel messages extra hops before the busy limit applies to them. It is off by default. Adverts and other flood packets keep the plain limit.
 - The FloodGuard page says plainly when the radio is busy all the time, so the limit cannot ease and raising the busy level would change nothing.
+- Two Experimental settings that did not help in real use are retired: Stop machine messages and Show how real a route looks. A saved "on" is dropped, they stay off, and the page says once if yours had them on. Machine messages are still counted.
 
 ## v6.86.0
 

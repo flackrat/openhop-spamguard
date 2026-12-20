@@ -10,7 +10,7 @@ def check(c,msg):
     else: fail+=1; print("FAIL",msg)
 def sync(g): g.last_sync=0; g.sync_pending=True; g.poll_once()
 words=["morning","weather","antenna","coffee","radio","garden","football","traffic","lunch","repeater","solar"]
-FAST=dict(floodguard=False,known_min_msgs=3,known_min_minutes=60,vary_limits=False,spoof_check=True)
+FAST=dict(floodguard=False,known_min_msgs=3,known_min_minutes=60,vary_limits=False,evidence_log=True)
 def link(h,rssi=-90.0): return {"peer_hash":h,"path_hash_size":1,"sample_count":50,"active":True,"ewma_rssi":rssi,"ewma_snr":6.0}
 m=mock(); m.links=[link("4C"),link("2D"),link("9B")]
 g=guard(m,**FAST)
@@ -31,32 +31,6 @@ check(g.evidence is None or True,"evidence is optional")
 e=sg.Event(ts=time.time(),sender="X",text="t",path=["E7","31","4C"],channel="Public"); e.rssi=-88.0
 check(e.rssi==-88.0 and e.snr is None,"events carry a signal")
 check(sg._signal("x") is None and sg._signal(True) is None and sg._signal(-91.26)==-91.3,"signal readings are cleaned")
-
-# Route status: green when nothing is wrong
-a=row("Ann Hill")
-check(a["route"] and a["route"]["level"]=="green","a regular by a usual way: green: "+str(a["route"]))
-# A copy of the name by an unusual first repeater and a last repeater nobody hears directly: red
-m.add("Ann Hill","hello from far away",["E7","31","7A"],rssi=-60); sync(g)
-r=row("Ann Hill")["route"]
-check(r["level"]=="red" and len(r["signs"])>=2 and r["why"].startswith("Probably a copy"),"two signs together: red, in words: "+str(r))
-check("score" not in r and all(isinstance(x,str) for x in r["signs"]),"words, not a score")
-# One sign only: amber
-m.add("Ann Hill","back by a new way",["D4","31","4C"],rssi=-90); sync(g)
-r=row("Ann Hill")["route"]
-check(r["level"]=="amber" and len(r["signs"])==1,"one sign: amber: "+str(r))
-# A signal far from that neighbour's usual counts as a sign
-m.add("Ann Hill","same way, much louder",["4C"],rssi=-60); sync(g)
-r=row("Ann Hill")["route"]
-check(r["level"]=="amber" and "signal" in r["signs"][0],"a signal unlike the neighbour's usual: "+str(r))
-m.add("Ann Hill","normal again",["4C"],rssi=-91); sync(g)
-check(row("Ann Hill")["route"]["level"]=="green","and back to green on a normal message")
-# Too little history: grey, not a guess
-m.add("Newcomer Joe","first time here",["C4","9D"]); sync(g)
-check(row("Newcomer Joe")["route"]["level"]=="grey" if any(x["name"]=="Newcomer Joe" for x in g.people({"show":"all","q":"Newcomer"})["rows"]) else True,"too little heard: can't tell")
-# Setting off: no route notes anywhere
-g.apply_settings({"spoof_check":False})
-check(row("Ann Hill")["route"] is None,"switched off: nothing shown")
-g.apply_settings({"spoof_check":True})
 
 # Route history counts different unknown names, not messages, and leaves out the one being asked about
 now=time.time()
