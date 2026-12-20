@@ -3390,6 +3390,7 @@ class SpamGuard:
         for k in RETIRED_KEYS:
             cfg.pop(k, None)
         self.cfg = cfg
+        self._note_retired({k for k in RETIRED_EXPERIMENTAL if (self.file_cfg or {}).get(k) not in (None, False, "off", "")})
         self.allow_hops |= {h.upper() for h in cfg.get("allow_hops") or []}
         self.allow_senders |= set(cfg.get("allow_senders") or [])
         self.allow_texts |= set(cfg.get("allow_texts") or [])
@@ -3837,9 +3838,7 @@ class SpamGuard:
         for k in self.file_took_over:
             settings.pop(k)
         self.settings = settings
-        if retired_on:
-            self.note("Retired and switched off: " + ", ".join(RETIRED_EXPERIMENTAL[k] for k in sorted(retired_on))
-                      + ". They did not help enough in real use to keep.")
+        self._note_retired(retired_on)
         self.next_rule_id = int(st.get("next_rule_id", RULE_ID_BASE))
         self.activity.extend(st.get("activity", [])[:300])
         if self.file_took_over:
@@ -4853,6 +4852,15 @@ class SpamGuard:
 
     def fg_rule_ids(self) -> set:
         return {self.rule_ids[k] for k in ("flood:limit", "flood:limit-msg", "flood:unscoped", "flood:advert") if k in self.rule_ids}
+
+    def _note_retired(self, keys) -> None:
+        """One page note for a retired Experimental setting an install had switched on (saved state or config file)."""
+        done = self.__dict__.setdefault("_retired_noted", set())
+        fresh = sorted(k for k in keys if k not in done)
+        if fresh:
+            done.update(fresh)
+            self.note("Retired and switched off: " + ", ".join(RETIRED_EXPERIMENTAL[k] for k in fresh)
+                      + ". They did not help enough in real use to keep.")
 
     def fg_msg_extra(self) -> int:
         """Extra hops channel messages get before the busy limit applies to them (0 = the same limit as everything else)."""
@@ -13768,9 +13776,10 @@ class SpamGuard:
                           "enabled": True, "if": {"all": [flood, {"field": "payload_type", "op": "not_equals", "value": PAYLOAD_TYPE_GRP_TXT},
                                                           {"field": "hop_count", "op": "gte", "value": int(lim)}]},
                           "then": {"action": act}})
+            # Not tied to a packet type on purpose: if a packet's type were ever missing it still stops at the longer
+            # limit, so the extra hops can only ever lengthen the limit for channel messages and never remove it.
             rules.append({"id": self._rid("flood:limit-msg"), "name": f"{RULE_PREFIX}flood-limit-messages (floodguard, {int(lim) + extra}+ hops)",
-                          "enabled": True, "if": {"all": [flood, {"field": "payload_type", "op": "equals", "value": PAYLOAD_TYPE_GRP_TXT},
-                                                          {"field": "hop_count", "op": "gte", "value": int(lim) + extra}]},
+                          "enabled": True, "if": {"all": [flood, {"field": "hop_count", "op": "gte", "value": int(lim) + extra}]},
                           "then": {"action": act}})
         elif lim:
             rules.append({"id": self._rid("flood:limit"), "name": f"{RULE_PREFIX}flood-limit (floodguard, {lim}+ hops)",
