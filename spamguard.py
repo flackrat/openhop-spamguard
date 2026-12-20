@@ -84,10 +84,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.86.0"
+VERSION = "6.87.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.7.7"
+FLOODGUARD_VERSION = "1.8.0"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -272,6 +272,10 @@ SETTINGS_META: list[dict] = [
      "risk": "Lower = a flood is squeezed harder, but more genuine traffic from further away misses this repeater while it lasts. Higher = gentler, but a flood with short routes isn't contained.",
      "label": "Never limit flood packets to fewer hops than",
      "help": "FloodGuard starts just above the longest routes it normally hears and tightens two hops at a time while the radio stays busy, but never below this."},
+    {"key": "flood_message_extra_hops", "group": "FloodGuard", "type": "int", "unit": "hops", "min": 0, "max": 16,
+     "risk": "More hops = more channel messages from far away reach this repeater while the busy limit is on, so it takes a little more of the airtime. The limits for adverts and other flood packets are unchanged, and your own blocks still apply. 0 = off.",
+     "label": "Extra hops for channel messages while the busy limit is on (0 = off)",
+     "help": "The busy limit stops all flood packets that have come a set number of hops, and on a repeater that is always busy that cuts off real people far away. This lets channel messages come this many hops further than other flood packets. The FloodGuard page shows how many it would have saved."},
     {"key": "flood_calm_minutes", "group": "FloodGuard", "type": "int", "min": 2, "max": 120, "unit": "min",
      "risk": "Shorter = genuine long-distance traffic comes back sooner, but a flood that pauses and restarts gets a few minutes through each time. Longer = steadier during on-off floods.",
      "label": "Lift once the radio has been quiet for",
@@ -809,6 +813,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "floodguard": True,                   # on, but only counts until it has learnt this mesh (FG_LEARN_DAYS)
     "flood_busy_percent": 15,
     "flood_hop_floor": 8,
+    "flood_message_extra_hops": 0,        # 0 = off: channel messages get the same busy limit as other flood packets
     "flood_calm_minutes": 10,
     "flood_max_unscoped": 32,             # recommended; a value you saved yourself (including 0) is kept
     "flood_max_advert": 8,
@@ -4849,7 +4854,14 @@ class SpamGuard:
     FG_RULE_RE = re.compile(r"^Policy blocked packet \(rule (\d+)")
 
     def fg_rule_ids(self) -> set:
-        return {self.rule_ids[k] for k in ("flood:limit", "flood:unscoped", "flood:advert") if k in self.rule_ids}
+        return {self.rule_ids[k] for k in ("flood:limit", "flood:limit-msg", "flood:unscoped", "flood:advert") if k in self.rule_ids}
+
+    def fg_msg_extra(self) -> int:
+        """Extra hops channel messages get before the busy limit applies to them (0 = the same limit as everything else)."""
+        try:
+            return max(0, min(16, int(self.cfg.get("flood_message_extra_hops") or 0)))
+        except (TypeError, ValueError):
+            return 0
 
     def fg_over(self, hops: int, ptype: int, route: int) -> bool:
         """Whether one of FloodGuard's rules, as they stand now, covers a flood packet."""
@@ -4857,6 +4869,8 @@ class SpamGuard:
         if not c.get("floodguard"):
             return False
         lim = self.fg.get("limit")
+        if lim and ptype == PAYLOAD_TYPE_GRP_TXT:
+            lim += self.fg_msg_extra()
         u, a = int(c.get("flood_max_unscoped") or 0), int(c.get("flood_max_advert") or 0)
         return bool((lim and hops >= lim) or (u and route == ROUTE_FLOOD and hops >= u)
                     or (a and ptype == PAYLOAD_TYPE_ADVERT and hops >= a))
@@ -4944,12 +4958,19 @@ class SpamGuard:
             h["fs"] = round(h.get("fs", 0) + ms)
             hp = h.setdefault("fhp", {})   # how far the stopped packets had come, kept so a later version can replay the limit
             hp[str(min(hops, 15))] = hp.get(str(min(hops, 15)), 0) + 1
-            why = {self.rule_ids.get(f"flood:{k}"): n for k, n in (("limit", "fcl"), ("unscoped", "fcu"), ("advert", "fca"))}.get(int(m.group(1)))
+            why = {self.rule_ids.get(f"flood:{k}"): n for k, n in (("limit", "fcl"), ("limit-msg", "fcl"), ("unscoped", "fcu"), ("advert", "fca"))}.get(int(m.group(1)))
             if why:   # hours counted before 6.19 only have the total
                 h[why] = h.get(why, 0) + 1
             if why == "fcl":   # the busy limit alone, kept apart: a what-if about the busy level must not count other stops
                 hl = h.setdefault("fhpl", {})
                 hl[str(min(hops, 15))] = hl.get(str(min(hops, 15)), 0) + 1
+                lim_now = int(self.fg.get("limit") or 0)
+                if ptype == PAYLOAD_TYPE_GRP_TXT and lim_now and hops >= lim_now:
+                    # channel messages the busy limit stopped, by how many hops past the base limit they had come
+                    # (counts only), so the page can say how many extra hops would have saved
+                    mo = h.setdefault("fmo", {})
+                    ok_ = str(min(hops - lim_now, 16))
+                    mo[ok_] = mo.get(ok_, 0) + 1
             path = parse_path(p.get("original_path"))
             if path:   # the first repeater on the route: where the flood came into the mesh
                 fh = h.setdefault("fh", {})
@@ -4962,6 +4983,9 @@ class SpamGuard:
                         f2[k2] = f2.get(k2, 0) + 1
         elif flood and sent and not local and self.fg_over(hops, ptype, route):
             h["fx"] = h.get("fx", 0) + 1   # over a limit but passed on: Monitor, or before the rule landed
+        elif flood and sent and not local and ptype == PAYLOAD_TYPE_GRP_TXT and self.fg.get("limit") and self.fg_msg_extra() \
+                and int(self.fg["limit"]) <= hops < int(self.fg["limit"]) + self.fg_msg_extra():
+            h["fmp"] = h.get("fmp", 0) + 1   # a channel message passed on only because of its extra hops
         if flood and not local:
             # Learnt only once it's clear the radio wasn't flooded at the time (see fg_decide).
             self._hop_pending.append((ts, hour, hops, ptype == PAYLOAD_TYPE_ADVERT))
@@ -5225,6 +5249,7 @@ class SpamGuard:
                  # numbers only, like the rest of this record: the page names the way in, the log does not
                  "top_way_in_share": (self.fg_understanding(now)["entry"] or [{}])[0].get("share"),
                  "thin_data": bool(self.fg_understanding(now)["warning"]),
+                 "messages_over_by": {str(r["extra"]): r["saves"] for r in self.fg_message_table(now)["rows"]},
                  "stopped_by_hops": dict(sorted(by_hops.items(), key=lambda kv: int(kv[0]))),
                  "stopped_by_hops_all_limits": dict(sorted(by_hops_all.items(), key=lambda kv: int(kv[0])))})
 
@@ -5578,6 +5603,34 @@ class SpamGuard:
                          "unknown_in_left_alone_hours": sum(h[3] for h in left)})
         return {"hours": len(hrs), "rows": rows, "basis": "hourly record, last 7 days; not packet by packet"}
 
+    FG_MSG_EXTRAS = (2, 4, 6, 8, 12, 16)
+
+    def fg_message_table(self, now: Optional[float] = None) -> dict:
+        """Channel messages the busy limit stopped in the last 7 days, and how many of them N extra hops would have let
+        through (counts only, from the hourly record). 'passed' is the messages let through now only because of the extra hops."""
+        now = now or time.time()
+        cut = now - 7 * 86400
+        over: collections.Counter = collections.Counter()
+        passed = 0
+        for k, v in self.hist.items():
+            if int(k) >= cut:
+                for o, n in (v.get("fmo") or {}).items():
+                    over[int(o)] += int(n)
+                passed += int(v.get("fmp") or 0)
+        total = sum(over.values())
+        return {"extra": self.fg_msg_extra(), "stopped": total, "passed": passed,
+                "rows": [{"extra": b, "saves": sum(n for o, n in over.items() if o < b)} for b in self.FG_MSG_EXTRAS],
+                "basis": "hourly record, last 7 days; channel messages only, counts only"}
+
+    def fg_always_busy(self, now: Optional[float] = None, table: Optional[dict] = None) -> bool:
+        """True when, hour after hour, the radio has been at or over every busy level this repeater could learn: the
+        limit then never gets a calm spell to lift, and no level up to the site ceiling would change that."""
+        t = table or self.fg_level_table(now)
+        if t["hours"] < 48:
+            return False
+        rows = [r for r in t["rows"] if r["level"] <= self.BUSY_SITE_CEILING]
+        return bool(rows) and all(r["hours_over"] >= t["hours"] for r in rows)
+
     def fg_baseline(self, now: Optional[float] = None) -> dict:
         """Is the radio busier than usual for this hour of the week? Observation only, with a minimum of data:
         too few ordinary hours on record and it says so instead of guessing."""
@@ -5599,6 +5652,7 @@ class SpamGuard:
         c, f = self.cfg, self.fg
         reach = self.fg_reach()
         ls = float(f.get("learn_start") or 0)
+        lv = self.fg_level_table() if c.get("floodguard") else None
         return {"enabled": bool(c.get("floodguard")), "radio_known": bool(self.airtime_ms(40)),
                 "learning": bool(c.get("floodguard")) and (not f.get("ready") or bool(f.get("relearn"))),
                 "relearning": bool(f.get("relearn")),
@@ -5623,7 +5677,8 @@ class SpamGuard:
                 "understanding": self.fg_understanding() if c.get("floodguard") else None,
                 "oh_adverts": getattr(self, "oh_adverts", None),
                 "baseline": self.fg_baseline() if c.get("floodguard") else None,
-                "levels": self.fg_level_table() if c.get("floodguard") else None}
+                "levels": lv, "messages": self.fg_message_table() if c.get("floodguard") else None,
+                "always_busy": self.fg_always_busy(table=lv) if c.get("floodguard") and lv else False}
 
     MIX_FAMILIES = (("repeats", "Repeated messages", ("repeat", "slowrepeat", "replay", "dedupe")),
                     ("campaigns", "Campaigns and links", ("campaign", "links", "sense")),
@@ -13746,7 +13801,18 @@ class SpamGuard:
                 return v, prot
             return max(v, FG_AUTO_KEYS[key][1]), prot
         lim = self.fg.get("limit")
-        if lim:
+        extra = self.fg_msg_extra()
+        if lim and extra:
+            # Channel messages get their own, longer limit; every other kind of flood packet keeps the busy limit.
+            rules.append({"id": self._rid("flood:limit"), "name": f"{RULE_PREFIX}flood-limit (floodguard, {lim}+ hops, not channel messages)",
+                          "enabled": True, "if": {"all": [flood, {"field": "payload_type", "op": "not_equals", "value": PAYLOAD_TYPE_GRP_TXT},
+                                                          {"field": "hop_count", "op": "gte", "value": int(lim)}]},
+                          "then": {"action": act}})
+            rules.append({"id": self._rid("flood:limit-msg"), "name": f"{RULE_PREFIX}flood-limit-messages (floodguard, {int(lim) + extra}+ hops)",
+                          "enabled": True, "if": {"all": [flood, {"field": "payload_type", "op": "equals", "value": PAYLOAD_TYPE_GRP_TXT},
+                                                          {"field": "hop_count", "op": "gte", "value": int(lim) + extra}]},
+                          "then": {"action": act}})
+        elif lim:
             rules.append({"id": self._rid("flood:limit"), "name": f"{RULE_PREFIX}flood-limit (floodguard, {lim}+ hops)",
                           "enabled": True, "if": {"all": [flood, {"field": "hop_count", "op": "gte", "value": int(lim)}]},
                           "then": {"action": act}})
