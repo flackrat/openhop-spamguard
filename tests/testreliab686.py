@@ -300,4 +300,25 @@ check("record_ms" not in json.dumps(g.state_dict(), default=str) and "record_tim
 check(g.health().get("record_timings") == g.record_timings() or "record_timings" in g.health(), "health carries them for the Diagnostics page")
 d = json.dumps(g.diagnostics(), default=str)
 check("record_timings" in d and "Qx" not in d, "the diagnostics copy carries timings and no names")
+
+# 17. a name you trusted on a channel is not listed for review again because of look-alike letters or an odd look
+g = guard(mock(), floodguard=False); g.apply_settings({"mode": "protect"})
+row = {"sender": "Qlook\u0405 Q", "channel": "Public", "obfuscated": True, "random": False, "known": False, "caught_by": None, "campaign_senders": 0, "text": "Morning all"}
+check(g._q_classify(dict(row, trusted_here=False))[0] == "letthrough", "an untrusted look-alike name is still listed for a look")
+check(g._q_classify(dict(row, trusted_here=True))[0] == "genuine", "the same name, trusted on this channel, passes as normal")
+check(g._q_classify(dict(row, trusted_here=True, random=True, obfuscated=False))[0] == "genuine", "an odd-looking name you trusted passes too")
+check(g._q_classify(dict(row, trusted_here=True, campaign_senders=4, text="see the market on Saturday morning"))[0] == "letthrough", "but trust does not hide the same message arriving from several names")
+check(g._q_classify(dict(row, trusted_here=True, caught_by="k"))[0] != "genuine", "and a message that was actually caught is unaffected")
+# end to end: the name is listed until you answer once, then not again on that channel
+m = mock(); g = guard(m, known_min_msgs=1); g.apply_settings({"mode": "protect"})
+nm = "Q\u0405te\u0435N Q"
+m.add(nm, "Morning all", ["4C"], ago=300); cycle(g)
+rows1, _ = g._q_rows(1)
+c1 = [g._q_classify(r)[0] for r in rows1 if r.get("sender") == nm]
+g.trust_on.setdefault(nm, {})["Public"] = real()
+m.add(nm, "Morning everyone", ["4C"], ago=100); cycle(g)
+rows2, _ = g._q_rows(1)
+c2 = [g._q_classify(r)[0] for r in rows2 if r.get("sender") == nm]
+check(c1 and c1[0] == "letthrough", f"first message is listed ({c1})")
+check(c2 and c2[-1] == "genuine", f"after you trust it the next message is not listed ({c2})")
 print(f"{ok} passed, {fail} failed")

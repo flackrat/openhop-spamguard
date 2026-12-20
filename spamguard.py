@@ -7159,6 +7159,9 @@ class SpamGuard:
             if self.cfg.get("newcomer_quiet") and int(m.get("way_known") or 0) >= 1 and int(m.get("new_via") or 99) < 2 \
                     and not URL.search(text) and not WEB_ADDRESS.search(text):
                 return "genuine", self.Q_UNLISTED_NEW + " that came in the way people SpamGuard knows come in. Passed on as normal"
+        if spammy and not m.get("known") and m.get("trusted_here") and self._camp_n(m) < 2:
+            # You have said this name is fine on this channel: look-alike letters or an odd-looking name are not listed again
+            return "genuine", "A name you trusted on this channel. Passed on as normal"
         if spammy and not m.get("known"):
             why = ("Hidden or look-alike characters in the name" if m.get("obfuscated")
                    else "The same message as other names" if self._camp_n(m) >= 2
@@ -7182,7 +7185,7 @@ class SpamGuard:
                     cc = self.clusters.get(e.campaign) if e.campaign is not None else None
                     rows.append({"ts": e.ts, "packet": e.packet, "sender": e.sender, "text": e.text, "path": list(e.path),
                                  "channel": e.channel, "random": e.random, "obfuscated": e.obfuscated,
-                                 "known": self.is_known(e.sender), "campaign_senders": len(cc["senders"]) if cc else 0,
+                                 "known": self.is_known(e.sender), "trusted_here": self.trusted_here(e.sender, e.channel), "campaign_senders": len(cc["senders"]) if cc else 0,
                                  "identity": self.identity_of(e),
                                  "caught_by": e.matched, "caught_kind": b["kind"] if b else None,
                                  "caught_source": b.get("source") if b else None, "own": self.is_own(e), "machine": e.machine,
