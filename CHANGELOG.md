@@ -27,7 +27,7 @@ A reliability release. No change to what is caught or held.
 - Seasonal and festive greetings (Christmas, New Year, Easter, Eid, Diwali, Hanukkah, birthdays and more) count as greetings.
 - A plain greeting or thanks, or a greeting with a short tag, sent twice by the same person is no longer held as a double send.
 - The live work card ignores an older answer that arrives late, and says "at least" when its record is too short.
-- A name written with look-alike letters is trusted on every channel after one Not spam answer, since people keep the same name everywhere.
+- A look-alike name you answered Not spam for is not listed for review again on any channel. Trust stays on the channel it was given on.
 - A name you have trusted on a channel is no longer listed for review again because of look-alike letters in its name.
 - Diagnostics shows how long the notes and work-card views take (last 20, kept in memory only).
 - More tests for the new record and its endpoints.

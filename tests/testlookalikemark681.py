@@ -17,10 +17,10 @@ def fine(sender, pk, trust=None):
     if trust: b["trust"] = trust
     return g.give_verdict(b)
 r = fine(NAME, "p1")
-check(r.get("ok") and NAME in g.allow_senders, "one fine mark trusts that spelling: %s" % r.get("message"))
+check(r.get("ok") and g.trusted_here(NAME, "Public"), "one fine mark trusts that spelling: %s" % r.get("message"))
 check("offer_trust" not in r, "no separate offer is needed")
 check("\u0405tu\u0415Q8" not in g.trust_on and CLEAN not in g.trust_on, "other spellings are not trusted")
-check(g.is_known(NAME), "the name now passes as known")
+check(g.trusted_here(NAME, "Public"), "the name now passes as known")
 r2 = fine("Pat Lane", "p2"); check("Pat Lane" not in g.allow_senders, "an ordinary name is not trusted by a mark alone")
 m2 = mock(); g2 = guard(m2, floodguard=False); g2.apply_settings({"mode": "protect"})
 r3 = g2.give_verdict({"verdict": "not_spam", "sender": NAME, "text": "evening all", "path": ["07"], "packet": "q1", "channel": "Public", "status": "genuine", "trust": "none", "confirm": True})
