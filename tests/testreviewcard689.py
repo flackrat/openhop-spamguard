@@ -21,4 +21,16 @@ check("Qb" not in json.dumps([r.get("seen") for r in rows]) and all(set((r["seen
 check(g._sender_seen("?") is None and g._sender_seen("") is None and g._sender_seen("Qnobody Qx") is None, "R5 an unknown or missing name has none")
 ui = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui.html")).read()
 check("Name as sent, not verified" in ui and "r.seen.msgs" in ui, "R6 the card says the name is not verified and shows the counts")
+# carried-over trust shows on the People page; catching up shows in health; retired helpers are gone
+g.trust_events.append({"sender": "Qh00001 Qx", "channel": "Public", "ts": time.time() - 9000, "how": "channel", "packet": "", "revoked": None, "why": None, "carried": True, "reason": "unknown"})
+rowsp = g.people({"limit": 50})["rows"] if isinstance(g.people({"limit": 50}), dict) and "rows" in g.people({"limit": 50}) else []
+pp = [r for r in rowsp if r["name"] == "Qh00001 Qx"]
+check(pp and pp[0].get("carried") is True and all(r.get("carried") is False for r in rowsp if r["name"] != "Qh00001 Qx"), "R7 trust carried over from an older version is flagged")
+g.trust_events[-1]["revoked"] = time.time()
+check(not any(r.get("carried") for r in g.people({"limit": 50})["rows"]), "R8 and not once it has been ended")
+g.__dict__["_gaps"] = [[time.time() - 600, time.time() - 60, 0]]
+cu = g.health()["catch_up"]
+check(cu["waiting"] == 1 and 500 <= cu["waiting_s"] <= 560, f"R9 health says how much is still to read ({cu})")
+check("Catching up on older packets" in ui and 'aria-label="Channel volume"' in ui and "Carried over" in ui, "R10 the page shows the note, the tag and the label")
+check(not hasattr(g, "route_status") and not hasattr(g, "route_check_plan"), "R11 the retired route helpers are gone")
 print(f"testreviewcard689: {ok} ok, {fail} failed"); sys.exit(1 if fail else 0)

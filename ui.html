@@ -1532,6 +1532,7 @@ function renderTop(d){
   else if(d.paused){ h1="Paused. Nothing is being blocked."; sub="SpamGuard is still watching. Press Monitor or Protect to carry on."; }
   else if(d.mode==="monitor"){ h1=n?`Watching only. ${n} message${plural} would have been stopped today.`:"Watching only. No spam spotted in the last 24 hours."; sub="Nothing is blocked in Monitor mode. Check the messages below, then switch to Protect."; }
   else { h1=n?`Protecting your repeater. ${n} spam message${plural} stopped in the last 24 hours.`:"Protecting your repeater. No spam in the last 24 hours."; sub=`Last spam ${ago(sm.last_catch)}. ${sm.active_blocks} active block${sm.active_blocks===1?"":"s"}.`; }
+  { const cu=d.health&&d.health.catch_up; if(cu&&cu.waiting){ const m=Math.max(1,Math.round(cu.waiting_s/60)); sub+=` Catching up on older packets: about ${m} minute${m===1?"":"s"} of them still to read.`; } }
   { const g=d.newname_guard; if(g&&d.health.ok){
       const held=(g.channels||[]).filter(x=>x.held_minutes!=null);
       if(g.mode==="off") sub+=" The new-names hold is off.";
@@ -2082,7 +2083,7 @@ function chdHtml(d){
     return h; }
   return chdVol(d); }
 function chdVol(d){
-  let h=`<div class="chd-tiles"><div><b>${fmtN(d.d1)}</b><span>in the last day, about ${d.per_hour_now} an hour</span></div><div><b>${fmtN(d.busiest_hour)}</b><span>busiest hour</span></div><div><b>${fmtN(d.busiest_minute)}</b><span>busiest minute</span></div><div><b>${d.copies_each==null?"–":d.copies_each}</b><span>receptions for each message</span></div></div>`;
+  let h=`<div class="chd-tiles" role="group" aria-label="Channel volume"><div><b>${fmtN(d.d1)}</b><span>in the last day, about ${d.per_hour_now} an hour</span></div><div><b>${fmtN(d.busiest_hour)}</b><span>busiest hour</span></div><div><b>${fmtN(d.busiest_minute)}</b><span>busiest minute</span></div><div><b>${d.copies_each==null?"–":d.copies_each}</b><span>receptions for each message</span></div></div>`;
   h+=chdBars(d.series||[]);
   const o=d.onset||{};
   h+=`<h4>When</h4><p class="explain">First counted ${esc(chdDay(o.first))}${o.ramp_days==null?"":o.ramp_days===0?", and busy from that day":`, and about ${o.ramp_days} ${o.ramp_days===1?"day":"days"} later it reached half its usual day`}. Last heard ${esc(ago(o.last))}.</p>`;
@@ -2205,7 +2206,7 @@ function pplRender(){
   $("#pplList").innerHTML=PPL.rows.map(p=>{ const [tt,tc]=p.trusted_on&&p.trusted_on.length&&!p.trusted?["Trusted on "+p.trusted_on.join(", "),"ok"]:(PPL_TAG[p.standing]||PPL_TAG.learning), w=p.watch;
     const line=PPL.show==="new"?[p.first?"first heard "+ago(p.first):"", `${fmtN(p.msgs||0)} message${p.msgs===1?"":"s"}`, p.last_route?"came in via "+p.last_route.split(">").slice(0,2).map(code).join(">"):"", p.last?"last "+ago(p.last):""].filter(Boolean).join(" · ")
       :[p.usual.length?"Usually via "+p.usual.map(code).join(", "):"", (p.on_channels||[]).length>1?"on "+p.on_channels.map(x=>esc(x[0])+" ("+fmtN(x[1])+")").join(", "):"", p.last?"heard "+ago(p.last):(p.trusted?"added by you":"")].filter(Boolean).join(" · ");
-    return `<li><details ${PPL.open===p.name?"open":""} data-pn="${esc(p.name)}"><summary><span class="what">${esc(p.name)}<span class="tag ${tc}">${tt}</span>${p.copies&&p.copies.red?"<span class='tag stop'>Name copied</span>":""}${p.quiet?"<span class='tag plain'>not heard lately</span>":""}${p.bot?"<span class='tag plain' title='Posts the same message to Public and other channels at set times'>Scheduled bot</span>":""}${p.device&&p.device.devices>1?"<span class='tag plain'>more than one device</span>":""}</span>
+    return `<li><details ${PPL.open===p.name?"open":""} data-pn="${esc(p.name)}"><summary><span class="what">${esc(p.name)}<span class="tag ${tc}">${tt}</span>${p.carried?"<span class='tag plain' title='Trusted by an earlier version. The reason was not recorded.'>Carried over</span>":""}${p.copies&&p.copies.red?"<span class='tag stop'>Name copied</span>":""}${p.quiet?"<span class='tag plain'>not heard lately</span>":""}${p.bot?"<span class='tag plain' title='Posts the same message to Public and other channels at set times'>Scheduled bot</span>":""}${p.device&&p.device.devices>1?"<span class='tag plain'>more than one device</span>":""}</span>
       <span class="why">${line}</span>
       ${p.route&&p.route.level!=="grey"&&p.route.level!=="green"?`<span class="ppl-warn" role="note"><b>${p.route.level==="red"?"Probably a copy":"Check the route"}.</b> ${esc(p.route.level==="red"?p.route.signs.join(". "):p.route.why)}.</span>`:""}
       ${p.warmth?warmBar(p.warmth):""}

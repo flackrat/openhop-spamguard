@@ -6764,52 +6764,6 @@ class SpamGuard:
     ROUTE_CHECK_BUSY = 10.0        # never while the radio is busy for this percent of the time or more
     ROUTE_CHECK_AGAIN = 7 * 86400  # each repeater and neighbour pair is checked at most once a week
 
-    def route_check_plan(self) -> list:
-        """Traces worth sending: for spam areas whose first code is shared or looks made up, each repeater using
-        that code (heard here) against each repeater the spam was handed to. The trace follows the spam's own route
-        out from here, names the one repeater to test by 4 bytes of its key (so repeaters sharing a code can't
-        answer for it), and comes back the same way. Only routes whose every repeater is known can be checked."""
-        ent = (self.__dict__.get("_geo") or {}).get("ent") or {}
-        learned = self._learned()
-        done = self.__dict__.get("probe_results") or {}
-        now = time.time()
-        plan = []
-        for e in ent.get("entries") or []:
-            cc = e.get("code_check") or {}
-            if e.get("kind") != "area" or not cc or cc.get("verdict") == "next":
-                continue
-            code = str(e.get("code") or "").upper()
-            keys = sorted({k.upper() for k, t in list(self.node_ids.items()) if t > now - self.NODE_ID_WINDOW and k.upper().startswith(code)}
-                          | {k.partition("|")[0].upper() for k in self.adv_routes if k.upper().startswith(code)})
-            for rt in e.get("routes") or []:
-                path = [h.upper() for h in str(rt.get("path") or "").split(">")]
-                if len(path) < 2:
-                    continue
-                back = []
-                for i in range(1, len(path)):
-                    r = learned.get((path[i], path[i + 1] if i + 1 < len(path) else "ME"))
-                    if not r:
-                        back = None
-                        break
-                    back.append(str(r["key"]).upper())
-                if not back:
-                    continue
-                out = list(reversed(back))          # from this repeater's neighbour out to the second repeater
-                for k in keys:
-                    if len(k) < 8:
-                        continue
-                    pair = f"{k[:8]}>{path[1]}"
-                    if pair in done and now - done[pair].get("ts", 0) < self.ROUTE_CHECK_AGAIN:
-                        continue
-                    plan.append({"pair": pair, "key": k, "next": path[1], "code": code,
-                                 "path": [h[:8] for h in out + [k] + back]})
-        seen, uniq = set(), []
-        for p in plan:
-            if p["pair"] not in seen:
-                seen.add(p["pair"])
-                uniq.append(p)
-        return uniq[:20]
-
     def route_check_step(self, now: Optional[float] = None) -> None:
         """Retired in 6.66.0: SpamGuard never sends route traces, whatever an older version had saved. Earlier
         results are kept and still shown on the map."""
@@ -8920,42 +8874,6 @@ class SpamGuard:
         last = str(path[-1]).upper()
         return any(last == h or hops_related(last, h) for h in self.neighbours)
 
-    def route_status(self, name: str) -> dict:
-        """Green, amber or red for the route this name was last heard by, with the reasons in words. Grey when
-        there isn't enough history to judge. A guide only: nothing is held because of it."""
-        lf = self.last_full.get(name)
-        ways = self.usual_ways(name)
-        if not lf or not ways:
-            return {"level": "grey", "why": "Not enough heard from this name to judge its route", "signs": []}
-        if lf[3]:
-            return {"level": "green", "why": "Signed by the key you tied to this name", "signs": []}
-        path = lf[1]
-        signs = []
-        first = path[0] if path else ""
-        d = self.dirs.get(self.name_family(name))
-        if d and d["n"] >= self.DIR_MIN and len(path) >= 3:
-            if any(self._hop_in(h, d["bad"]) for h in path[:3]):
-                signs.append("It came the same way as a copy of this name")
-            if not any(self._hop_in(h, d["h"]) for h in path[1:self.DIR_HOPS]):
-                signs.append("It came from a direction this name's messages don't normally come from")
-        elif first and not any(first == h or hops_related(first, h) for h in ways):
-            signs.append("It came in by a way this name doesn't normally use")
-        nb = self.last_hop_neighbour(path)
-        if nb is False:
-            signs.append("Its last repeater isn't one your node hears directly, so the start of the route is probably made up")
-        elif nb and lf[2] is not None:
-            last = str(path[-1]).upper()
-            ref = next((v["rssi"] for h, v in self.neighbours.items() if last == h or hops_related(last, h)), None)
-            if isinstance(ref, (int, float)) and abs(lf[2] - ref) >= self.SIGNAL_OFF_DB:
-                signs.append("The signal is unlike that repeater's usual, so it may be a different transmitter")
-        rh = self.route_history(path, who=name)
-        if rh and rh["spam"] + rh["spoof"] >= 2 and rh["known"] == 0:
-            signs.append(f"Other unknown names sent spam by the same route this week ({rh['spam'] + rh['spoof']}), and no known people use it")
-        level = "green" if not signs else "amber" if len(signs) == 1 else "red"
-        why = {"green": "Nothing about the route looks wrong", "amber": signs[0] if signs else "",
-               "red": "Probably a copy. " + ". ".join(signs)}[level]
-        return {"level": level, "why": why, "signs": signs}
-
     def hold_copy(self, sender: str, hop: str, channel, reason: str) -> str:
         """Hold a known name from one repeater for a week, leaving the real person alone everywhere else."""
         ch = channel if channel in self.cfg["channels"] or channel == ALL_CHANNELS else "Public"
@@ -9201,6 +9119,7 @@ class SpamGuard:
         out = []
         chg = self._changes(now)
         mc_n: dict = {}
+        carried = {ev.get("sender") for ev in self.trust_events if ev.get("carried") and not ev.get("revoked")}
         for n, v, st, quiet, _heat in rows[offset:offset + limit]:
             st2, why = self.standing(n)
             hm = self.homes.get(n) or {}
@@ -9221,7 +9140,7 @@ class SpamGuard:
                         "bot": bool(((self.__dict__.get("bot_casts") or {}).get(n) or {}).get("tagged")),
                         "bot_why": self.bot_why(n),
                         "history": self.stage_history(n),
-                        "known": self.is_known(n), "trusted": n in self.allow_senders,
+                        "known": self.is_known(n), "trusted": n in self.allow_senders, "carried": n in carried,
                         "trusted_on": sorted(self.trust_on.get(n) or ()) if n not in self.allow_senders else [],
                         "on_channels": sorted(([c, w[n][1]] for c, w in self.chan_who.items() if n in w), key=lambda x: -x[1])[:4],
                         "marks": self._marks_of(n), "progress": self._known_progress(n, v, now) if st == "learning" else None,
