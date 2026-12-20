@@ -14389,7 +14389,7 @@ class SpamGuard:
     CURSOR_AHEAD = 60
     HISTORY_MAX = 20000   # names remembered from the last day (a flood of made-up names can't grow it further)
 
-    BACKLOG_PAGES = 3        # older pages read per poll, so a big backlog is caught up in steps and the poll stays quick
+    BACKLOG_PAGES = 1        # older pages read per poll, so a big backlog is caught up in steps and the poll stays quick
     BACKLOG_GAPS = 16        # unread stretches remembered at once
     BACKLOG_TRIES = 20       # failed attempts at one stretch before it is given up
 
