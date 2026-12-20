@@ -390,6 +390,7 @@ body.advanced .stats.adv{display:grid}
 .blk-ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 2px}
 .msg-meta.when{white-space:nowrap}
 
+.tbl-more{display:none}
 /* ---------- phones ---------- */
 @media (max-width:640px){
   .wrap{padding:12px 12px 48px}
@@ -410,6 +411,14 @@ body.advanced .stats.adv{display:grid}
   td[data-label]::before{content:attr(data-label) " ";font-weight:400;color:var(--soft);font-size:0.78125rem}
   td.lead-cell{font-weight:600;padding-bottom:4px}
   td.act-cell{padding-top:6px}
+  /* compact phone rows: short facts sit side by side, long ones wrap on their own line */
+  td[data-label]:not(.num):not(.route):not(.msg-text){display:inline-block;width:auto;max-width:100%;margin:0 14px 0 0;vertical-align:top}
+  tr{padding:6px 10px}
+  td{padding:2px 0}
+  td.msg-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+  tr.tr-more{display:none}
+  table.open tr.tr-more{display:block}
+  .tbl-more{display:block;width:100%;margin:2px 0 6px}
   td.act-cell button{min-height:44px}
   td.msg-meta.when{white-space:normal;color:var(--soft)}
   .scroll{overflow:visible}
@@ -2814,7 +2823,16 @@ function labelTables(root){ (root||document).querySelectorAll("table").forEach(t
   const heads=[...hr.children].map(c=>c.tagName==="TH"?c.textContent.trim():"");
   t.querySelectorAll("tr").forEach(r=>{ if(r===hr) return; let i=0; [...r.children].forEach(c=>{ const span=+(c.getAttribute("colspan")||1);
     if(c.tagName==="TD"&&!c.hasAttribute("data-label")&&heads[i]&&!c.classList.contains("lead-cell")&&!c.classList.contains("act-cell")&&r.children.length>1) c.setAttribute("data-label",heads[i]); i+=span; }); }); }); }
-let _lblRaf=0; new MutationObserver(()=>{ if(_lblRaf) return; _lblRaf=requestAnimationFrame(()=>{ _lblRaf=0; labelTables(); }); }).observe(document.body,{childList:true,subtree:true});
+/* Long tables fold on a phone: the first few rows, then a button for the rest (the CSS only acts at phone width). */
+const TBL_KEEP=5;
+function foldTables(){ document.querySelectorAll(".page table[id]").forEach(t=>{ const hr=t.querySelector("tr"); if(!hr||!hr.querySelector("th")) return;
+  const rows=[...t.rows].filter(r=>r!==hr&&!r.querySelector("th")); const many=rows.length>TBL_KEEP+2; const host=t.closest(".scroll")||t; let b=host.nextElementSibling; b=b&&b.classList&&b.classList.contains("tbl-more")&&b.dataset.for===t.id?b:null;
+  rows.forEach((r,i)=>{ const more=many&&i>=TBL_KEEP; if(r.classList.contains("tr-more")!==more) r.classList.toggle("tr-more",more); });
+  if(!many){ if(b) b.remove(); return; }
+  if(!b){ b=document.createElement("button"); b.type="button"; b.className="quiet tbl-more"; b.dataset.for=t.id; b.setAttribute("aria-controls",t.id); host.after(b);
+    b.addEventListener("click",()=>{ const o=t.classList.toggle("open"); b.setAttribute("aria-expanded",o?"true":"false"); b.textContent=o?"Show fewer":"Show all "+b.dataset.n; }); }
+  const o=t.classList.contains("open"); const txt=o?"Show fewer":"Show all "+rows.length; b.dataset.n=rows.length; if(b.textContent!==txt) b.textContent=txt; if(b.getAttribute("aria-expanded")!==(o?"true":"false")) b.setAttribute("aria-expanded",o?"true":"false"); }); }
+let _lblRaf=0; new MutationObserver(()=>{ if(_lblRaf) return; _lblRaf=requestAnimationFrame(()=>{ _lblRaf=0; labelTables(); foldTables(); }); }).observe(document.body,{childList:true,subtree:true});
 /* ---------- menu and pages ---------- */
 const isDark=()=>{ const t=document.documentElement.dataset.theme; return t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches); };
 const reduceMotion=()=>document.documentElement.dataset.motion==="reduce"||matchMedia("(prefers-reduced-motion: reduce)").matches;
