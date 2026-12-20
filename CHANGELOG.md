@@ -24,6 +24,7 @@ The detail is below, newest first. In short:
 - People: names trusted by an earlier version show a "Carried over" tag.
 - Smaller code: unused route helpers removed; the new channel panel is labelled for screen readers.
 - Answering: each message now says its name is as sent and not verified, and how many messages SpamGuard has heard under that name, on how many channels and when. "Everything from this name" is offered for any name heard more than once.
+- A malformed packet row from openHop no longer stops a poll.
 
 ## v6.88.0
 

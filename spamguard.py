@@ -14320,7 +14320,12 @@ class SpamGuard:
 
     @staticmethod
     def _row_key(p):
-        return p.get("id") if p.get("id") is not None else (p.get("packet_hash"), p.get("timestamp"))
+        k = p.get("id") if p.get("id") is not None else (p.get("packet_hash"), p.get("timestamp"))
+        try:
+            hash(k)
+            return k
+        except TypeError:   # a malformed row (a list or object where a value belongs) must not stop the poll
+            return repr(k)
 
     def _skip_note(self, why: str, since: float, until: float) -> None:
         """One page note per kind of skipped stretch, with how long it was."""
