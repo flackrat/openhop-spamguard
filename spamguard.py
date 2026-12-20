@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.87.0"
+VERSION = "6.88.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.8.0"
@@ -14389,6 +14389,64 @@ class SpamGuard:
     CURSOR_AHEAD = 60
     HISTORY_MAX = 20000   # names remembered from the last day (a flood of made-up names can't grow it further)
 
+    BACKLOG_PAGES = 3        # older pages read per poll, so a big backlog is caught up in steps and the poll stays quick
+    BACKLOG_GAPS = 16        # unread stretches remembered at once
+    BACKLOG_TRIES = 20       # failed attempts at one stretch before it is given up
+
+    @staticmethod
+    def _row_key(p):
+        return p.get("id") if p.get("id") is not None else (p.get("packet_hash"), p.get("timestamp"))
+
+    def _catch_up(self, packets: list, since: float, limit: int) -> list:
+        """openHop lists the newest packets first and then applies the limit, so a page that comes back full may have
+        left older ones behind. The unread stretch is remembered and read, a few pages per poll, newest first, until
+        a page comes back short. A stretch that fails stays on the list and is tried again; nothing is skipped.
+        (A full page ends at its oldest timestamp, which the next request includes, so a later page is never empty
+        unless something went wrong.)"""
+        gaps = self.__dict__.setdefault("_gaps", [])
+        out = list(packets)
+        if len(packets) >= limit:
+            stamps = [_num(p.get("timestamp")) for p in packets if isinstance(p, dict)]
+            stamps = [t for t in stamps if t]
+            if stamps and since < min(stamps):
+                gaps.insert(0, [since, min(stamps), 0])
+                del gaps[self.BACKLOG_GAPS:]
+        budget = self.BACKLOG_PAGES
+        seen = {self._row_key(p) for p in out if isinstance(p, dict)}
+        for gap in list(gaps):
+            while budget > 0:
+                budget -= 1
+                try:
+                    res = self._api("GET", f"/api/filtered_packets?start_timestamp={gap[0]:.3f}&end_timestamp={gap[1]!r}&limit={limit}")
+                    rows = res.get("data", []) if isinstance(res, dict) else res
+                    rows = [r for r in (rows or []) if isinstance(r, dict)]
+                    if not rows:
+                        raise RuntimeError("an older page came back empty")
+                except Exception as e:
+                    gap[2] += 1
+                    log.info("Reading older packets failed (%s); trying again next time", e)
+                    if gap[2] >= self.BACKLOG_TRIES:
+                        gaps.remove(gap)
+                        log.warning("Gave up on one stretch of older packets after %d tries", gap[2])
+                    budget = 0
+                    break
+                gap[2] = 0
+                new = [r for r in rows if self._row_key(r) not in seen]
+                seen.update(self._row_key(r) for r in new)
+                out.extend(new)
+                low = min((_num(r.get("timestamp")) or gap[1]) for r in rows)
+                if len(rows) < limit or low <= gap[0]:
+                    gaps.remove(gap)           # a short page: nothing older is left in this stretch
+                    break
+                if not new or low >= gap[1]:
+                    gaps.remove(gap)           # a whole page at one timestamp: it cannot be read past
+                    log.warning("A full page of packets shares one timestamp; not read past it")
+                    break
+                gap[1] = low
+            if budget <= 0:
+                break
+        return out
+
     def fetch_packets(self) -> list:
         """Ask openHop only for packets newer than the newest one already seen (usually a handful),
         instead of its 500 most recent every few seconds. The query is ordered and bounded by time
@@ -14409,7 +14467,7 @@ class SpamGuard:
                 if self.use_filtered is None:
                     log.info("Reading only new packets from openHop")
                 self.use_filtered = True
-                packets = packets or []
+                packets = self._catch_up(packets or [], since, limit)
                 self._note_newest(packets)
                 return packets
             except urllib.error.HTTPError as e:
