@@ -91,4 +91,14 @@ t = g.fg_message_table(now + 5)
 check(t["stopped"] - s0 == 4, f"T20 four stopped messages count four ({t['stopped'] - s0})")
 g.fg_observe(pk(14, False, drop=f"Policy blocked packet (rule {rid})"))
 check(g.fg_message_table(now + 6)["stopped"] - s0 == 5, "T21 each new stop adds one")
+# --- missing or unknown types fail to the plain limit, in the rules and in the counting, at several extras
+for ex in (1, 4, 16):
+    m, g = setup(); g.apply_settings({"flood_message_extra_hops": ex}); sync(g)
+    for label, mk in (("no type", lambda h: {"route_type": 1, "hop_count": h, "local_transmission": False}),
+                      ("type None", lambda h: {"route_type": 1, "payload_type": None, "hop_count": h, "local_transmission": False}),
+                      ("type 99", lambda h: {"route_type": 1, "payload_type": 99, "hop_count": h, "local_transmission": False})):
+        got = [PolicyEngine(m.policy["policy_engine"]).evaluate(P(h), mk(h)).action for h in (9, 10, 10 + ex, 10 + ex + 1)]
+        check(got == ["allow", "drop", "drop", "drop"], f"T22 extra {ex}, {label}: stops at the plain limit, never later ({got})")
+    check(g.fg_over(10, -1, 1) and g.fg_over(10, 99, 1) and not g.fg_over(9, -1, 1), f"T23 extra {ex}: the hourly record attributes missing and unknown types to the plain limit, as the rules do")
+    check(not g.fg_over(10, 5, 1) and g.fg_over(10 + ex, 5, 1), f"T24 extra {ex}: and channel messages to the longer one")
 print("testfgextra687: %d ok, %d failed" % (ok, fail)); sys.exit(1 if fail else 0)

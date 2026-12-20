@@ -13776,8 +13776,9 @@ class SpamGuard:
                           "enabled": True, "if": {"all": [flood, {"field": "payload_type", "op": "not_equals", "value": PAYLOAD_TYPE_GRP_TXT},
                                                           {"field": "hop_count", "op": "gte", "value": int(lim)}]},
                           "then": {"action": act}})
-            # Not tied to a packet type on purpose: if a packet's type were ever missing it still stops at the longer
-            # limit, so the extra hops can only ever lengthen the limit for channel messages and never remove it.
+            # Not tied to a packet type on purpose, so extra hops can only lengthen the limit for channel messages and never
+            # remove it. The rule above matches "not a channel message", which includes a missing or unknown type, so
+            # those stop at the plain limit (tested in tests/testfgextra687.py); fg_over() counts them the same way.
             rules.append({"id": self._rid("flood:limit-msg"), "name": f"{RULE_PREFIX}flood-limit-messages (floodguard, {int(lim) + extra}+ hops)",
                           "enabled": True, "if": {"all": [flood, {"field": "hop_count", "op": "gte", "value": int(lim) + extra}]},
                           "then": {"action": act}})
