@@ -17,9 +17,10 @@ for r in range(6):
     g.poll_once(); g.decide()
 took = time.time() - t0
 check(took < 120, "9000 unique names and messages are handled in a sensible time (%.1f s)" % took)
-check(len(g.events) <= 3000, "recent events stay at their ceiling (%d)" % len(g.events))
+check(len(g.events) <= g.EVENTS_MAX, "recent events stay at their ceiling (%d)" % len(g.events))
 check(len(g.known) <= 20000, "remembered people stay bounded (%d)" % len(g.known))
-check(len(g.blocks) <= 1100, "holds stay under their ceiling (copy-paste guard is capped at 1000) (%d)" % len(g.blocks))
+check(len(g.blocks) <= len(g.events) // 2 + 100, "holds stay in proportion to what was read, and expire (%d from %d messages)" % (len(g.blocks), len(g.events)))
+check(len(g._build_main()) <= g.rule_ceiling(), "and the rules written to openHop stay under their ceiling")
 check(len(g.activity) <= 500, "Activity stays bounded (%d)" % len(g.activity))
 import json
 size = len(json.dumps({"known": g.known, "blocks": g.blocks}, default=str))

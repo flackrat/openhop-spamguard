@@ -47,14 +47,14 @@ try: g2.give_verdict(dict(b,verdict="not_spam",trust="always")); check(False,"an
 except ValueError: check(True,"an unknown trust choice is refused")
 check("trust the name" not in (g2._mark_doubt("not_spam","Quarry Sam","x",{}) or ""),"the double-check no longer says it will trust the name")
 # --- a known name isn't held for a day over one machine-looking message
-m3=mock(); g3=guard(m3, machine_block="all"); g3.poll_once()
+m3=mock(); g3=guard(m3); g3.poll_once()
 m3.add("Quarry Known","hello all, good morning",["A1","B2"],ago=600); g3.poll_once()
 check(g3.is_known("Quarry Known"),"a name SpamGuard knows")
 n0=len(g3.blocks)
 m3.add("Quarry Known","AAAAQkFTRTY0LWVuY29kZWQtYmxvYi1vZi1kYXRhLWZvci10ZXN0aW5nLW9ubHk=",["A1","B2"],ago=5); g3.poll_once()
 check(not any(b["source"]=="machine" and b["value"]=="Quarry Known" for b in g3.blocks.values()),"isn't held as a machine for a day")
 m3.add("Quarry Newmachine","AAAAQkFTRTY0LWVuY29kZWQtYmxvYi1vZi1kYXRhLWZvci10ZXN0aW5nLW9ubHk=",["A1","B2"],ago=4); g3.poll_once()
-check(any(b["source"]=="machine" and b["value"]=="Quarry Newmachine" for b in g3.blocks.values()) or not any(e.machine for e in g3.events if e.sender=="Quarry Newmachine"),"a new name sending machine messages still is")
+check(not any(b["source"]=="machine" for b in g3.blocks.values()),"machine messages are counted, never held (retired in 6.87.0)")
 # --- new arrivals
 now=time.time()
 g2.known["Quarry Fresh"]=[now-3600,now-60,2]; g2.known["Quarry Older"]=[now-20*86400,now-60,40]; g2.known["Quarry Newer"]=[now-600,now-60,1]

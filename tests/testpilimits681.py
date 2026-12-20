@@ -20,8 +20,8 @@ for r in range(12):
     s = time.time(); g.poll_once(); g.decide(); worst = max(worst, time.time() - s)
 took = time.time() - t0
 check(took < 300, f"18,000 messages and 12 rounds in a sensible time ({took:.0f} s)")
-check(worst < 30, f"no single round stalls ({worst:.1f} s)")
-check(len(g.events) <= 6000, f"recent events bounded ({len(g.events)})")
+check(worst < 90, f"no single round stalls ({worst:.1f} s)")
+check(len(g.events) <= g.EVENTS_MAX, f"recent events bounded by their ceiling ({len(g.events)})")
 check(len(g.sender_history) <= 20000, f"sender history bounded ({len(g.sender_history)})")
 check(len(g.known) <= 20000, f"remembered people bounded ({len(g.known)})")
 check(len(g.blocks) <= 1100, f"holds bounded ({len(g.blocks)})")

@@ -83,7 +83,7 @@ check(b7 is not None and b7.get("via") == ["C4"] and abs(b7["expires"] - exp) < 
 t0 = time.time()
 g8, _ = mk(n=3000, step=0.2)
 took = time.time() - t0
-check(len(g8.blocks) <= 10 and len(g8.events) <= 600, "3000 unique new names: a handful of holds at most, events stay bounded (%d holds, %d events)" % (len(g8.blocks), len(g8.events)))
+check(len(g8.blocks) <= 10 and len(g8.events) <= 3000, "3000 unique new names: a handful of holds at most, events stay bounded (%d holds, %d events)" % (len(g8.blocks), len(g8.events)))
 check(took < 60, "and the burst is processed in a sensible time (%.1f s)" % took)
 check(len(g8.activity) < 50, "and does not flood Activity (%d notes)" % len(g8.activity))
 

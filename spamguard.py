@@ -84,10 +84,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.86.0"
+VERSION = "6.88.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.7.7"
+FLOODGUARD_VERSION = "1.8.0"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -272,6 +272,10 @@ SETTINGS_META: list[dict] = [
      "risk": "Lower = a flood is squeezed harder, but more genuine traffic from further away misses this repeater while it lasts. Higher = gentler, but a flood with short routes isn't contained.",
      "label": "Never limit flood packets to fewer hops than",
      "help": "FloodGuard starts just above the longest routes it normally hears and tightens two hops at a time while the radio stays busy, but never below this."},
+    {"key": "flood_message_extra_hops", "group": "FloodGuard", "type": "int", "unit": "hops", "min": 0, "max": 16,
+     "risk": "More hops lets more far-away channel messages reach this repeater, using a little more airtime. Other flood packets keep the plain limit and your own blocks still apply. 0 = off.",
+     "label": "Extra hops for channel messages while the busy limit is on (0 = off)",
+     "help": "On a repeater that is always busy, the busy limit cuts off real people far away along with the flood. This lets channel messages come this many hops further than other flood packets. The FloodGuard page shows what it would have saved."},
     {"key": "flood_calm_minutes", "group": "FloodGuard", "type": "int", "min": 2, "max": 120, "unit": "min",
      "risk": "Shorter = genuine long-distance traffic comes back sooner, but a flood that pauses and restarts gets a few minutes through each time. Longer = steadier during on-off floods.",
      "label": "Lift once the radio has been quiet for",
@@ -650,11 +654,6 @@ SETTINGS_META: list[dict] = [
      "risk": "A newcomer who uses such an app with its text packing switched on is held on Public until SpamGuard knows them.",
      "label": "Hold app-packed text on Public from names it doesn't know (experimental)",
      "help": "Some companion apps can pack a message into symbols only the same app can read. SpamGuard can't read or count those, so spam can hide in them. High level only: it is off by default, it only looks at Public and at names SpamGuard doesn't know (known names always pass), and every hold shows its reason."},
-    {"key": "machine_block", "group": "Experimental", "type": "choice",
-     "choices": [["off", "Off: count them only"], ["public", "Stop them on Public"], ["all", "Stop them on every channel"]],
-     "risk": "A bridge or program you want on that channel (a Reticulum link, say) is stopped too. Choose Public only, or Off, to let one through on other channels.",
-     "label": "Stop machine messages (experimental)",
-     "help": "Messages that look like a program, not chat (a Reticulum bridge, or long runs of encoded characters), are counted on the Overview. With this on they are not passed on: Reticulum ones from the start, others after the first one from each name. Your own companions are never touched."},
     {"key": "source_holds", "group": "Experimental", "type": "choice",
      "choices": [["off", "Off"], ["watch", "Watch only: say what it would hold"], ["on", "On: hold it for ten minutes"]],
      "risk": "A genuine app polling through that repeater during a flood waits until the hold ends. Channel messages, direct messages and control traffic are never held.",
@@ -705,10 +704,6 @@ SETTINGS_META: list[dict] = [
      "risk": "A hold that is still catching lasts longer, up to a week in all. If it was catching something genuine, release it under Blocks.",
      "label": "Keep a hold going while it is still catching",
      "help": "A hold that has caught something in the last few hours is renewed when it would end, instead of lapsing and letting the next copy through. Holds that have gone quiet still end as before. A hold is never kept longer than seven days from when it was made."},
-    {"key": "spoof_check", "group": "Experimental", "type": "bool",
-     "risk": "It only shows a coloured note, it holds nothing. A note can be wrong, for example when someone really does arrive by a new route.",
-     "label": "Show how real a route looks (experimental)",
-     "help": "Adds a note on the People page and on a message about whether the route looks genuine: is the last repeater one your node hears directly, is it a way that name normally comes in, and have other unknown names sent spam the same way. Green, amber or red, with the reasons in words. A guide for you to judge. Nothing is held because of it."},
     {"key": "text_sense", "group": "Blocking by message text", "type": "bool",
      "risk": "It can be wrong, for example when someone quotes spam while warning others. People SpamGuard knows are never held by it.",
      "label": "Spot reworded spam from my spam marks",
@@ -809,6 +804,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "floodguard": True,                   # on, but only counts until it has learnt this mesh (FG_LEARN_DAYS)
     "flood_busy_percent": 15,
     "flood_hop_floor": 8,
+    "flood_message_extra_hops": 0,        # 0 = off: channel messages get the same busy limit as other flood packets
     "flood_calm_minutes": 10,
     "flood_max_unscoped": 32,             # recommended; a value you saved yourself (including 0) is kept
     "flood_max_advert": 8,
@@ -850,7 +846,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "advert_watch": True,                 # warn about a rush of made-up repeaters (flag only)
     "advert_auto": False,                 # apply advert flood holds without asking (experimental)
     "source_holds": "off",                # congestion holds by entry repeater and packet kind: off, watch or on
-    "machine_block": "off",               # stop machine messages (experimental): off, public or all
     "public_bots_log_only": False,
     "quick_resend": True,
     "quick_resend_hold": True,
@@ -859,7 +854,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "auto_protect_channels": False,
     "campaign_ledger": False,   # hidden (config file only): campaign memory, report-only, off by default
     "show_experimental": False,
-    "spoof_check": False,
     "bot_broadcasts": "off",              # scheduled bots posting to Public and other channels: off, watch or hold
     "punct_names": True,
     "newname_strong_weight": True,
@@ -1074,7 +1068,10 @@ def managed_update() -> Optional[str]:
 LEGACY_KEYS = {"hop_one_shot_senders": "hop_new_senders"}
 # Settings that no longer exist and are thrown away wherever they are found (config file, saved settings, the page).
 # route_checks transmitted trace packets; it was retired in 6.66.0 and nothing can switch it back on.
-RETIRED_KEYS = ("route_checks", "route_checks_per_hour")
+# Experimental ideas retired in 6.87.0 after replays and live use showed no gain. A saved "on" is dropped wherever it is
+# found, so nothing can leave one of them switched on; installs that had one on get a one-time note on the page.
+RETIRED_EXPERIMENTAL = {"machine_block": "Stop machine messages", "spoof_check": "Show how real a route looks"}
+RETIRED_KEYS = ("route_checks", "route_checks_per_hour") + tuple(RETIRED_EXPERIMENTAL)
 
 
 # --------------------------------------------------------------------------- crypto
@@ -3393,6 +3390,7 @@ class SpamGuard:
         for k in RETIRED_KEYS:
             cfg.pop(k, None)
         self.cfg = cfg
+        self._note_retired({k for k in RETIRED_EXPERIMENTAL if (self.file_cfg or {}).get(k) not in (None, False, "off", "")})
         self.allow_hops |= {h.upper() for h in cfg.get("allow_hops") or []}
         self.allow_senders |= set(cfg.get("allow_senders") or [])
         self.allow_texts |= set(cfg.get("allow_texts") or [])
@@ -3825,18 +3823,22 @@ class SpamGuard:
         hl = st.get("hist_last")
         self._hist_saved = hl if isinstance(hl, dict) else None
         settings = {}
+        retired_on = {k for k in RETIRED_EXPERIMENTAL if (self.file_cfg or {}).get(k) not in (None, False, "off", "")}
         for k, v in (st.get("settings") or {}).items():
             k = LEGACY_KEYS.get(k, k)
             if k == "action":  # v4 and earlier
                 settings["mode"] = "protect" if v == "drop" else "monitor"
             elif k in META_BY_KEY or k in EXTRA_TUNABLES:
                 settings[k] = v
+            elif k in RETIRED_EXPERIMENTAL and v not in (False, "off", None, ""):
+                retired_on.add(k)
         # A value you have since changed in the config file wins over one set earlier on the page
         seen = st.get("file_seen") if isinstance(st.get("file_seen"), dict) else {}
         self.file_took_over = sorted(k for k in settings if k in seen and k in self.file_cfg and self.file_cfg[k] != seen[k])
         for k in self.file_took_over:
             settings.pop(k)
         self.settings = settings
+        self._note_retired(retired_on)
         self.next_rule_id = int(st.get("next_rule_id", RULE_ID_BASE))
         self.activity.extend(st.get("activity", [])[:300])
         if self.file_took_over:
@@ -4849,7 +4851,23 @@ class SpamGuard:
     FG_RULE_RE = re.compile(r"^Policy blocked packet \(rule (\d+)")
 
     def fg_rule_ids(self) -> set:
-        return {self.rule_ids[k] for k in ("flood:limit", "flood:unscoped", "flood:advert") if k in self.rule_ids}
+        return {self.rule_ids[k] for k in ("flood:limit", "flood:limit-msg", "flood:unscoped", "flood:advert") if k in self.rule_ids}
+
+    def _note_retired(self, keys) -> None:
+        """One page note for a retired Experimental setting an install had switched on (saved state or config file)."""
+        done = self.__dict__.setdefault("_retired_noted", set())
+        fresh = sorted(k for k in keys if k not in done)
+        if fresh:
+            done.update(fresh)
+            self.note("Retired and switched off: " + ", ".join(RETIRED_EXPERIMENTAL[k] for k in fresh)
+                      + ". They did not help enough in real use to keep.")
+
+    def fg_msg_extra(self) -> int:
+        """Extra hops channel messages get before the busy limit applies to them (0 = the same limit as everything else)."""
+        try:
+            return max(0, min(16, int(self.cfg.get("flood_message_extra_hops") or 0)))
+        except (TypeError, ValueError):
+            return 0
 
     def fg_over(self, hops: int, ptype: int, route: int) -> bool:
         """Whether one of FloodGuard's rules, as they stand now, covers a flood packet."""
@@ -4857,6 +4875,8 @@ class SpamGuard:
         if not c.get("floodguard"):
             return False
         lim = self.fg.get("limit")
+        if lim and ptype == PAYLOAD_TYPE_GRP_TXT:
+            lim += self.fg_msg_extra()
         u, a = int(c.get("flood_max_unscoped") or 0), int(c.get("flood_max_advert") or 0)
         return bool((lim and hops >= lim) or (u and route == ROUTE_FLOOD and hops >= u)
                     or (a and ptype == PAYLOAD_TYPE_ADVERT and hops >= a))
@@ -4944,12 +4964,19 @@ class SpamGuard:
             h["fs"] = round(h.get("fs", 0) + ms)
             hp = h.setdefault("fhp", {})   # how far the stopped packets had come, kept so a later version can replay the limit
             hp[str(min(hops, 15))] = hp.get(str(min(hops, 15)), 0) + 1
-            why = {self.rule_ids.get(f"flood:{k}"): n for k, n in (("limit", "fcl"), ("unscoped", "fcu"), ("advert", "fca"))}.get(int(m.group(1)))
+            why = {self.rule_ids.get(f"flood:{k}"): n for k, n in (("limit", "fcl"), ("limit-msg", "fcl"), ("unscoped", "fcu"), ("advert", "fca"))}.get(int(m.group(1)))
             if why:   # hours counted before 6.19 only have the total
                 h[why] = h.get(why, 0) + 1
             if why == "fcl":   # the busy limit alone, kept apart: a what-if about the busy level must not count other stops
                 hl = h.setdefault("fhpl", {})
                 hl[str(min(hops, 15))] = hl.get(str(min(hops, 15)), 0) + 1
+                lim_now = int(self.fg.get("limit") or 0)
+                if ptype == PAYLOAD_TYPE_GRP_TXT and lim_now and hops >= lim_now:
+                    # channel messages the busy limit stopped, by how many hops past the base limit they had come
+                    # (counts only), so the page can say how many extra hops would have saved
+                    mo = h.setdefault("fmo", {})
+                    ok_ = str(min(hops - lim_now, 16))
+                    mo[ok_] = mo.get(ok_, 0) + 1
             path = parse_path(p.get("original_path"))
             if path:   # the first repeater on the route: where the flood came into the mesh
                 fh = h.setdefault("fh", {})
@@ -4962,6 +4989,9 @@ class SpamGuard:
                         f2[k2] = f2.get(k2, 0) + 1
         elif flood and sent and not local and self.fg_over(hops, ptype, route):
             h["fx"] = h.get("fx", 0) + 1   # over a limit but passed on: Monitor, or before the rule landed
+        elif flood and sent and not local and ptype == PAYLOAD_TYPE_GRP_TXT and self.fg.get("limit") and self.fg_msg_extra() \
+                and int(self.fg["limit"]) <= hops < int(self.fg["limit"]) + self.fg_msg_extra():
+            h["fmp"] = h.get("fmp", 0) + 1   # a channel message passed on only because of its extra hops
         if flood and not local:
             # Learnt only once it's clear the radio wasn't flooded at the time (see fg_decide).
             self._hop_pending.append((ts, hour, hops, ptype == PAYLOAD_TYPE_ADVERT))
@@ -5225,6 +5255,7 @@ class SpamGuard:
                  # numbers only, like the rest of this record: the page names the way in, the log does not
                  "top_way_in_share": (self.fg_understanding(now)["entry"] or [{}])[0].get("share"),
                  "thin_data": bool(self.fg_understanding(now)["warning"]),
+                 "messages_over_by": {str(r["extra"]): r["saves"] for r in self.fg_message_table(now)["rows"]},
                  "stopped_by_hops": dict(sorted(by_hops.items(), key=lambda kv: int(kv[0]))),
                  "stopped_by_hops_all_limits": dict(sorted(by_hops_all.items(), key=lambda kv: int(kv[0])))})
 
@@ -5578,6 +5609,34 @@ class SpamGuard:
                          "unknown_in_left_alone_hours": sum(h[3] for h in left)})
         return {"hours": len(hrs), "rows": rows, "basis": "hourly record, last 7 days; not packet by packet"}
 
+    FG_MSG_EXTRAS = (2, 4, 6, 8, 12, 16)
+
+    def fg_message_table(self, now: Optional[float] = None) -> dict:
+        """Channel messages the busy limit stopped in the last 7 days, and how many of them N extra hops would have let
+        through (counts only, from the hourly record). 'passed' is the messages let through now only because of the extra hops."""
+        now = now or time.time()
+        cut = now - 7 * 86400
+        over: collections.Counter = collections.Counter()
+        passed = 0
+        for k, v in self.hist.items():
+            if int(k) >= cut:
+                for o, n in (v.get("fmo") or {}).items():
+                    over[int(o)] += int(n)
+                passed += int(v.get("fmp") or 0)
+        total = sum(over.values())
+        return {"extra": self.fg_msg_extra(), "stopped": total, "passed": passed,
+                "rows": [{"extra": b, "saves": sum(n for o, n in over.items() if o < b)} for b in self.FG_MSG_EXTRAS],
+                "basis": "hourly record, last 7 days; channel messages only, counts only"}
+
+    def fg_always_busy(self, now: Optional[float] = None, table: Optional[dict] = None) -> bool:
+        """True when, hour after hour, the radio has been at or over every busy level this repeater could learn: the
+        limit then never gets a calm spell to lift, and no level up to the site ceiling would change that."""
+        t = table or self.fg_level_table(now)
+        if t["hours"] < 48:
+            return False
+        rows = [r for r in t["rows"] if r["level"] <= self.BUSY_SITE_CEILING]
+        return bool(rows) and all(r["hours_over"] >= t["hours"] for r in rows)
+
     def fg_baseline(self, now: Optional[float] = None) -> dict:
         """Is the radio busier than usual for this hour of the week? Observation only, with a minimum of data:
         too few ordinary hours on record and it says so instead of guessing."""
@@ -5599,6 +5658,7 @@ class SpamGuard:
         c, f = self.cfg, self.fg
         reach = self.fg_reach()
         ls = float(f.get("learn_start") or 0)
+        lv = self.fg_level_table() if c.get("floodguard") else None
         return {"enabled": bool(c.get("floodguard")), "radio_known": bool(self.airtime_ms(40)),
                 "learning": bool(c.get("floodguard")) and (not f.get("ready") or bool(f.get("relearn"))),
                 "relearning": bool(f.get("relearn")),
@@ -5623,7 +5683,8 @@ class SpamGuard:
                 "understanding": self.fg_understanding() if c.get("floodguard") else None,
                 "oh_adverts": getattr(self, "oh_adverts", None),
                 "baseline": self.fg_baseline() if c.get("floodguard") else None,
-                "levels": self.fg_level_table() if c.get("floodguard") else None}
+                "levels": lv, "messages": self.fg_message_table() if c.get("floodguard") else None,
+                "always_busy": self.fg_always_busy(table=lv) if c.get("floodguard") and lv else False}
 
     MIX_FAMILIES = (("repeats", "Repeated messages", ("repeat", "slowrepeat", "replay", "dedupe")),
                     ("campaigns", "Campaigns and links", ("campaign", "links", "sense")),
@@ -7371,7 +7432,7 @@ class SpamGuard:
             r = index[key] = {"ts": m.get("ts"), "sender": m.get("sender"), "text": text[:300], "channel": m.get("channel"),
                               "path": ">".join(path) or "direct", "first_hop": path[0] if path else None,
                               "status": st, "why": why, "matched": m.get("caught_by"), "packet": m.get("packet"),
-                              "route": self.route_history(path, who=m.get("sender") or "") if self.cfg.get("spoof_check") else None,
+                              "route": None,
                               "copies": 1, "_names": {m.get("sender")}, "group": group_of(m),
                               "known": bool(m.get("known")), "spammer": self.repeat_spammer(m.get("sender") or ""),
                               "cant_learn": bool(m.get("sender")) and self._cannot_learn_name(str(m.get("sender")), m.get("channel")),
@@ -8830,7 +8891,7 @@ class SpamGuard:
     def refresh_neighbours(self, force: bool = False):
         """The repeaters this node hears directly, from openHop's neighbour links, at most every 5 minutes."""
         now = time.time()
-        if not self.cfg.get("spoof_check") and self.evidence is None:
+        if self.evidence is None:
             return
         if not force and now - self.neighbours_ts < 300:
             return
@@ -9168,7 +9229,7 @@ class SpamGuard:
                         # heard by a way in they have hardly ever used: possibly someone copying the name
                         "unusual": bool(ways and first and not any(first == h or hops_related(first, h) for h in ways)),
                         "forget_at": forget_at,
-                        "route": self.route_status(n) if self.cfg.get("spoof_check") else None,
+                        "route": None,
                         "copies": self.copy_record(n, now) if self.cfg.get("spoof_watch") else None,
                         "warmth": self.warmth(n, st2, now),
                         "device": self.device_names(n, now),
@@ -10793,22 +10854,10 @@ class SpamGuard:
         self.machine.append((e.ts, ms, e.machine))
         self._hist_bump(e.ts, "mt")
         today = time.strftime("%Y-%m-%d", time.localtime(e.ts))
-        stop = e.channel in self.machine_channels()
-        if stop and e.sender and e.sender not in ("?", "Unknown") and not self.is_own(e) and not self.is_known(e.sender) \
-                and e.sender not in self.allow_senders and not self.trusted_here(e.sender, e.channel):
-            # a name SpamGuard knows isn't held for a day over one odd-looking message (2 genuine marks, 26 Nov)
-            key = "machine:" + hashlib.sha1(f"{e.sender}|{e.channel}".encode(), usedforsecurity=False).hexdigest()[:10]
-            if self.suppressed.get(key, 0) <= time.time() and key not in self.blocks:
-                self._exp("machine_block", "held a name sending machine messages", ref=key)
-            if self.suppressed.get(key, 0) <= time.time() and self._add_block(
-                    key, "burst", e.sender, "Sends messages that look like a program, not chat", "machine",
-                    channel=e.channel, ttl=86400, from_ts=e.ts):
-                self._important = self.sync_pending = self._urgent_sync = True   # written to openHop on the next pass
         if getattr(self, "_machine_noted", "") != today:
             self._machine_noted = today
             self.note(f"Heard messages from '{str(e.sender)[:24]}' on {e.channel} that look like a program, not chat "
-                      "(a Reticulum bridge, say). " + ("Stopped there, as you chose under Experimental." if stop
-                                                       else "Counted, not held for that."))
+                      "(a Reticulum bridge, say). Counted, not held for that.")
 
     def _note_echo(self, key, p) -> None:
         """The same packet heard again with this repeater's code in its path and more repeaters after it: another
@@ -13500,7 +13549,7 @@ class SpamGuard:
         # Standing rules are never pushed out by the limit, however many blocks a spam wave creates: the
         # wardriving rule, FloodGuard's rules and the known-people rule they rely on. They count towards
         # the limit; the blocks share what is left.
-        wd = self._not_own(self._build_wardrive() + self._build_busy() + self._build_damaged() + self._build_public_bots() + self._build_machine())
+        wd = self._not_own(self._build_wardrive() + self._build_busy() + self._build_damaged() + self._build_public_bots())
         keep_ids = {r["id"] for r in flood}
         if flood:
             keep_ids.add(self._rid("known:*"))
@@ -13653,32 +13702,6 @@ class SpamGuard:
                           "enabled": True, "if": {"all": conds}, "then": {"action": act}})
         return rules
 
-    def machine_channels(self) -> list[str]:
-        """The channels where machine messages are stopped (experimental, off by default)."""
-        scope = self.cfg.get("machine_block") or "off"
-        if scope == "public":
-            return [n for n in self.cfg["channels"] if self.is_public_channel(n)] or ["Public"]
-        if scope == "all":
-            return sorted(n for n in self.cfg["channels"] if n not in self.watch_channels)
-        return []
-
-    def _build_machine(self) -> list[dict]:
-        """Stop Reticulum traffic carried over a channel from its first message: one rule on the chosen channels.
-        Other machine messages can't be described to openHop by their shape, so those are held per name instead
-        (_note_machine). This repeater's own companions are never affected (_not_own)."""
-        chans = self.machine_channels()
-        keys = list(dict.fromkeys(self.cfg["channels"].get(n, PUBLIC_CHANNEL_KEY) for n in chans))
-        if not keys:
-            return []
-        act = "drop" if self.cfg["mode"] == "protect" and not self.cfg.get("paused") else "log_only"
-        chc = {"field": "channel_hash", "op": "equals", "value": keys[0]} if len(keys) == 1 else \
-            {"field": "channel_hash", "op": "in", "value": keys}
-        return [{"id": self._rid("machine:rns"), "name": f"{RULE_PREFIX}machine messages (Reticulum)", "enabled": True,
-                 "if": {"all": [{"field": "payload_type", "op": "equals", "value": PAYLOAD_TYPE_GRP_TXT}, chc,
-                                {"field": "channel_decryptable", "op": "equals", "value": True},
-                                {"field": "channel_message_body", "op": "starts_with", "value": "RNS:"}]},
-                 "then": {"action": act}}]
-
     def damaged_rule_ids(self) -> set:
         return {v for k, v in self.rule_ids.items() if k.startswith("damaged:")}
 
@@ -13746,7 +13769,20 @@ class SpamGuard:
                 return v, prot
             return max(v, FG_AUTO_KEYS[key][1]), prot
         lim = self.fg.get("limit")
-        if lim:
+        extra = self.fg_msg_extra()
+        if lim and extra:
+            # Channel messages get their own, longer limit; every other kind of flood packet keeps the busy limit.
+            rules.append({"id": self._rid("flood:limit"), "name": f"{RULE_PREFIX}flood-limit (floodguard, {lim}+ hops, not channel messages)",
+                          "enabled": True, "if": {"all": [flood, {"field": "payload_type", "op": "not_equals", "value": PAYLOAD_TYPE_GRP_TXT},
+                                                          {"field": "hop_count", "op": "gte", "value": int(lim)}]},
+                          "then": {"action": act}})
+            # Not tied to a packet type on purpose, so extra hops can only lengthen the limit for channel messages and never
+            # remove it. The rule above matches "not a channel message", which includes a missing or unknown type, so
+            # those stop at the plain limit (tested in tests/testfgextra687.py); fg_over() counts them the same way.
+            rules.append({"id": self._rid("flood:limit-msg"), "name": f"{RULE_PREFIX}flood-limit-messages (floodguard, {int(lim) + extra}+ hops)",
+                          "enabled": True, "if": {"all": [flood, {"field": "hop_count", "op": "gte", "value": int(lim) + extra}]},
+                          "then": {"action": act}})
+        elif lim:
             rules.append({"id": self._rid("flood:limit"), "name": f"{RULE_PREFIX}flood-limit (floodguard, {lim}+ hops)",
                           "enabled": True, "if": {"all": [flood, {"field": "hop_count", "op": "gte", "value": int(lim)}]},
                           "then": {"action": act}})
@@ -14353,6 +14389,64 @@ class SpamGuard:
     CURSOR_AHEAD = 60
     HISTORY_MAX = 20000   # names remembered from the last day (a flood of made-up names can't grow it further)
 
+    BACKLOG_PAGES = 1        # older pages read per poll, so a big backlog is caught up in steps and the poll stays quick
+    BACKLOG_GAPS = 16        # unread stretches remembered at once
+    BACKLOG_TRIES = 20       # failed attempts at one stretch before it is given up
+
+    @staticmethod
+    def _row_key(p):
+        return p.get("id") if p.get("id") is not None else (p.get("packet_hash"), p.get("timestamp"))
+
+    def _catch_up(self, packets: list, since: float, limit: int) -> list:
+        """openHop lists the newest packets first and then applies the limit, so a page that comes back full may have
+        left older ones behind. The unread stretch is remembered and read, a few pages per poll, newest first, until
+        a page comes back short. A stretch that fails stays on the list and is tried again; nothing is skipped.
+        (A full page ends at its oldest timestamp, which the next request includes, so a later page is never empty
+        unless something went wrong.)"""
+        gaps = self.__dict__.setdefault("_gaps", [])
+        out = list(packets)
+        if len(packets) >= limit:
+            stamps = [_num(p.get("timestamp")) for p in packets if isinstance(p, dict)]
+            stamps = [t for t in stamps if t]
+            if stamps and since < min(stamps):
+                gaps.insert(0, [since, min(stamps), 0])
+                del gaps[self.BACKLOG_GAPS:]
+        budget = self.BACKLOG_PAGES
+        seen = {self._row_key(p) for p in out if isinstance(p, dict)}
+        for gap in list(gaps):
+            while budget > 0:
+                budget -= 1
+                try:
+                    res = self._api("GET", f"/api/filtered_packets?start_timestamp={gap[0]:.3f}&end_timestamp={gap[1]!r}&limit={limit}")
+                    rows = res.get("data", []) if isinstance(res, dict) else res
+                    rows = [r for r in (rows or []) if isinstance(r, dict)]
+                    if not rows:
+                        raise RuntimeError("an older page came back empty")
+                except Exception as e:
+                    gap[2] += 1
+                    log.info("Reading older packets failed (%s); trying again next time", e)
+                    if gap[2] >= self.BACKLOG_TRIES:
+                        gaps.remove(gap)
+                        log.warning("Gave up on one stretch of older packets after %d tries", gap[2])
+                    budget = 0
+                    break
+                gap[2] = 0
+                new = [r for r in rows if self._row_key(r) not in seen]
+                seen.update(self._row_key(r) for r in new)
+                out.extend(new)
+                low = min((_num(r.get("timestamp")) or gap[1]) for r in rows)
+                if len(rows) < limit or low <= gap[0]:
+                    gaps.remove(gap)           # a short page: nothing older is left in this stretch
+                    break
+                if not new or low >= gap[1]:
+                    gaps.remove(gap)           # a whole page at one timestamp: it cannot be read past
+                    log.warning("A full page of packets shares one timestamp; not read past it")
+                    break
+                gap[1] = low
+            if budget <= 0:
+                break
+        return out
+
     def fetch_packets(self) -> list:
         """Ask openHop only for packets newer than the newest one already seen (usually a handful),
         instead of its 500 most recent every few seconds. The query is ordered and bounded by time
@@ -14373,7 +14467,7 @@ class SpamGuard:
                 if self.use_filtered is None:
                     log.info("Reading only new packets from openHop")
                 self.use_filtered = True
-                packets = packets or []
+                packets = self._catch_up(packets or [], since, limit)
                 self._note_newest(packets)
                 return packets
             except urllib.error.HTTPError as e:
@@ -17332,7 +17426,7 @@ class SpamGuard:
                             "machine_24h": sum(1 for t, _, _ in self.machine if t >= time.time() - 86400),
                             "machine_reticulum_24h": sum(1 for t, _, k in self.machine if t >= time.time() - 86400 and k == "reticulum"),
                             "machine_airtime_s_24h": round(sum(m for t, m, _ in self.machine if t >= time.time() - 86400) / 1000, 1),
-                            "machine_stop": bool(self.machine_channels()),
+                            "machine_stop": False,
                             "pubbots_24h": sum(1 for t, _ in self.pubbots if t >= time.time() - 86400),
                             "pubbot_airtime_s_24h": round(sum(m for t, m in self.pubbots if t >= time.time() - 86400) / 1000, 1),
                             "pubbots_mode": ("off" if not c.get("public_bots") else ("count" if c.get("public_bots_log_only", False) else "stop")),

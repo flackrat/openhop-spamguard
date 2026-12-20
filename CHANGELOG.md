@@ -15,6 +15,21 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.88.0
+
+More complete reading after a restart or an outage. Nothing else changes.
+
+- When openHop has more than one page of packets waiting, SpamGuard now reads the older pages too, a few at a time, instead of only the newest 500. A page that fails is tried again and nothing is skipped.
+
+## v6.87.0
+
+FloodGuard 1.8.0: gentler on real people when the radio is always busy. Nothing changes until you switch it on.
+
+- FloodGuard shows how many channel messages the busy limit stopped in the last 7 days and how many extra hops would have saved.
+- A new setting gives channel messages extra hops before the busy limit applies to them. It is off by default. Adverts and other flood packets keep the plain limit.
+- The FloodGuard page says plainly when the radio stayed busy all week, so the limit had no calm spell to lift and raising the busy level would not have changed that.
+- Two Experimental settings that did not help in real use are retired: Stop machine messages and Show how real a route looks. A saved "on" is dropped, they stay off, and the page says once if yours had them on. Machine messages are still counted.
+
 ## v6.86.0
 
 A reliability release. No change to what is caught or held.

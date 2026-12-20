@@ -36,8 +36,11 @@ class Mock:
                     if not m.filtered:
                         self.send_response(404); self.end_headers(); return
                     m.filtered_calls+=1; m.last_q=q
+                    if getattr(m,"filtered_fail",None) and m.filtered_fail(q):   # a test can make some requests fail
+                        self.send_response(500); self.end_headers(); return
                     rows=[p for p in m.packets if ("type" not in q or p["type"]==int(q["type"]))
-                          and ("start_timestamp" not in q or p["timestamp"]>=float(q["start_timestamp"]))]
+                          and ("start_timestamp" not in q or p["timestamp"]>=float(q["start_timestamp"]))
+                          and ("end_timestamp" not in q or p["timestamp"]<=float(q["end_timestamp"]))]
                     rows=sorted(rows,key=lambda p:-p["timestamp"])[:int(q.get("limit",1000))]
                     d={"success":True,"data":rows}
                 elif "neighbor_links" in u.path:
