@@ -3167,18 +3167,21 @@ function renderOhAdverts(fg){
   el.innerHTML=`<p class="explain">openHop can limit how often each node's adverts are passed on (a burst of ${a.burst}, then one every ${a.per_hours} hours)${a.penalty?", and sit out nodes that keep breaking it":""}. ${a.on?"It is on.":"It is off."}${a.dropped!=null?` Since openHop last started it has let ${fmtN(a.allowed)} adverts through and stopped ${fmtN(a.dropped)}${a.penalties?`; ${a.penalties} node${a.penalties===1?" is":"s are"} sitting out now`:""}.`:""} This is openHop's setting, separate from FloodGuard's.</p>
   <p>${a.on?`<button class="quiet" data-confirm="Switch off openHop's own advert limit?" onclick="post('/oh_advert_limit',{on:false})">Switch it off</button>`:`<button class="quiet" data-confirm="Switch on openHop's own advert limit? Nodes that advert far more often than usual have the extra adverts dropped by openHop." onclick="post('/oh_advert_limit',{on:true})">Switch it on</button>`}</p>`;
 }
-let WORKT=0;
+let WORKT=0, WORKSEQ=0, WORKAC=null;
 function workDays(){ const d=+store.get("sgWorkDays"); return d===1||d===30?d:7; }
 async function loadWork(force){
   if(!force&&Date.now()-WORKT<60000) return; WORKT=Date.now();
   const sp=$("#workSpan"); if(sp){ const dd=workDays(); sp.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.d===dd))); }
+  const my=++WORKSEQ; try{ if(WORKAC) WORKAC.abort(); }catch(e){} WORKAC=("AbortController" in window)?new AbortController():null;
   try{
-    const r=await fetch("/metrics",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},body:JSON.stringify({days:workDays()})});
-    const m=await r.json(); if(m.error||!$("#workSec")) return;
+    const r=await fetch("/metrics",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},body:JSON.stringify({days:workDays()}),signal:WORKAC?WORKAC.signal:undefined});
+    const m=await r.json(); if(my!==WORKSEQ||m.error||!$("#workSec")) return;   // an older answer never replaces a newer one
     const sec=$("#workSec"); sec.hidden=!(m.not_spam_marks||m.spam_marks||m.trust_grants||m.greetings_calmed||m.messages);
     const t=(n,l)=>`<div><b>${n==null?"–":fmtN(n)}</b><span>${l}</span></div>`;
-    const h=m.this_hour||{}; $("#workHour").innerHTML=t(h.messages,"messages this hour")+t(h.stopped,"stopped this hour")+t(m.waiting_for_review,"waiting for you now");
-    $("#workTiles").innerHTML=t(m.interventions_per_1000,"of your answers per 1,000 messages")+t(m.review_volume,"messages listed for review")+t(m.waiting_for_review,"waiting for you now")+t(m.corrections_per_1000_reviewed,"of your answers per 1,000 reviewed")+t(m.first_time_marks,"first Not spam answers")+t(m.repeated_fine_marks,"repeats for a name you had already cleared there")+t(m.trust_grants,"names trusted by your answers, "+m.trust_revoked+" ended"+(m.legacy_trust?", "+m.legacy_trust+" carried over from before":""));
+    const tl=(n,l)=>m.history_trimmed&&n!=null?`<div><b>at least ${fmtN(n)}</b><span>${l}</span></div>`:t(n,l);   // an incomplete record can only say "at least", never a plain zero
+    const h=m.this_hour||{}, hr0=new Date(); hr0.setMinutes(0,0,0);
+    $("#workHour").innerHTML=t(h.messages,"messages since "+hr0.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}))+t(h.stopped,"stopped since "+hr0.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}))+t(m.waiting_for_review,"waiting for you right now, whichever period is shown");
+    $("#workTiles").innerHTML=t(m.interventions_per_1000,"of your answers per 1,000 messages")+t(m.review_volume,"messages listed for review")+t(m.waiting_for_review,"waiting for you now")+t(m.corrections_per_1000_reviewed,"of your answers per 1,000 reviewed")+tl(m.first_time_marks,"first Not spam answers")+tl(m.repeated_fine_marks,"repeats for a name you had already cleared there")+t(m.trust_grants,"names trusted by your answers, "+m.trust_revoked+" ended"+(m.legacy_trust?", "+m.legacy_trust+" carried over from before":""));
     $("#workNote").textContent=`${fmtN(m.not_spam_marks)} Not spam and ${fmtN(m.spam_marks)} Spam answers from you in ${m.days} days. ${fmtN(m.greetings_calmed)} plain greetings were left out of review, counted separately from your answers.${m.greeting_new_name_waves?` ${m.greeting_new_name_waves} time${m.greeting_new_name_waves===1?"":"s"} several new names sent the same greeting close together (only noted, nothing held).`:""}${m.history_trimmed?` The record behind these answers is full, so the start of this period may be undercounted (it goes back to ${new Date(m.history_from*1000).toLocaleDateString()}).`:""} Updated ${new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}.`;
   }catch(e){}
 }

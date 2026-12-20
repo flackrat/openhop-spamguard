@@ -3197,6 +3197,7 @@ class SpamGuard:
         self._last_save = 0.0
         self._save_lock = threading.Lock()         # one state writer at a time, and the check of which save is newest
         self._written_seq = 0                      # the newest save number that has reached the card
+        self._note_lock = threading.Lock()   # two notes made at the same moment never share a number
         self._save_req_lock = threading.Lock()     # asking for a save: the number, the snapshot and the start of the writer are one step
         self.save_audit = collections.deque(maxlen=40)   # the last few save and recovery steps (time, step, number, outcome); small, in memory only
         self.clusters: dict[int, dict] = {}
@@ -4508,8 +4509,10 @@ class SpamGuard:
             neg = False   # these can never count against the name, however many engines note them
         if kind == "clean_day" and any(x.get("k") == "clean_day" and x.get("who") == who and now - x["t"] < 80000 for x in self.evidence_notes[-200:]):
             return
-        self._note_seq = int(getattr(self, "_note_seq", 0)) + 1
-        self.evidence_notes.append({"id": f"{int(now)}-{self._note_seq}", "src": self.NOTE_SRC.get(engine, "observation"), "q": self.NOTE_QUALITY[kind],
+        with self._note_lock:
+            self._note_seq = int(getattr(self, "_note_seq", 0)) + 1
+            nid = f"{int(now)}-{self._note_seq}"
+        self.evidence_notes.append({"id": nid, "src": self.NOTE_SRC.get(engine, "observation"), "q": self.NOTE_QUALITY[kind],
                                     "t": round(now, 1), "e": engine, "k": kind, "who": str(who)[:60], "ch": channel, "why": why[:140],
                             "x": round(now + ttl, 1) if ttl else 0, "neg": bool(neg), "ref": ref[:40]})
         del self.evidence_notes[:-3000]
@@ -12431,8 +12434,8 @@ class SpamGuard:
         pending, self.resend_new = self.resend_new, []
         if c.get("quick_resend", True) and c.get("quick_resend_hold", False) and c.get("repeat_guard", True):
             for who, ch, content, ts in pending:
-                if len(content) < 6:
-                    continue   # counted, but a hold on a word or two would match too much of what they say next
+                if len(content) < 6 or len(content.split()) <= 3 or is_greeting(content):
+                    continue   # counted, but a hold on a few words or a plain greeting said twice would match too much of what they say next
                 snip = middle_chunk(content, c["text_rule_chars"])
                 key = "resend:" + hashlib.sha1(f"{who}|{snip}".encode(), usedforsecurity=False).hexdigest()[:10]
                 if self.suppressed.get(key, 0) > now:

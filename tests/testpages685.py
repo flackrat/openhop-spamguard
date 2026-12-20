@@ -71,6 +71,23 @@ async def main():
         check(any(a and '"days":30' in a for a in asked),"choosing 30 days asks for 30 days")
         check(await pg.get_attribute('#workSpan [data-d="30"]',"aria-pressed")=="true","the chosen period is marked pressed")
         check(await pg.locator("#workHour b").count()==3,"this-hour figures are shown")
+        # 6.86: a slow older answer never replaces a newer one, and the period buttons work from the keyboard
+        pg2=await (await b.new_context(viewport={"width":1000,"height":900})).new_page()
+        async def slow(route):
+            body=route.request.post_data or ""
+            if '"days":7' in body: await asyncio.sleep(2.5)
+            await route.continue_()
+        await pg2.route("**/metrics",slow)
+        await pg2.goto("http://127.0.0.1:18171/#/overview"); await pg2.wait_for_timeout(500)
+        await pg2.evaluate("document.querySelector('#workSec').hidden=false; document.querySelector('#workSpan [data-d=\"7\"]').click()")
+        await pg2.wait_for_timeout(200)
+        await pg2.evaluate("document.querySelector('#workSpan [data-d=\"30\"]').click()")
+        await pg2.wait_for_timeout(4000)
+        note=await pg2.inner_text("#workNote")
+        check(" 30 days" in note and " 7 days" not in note,"the 30 day answer stays on screen when the slower 7 day one arrives later")
+        await pg2.evaluate("document.body.classList.add('advanced'); document.querySelector('#workSec').hidden=false")
+        await pg2.focus('#workSpan [data-d="1"]'); await pg2.keyboard.press("Enter"); await pg2.wait_for_timeout(1500)
+        check(await pg2.get_attribute('#workSpan [data-d="1"]',"aria-pressed")=="true","a period can be chosen with the keyboard")
         await b.close()
 asyncio.run(main())
 print(f"{ok} passed, {fail} failed")

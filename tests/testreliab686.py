@@ -110,4 +110,86 @@ t = real(); [g.ledger_view({"name": "Qt Q5"}) for _ in range(20)]; a = (real() -
 t = real(); [g.workload_metrics({"days": 30}) for _ in range(20)]; b = (real() - t) / 20
 print(f"timing at full capacity on this machine: ledger_view {a*1000:.1f} ms, workload_metrics {b*1000:.1f} ms")
 check(a < 0.25 and b < 0.5, "both answer well inside a second at full capacity here")
+
+# 7. greetings and a few words sent twice are not held; a real message sent twice still is
+def cycle(g):
+    g.poll_once(); g.last_sync=0; g.sync_pending=True; g.poll_once()
+for txt, held in (("hey bbn", False), ("good morning all", False), ("thanks very much", False), ("see you all at the meet on Sunday", True)):
+    m = mock(); h = guard(m, known_min_msgs=1, quick_resend_hold=True); h.apply_settings({"mode": "protect"})
+    m.add("Qgreet Q", txt, ["4C"], ago=50); m.add("Qgreet Q", txt, ["4C"], ago=30); cycle(h)
+    got = any(k.startswith("resend:") for k in h.blocks)
+    check(got == held, f"'{txt}' sent twice: held={got}, expected {held}")
+    check(h.stats.get("resends", 0) == 1, f"'{txt}' is still counted as a double send")
+# 8. a counter that is missing, malformed or behind in old state never lets an id repeat
+for bad in ("absent", None, "abc", -5, [1], {"a": 1}, 1):
+    h = guard(mock(), floodguard=False)
+    for i in range(6): h._obs("you", "fine_mark", f"Qo Q{i}", "Public", "x")
+    h._save_state(force=True); h._save_join()
+    orig = sg.read_state_file
+    def patched(p, bad=bad, orig=orig):
+        st = orig(p)
+        if bad == "absent": st.pop("note_seq", None)
+        else: st["note_seq"] = bad
+        return st
+    sg.read_state_file = patched
+    try:
+        h2 = sg.SpamGuard(dict(h.file_cfg))
+    finally:
+        sg.read_state_file = orig
+    for i in range(3): h2._obs("you", "fine_mark", f"Qn Q{i}", "Public", "x")
+    ids2 = [x["id"] for x in h2.evidence_notes]
+    check(len(ids2) == len(set(ids2)) and len(ids2) >= 9, f"counter {bad!r}: ids stay unique after loading ({len(set(ids2))} of {len(ids2)})")
+ids = []
+def mk(k):
+    for i in range(300): g._obs("you", "fine_mark", f"Qth Q{k}-{i}", "Public", "x")
+ths = [threading.Thread(target=mk, args=(k,)) for k in range(4)]
+[t.start() for t in ths]; [t.join() for t in ths]
+allids = [x["id"] for x in g.evidence_notes]
+check(len(allids) == len(set(allids)), f"four threads making notes at once never share an id ({len(allids)})")
+# 9. oversized request: refused before it is read, nothing changes, the next request works
+g = guard(mock(), floodguard=False); g.cfg["listen_api_key"] = "quarry-test-key"
+g._obs("you", "fine_mark", "Qbig Q", "Public", "x"); before = json.dumps(g.evidence_notes)
+srv = sg.QuietServer(("127.0.0.1", 0), sg.make_handler(g)); port = srv.server_address[1]
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+def rq(path, data, headers=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+    h = {"Content-Type": "application/json", "Host": "localhost", "X-API-Key": "quarry-test-key"}; h.update(headers or {})
+    try:
+        c.request("POST", path, body=data, headers=h); r = c.getresponse(); d = r.read(); return r.status, d
+    except Exception as e:
+        return 0, str(e).encode()
+    finally: c.close()
+for p in ("/ledger", "/metrics"):
+    st, d = rq(p, b"x" * (sg.MAX_POST_BYTES + 10)); check(st in (413, 0), f"{p}: a body over the limit is refused ({st})")
+    for odd in ([], None, 5, "x", {"name": {"a": [1, 2]}, "days": [1]}, {"days": 10 ** 12}, {"days": -3}):
+        st, d = rq(p, json.dumps(odd).encode()); check(st in (200, 400) and b"Traceback" not in d, f"{p}: valid JSON of an unexpected shape is handled ({st})")
+    st, d = rq(p, json.dumps({"name": "Qbig Q", "days": 7}).encode()); check(st == 200, f"{p}: a normal request works straight afterwards")
+check(json.dumps(g.evidence_notes) == before, "none of that changed the record")
+
+# 10. repeated restarts with more live trusts than record room: stable, honest, never looks like a new grant
+g = guard(mock(), floodguard=False); g.apply_settings({"mode": "protect"})
+stamp = real() - 5 * 86400
+for i in range(4100): g.trust_on.setdefault(f"Qrs Q{i}", {})["Public"] = stamp + i
+g = fresh(g)
+notes0 = sum(1 for x in g.evidence_notes if x["k"] == "trust")
+counts = []
+for rnd in range(3):
+    g = fresh(g)
+    counts.append(len(g.trust_events))
+    un = [n for n, chs in g.trust_on.items() for c in chs if not any(e["sender"] == n and e.get("channel") == c and not e.get("revoked") for e in g.trust_events)]
+    check(not un, f"restart {rnd + 1}: all 4,100 trusts explained ({len(un)} without)")
+check(len(set(counts)) == 1, f"the record count is steady across restarts {counts}")
+carried = [e for e in g.trust_events if e.get("carried")]
+check(len(carried) >= 4000 and all(e.get("reason") == "unknown" for e in carried), "records made after a restart say carried over, reason unknown")
+check(all(abs(e["ts"] - (stamp + int(e["sender"].split("Q")[-1]))) < 1 for e in carried), "they keep the original time, not the restart time")
+check(sum(1 for x in g.evidence_notes if x["k"] == "trust") == notes0, "recreating a record writes no new trust grant in the evidence record")
+# 11. a dropped caught record and a restart straight after: the old clean days do not come back
+g = guard(mock(), floodguard=False); g.apply_settings({"mode": "protect"})
+day = int(real() // 86400)
+g.day_seen["Qold Q"] = [day - 4, day - 3, day - 2]
+for i in range(8001): catch(f"Qev Q{i}", real())
+g.day_seen["Qold Q"] = [day - 4, day - 3]
+first = next(iter(g.dirty_days)); g.dirty_days.pop(first); g.day_seen.pop(first, None)
+g = fresh(g)
+check(not any(n not in g.dirty_days and n.startswith("Qev ") for n in g.day_seen), "after a restart a name without a caught record has none of its old clean days either")
 print(f"{ok} passed, {fail} failed")
