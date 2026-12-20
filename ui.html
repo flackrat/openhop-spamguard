@@ -133,6 +133,18 @@ ul.q-list>li.sel{background:var(--signal-tint)}
 .ch-more{margin:6px 0 0;min-height:32px;padding:0 10px;font-size:.8125rem}
 .ch-detail{margin:8px 0 0;padding:6px 12px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 .ch-detail h4{margin:12px 0 4px;font-size:.875rem}.ch-detail ul{margin:4px 0;padding-left:1.1em}.ch-detail .small{font-size:.8125rem}
+.fg-strip{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;background:var(--card,transparent);border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin:10px 0;animation:fgrise .5s ease-out both}
+.fg-state{display:flex;flex-direction:column;gap:4px;min-width:150px}.fg-k{font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--soft)}.fg-v{display:inline-flex;align-items:center;gap:8px;font-size:1.125rem;font-weight:700}.fg-big{font-size:1.75rem;font-weight:700}.fg-s{font-size:.8125rem;color:var(--soft)}
+.fg-dot{width:12px;height:12px;border-radius:50%;background:var(--green,#0e7c86);flex:none}.fg-dot.hot{background:var(--amber,#b45309)}
+.fg-gauge{flex:1 1 260px;display:flex;flex-direction:column;gap:8px;min-width:0}.fg-gl{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;font-size:.875rem}.fg-gl span{color:var(--soft)}
+.fg-bar{height:14px;border-radius:7px;background:var(--line);overflow:hidden}.fg-bar i{display:block;height:100%;border-radius:7px;background:var(--green,#0e7c86);animation:fgfill .9s ease-out both}
+.fg-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 10px}.fg-c{border:1px solid var(--line);border-radius:14px;padding:14px 16px;animation:fgrise .5s .08s ease-out both}.fg-c h3{margin:0 0 8px;font-size:1rem}.fg-c p{display:flex;justify-content:space-between;gap:10px;margin:6px 0;font-size:.875rem}.fg-c p span{color:var(--soft)}.fg-c p b{text-align:right;overflow-wrap:break-word;min-width:0}
+@keyframes fgrise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@keyframes fgfill{from{width:0}}
+@media (max-width:700px){.fg-cards{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){.fg-strip,.fg-c,.fg-bar i{animation:none}}
+.ch-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:10px 0;animation:fgrise .5s ease-out both}.ch-tile{text-align:left;min-height:84px;display:flex;flex-direction:column;gap:2px;border:2px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;overflow-wrap:break-word}.ch-tile b{font-size:1.5rem}.ch-tile span{font-weight:600;font-size:.875rem}.ch-tile small{color:var(--soft);font-size:.8125rem}.ch-tile[aria-pressed="true"]{border-color:var(--accent,#0e7c86)}
+@media (max-width:700px){.ch-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){.ch-tiles{animation:none}}
 .pgsz{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:.8125rem}.pgsz select{min-height:32px}.fg-glance{grid-template-columns:repeat(3,minmax(0,1fr))!important}@media (max-width:520px){.fg-glance{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))!important}}.fg-more>summary{cursor:pointer}.fg-more{margin:12px 0}.chd-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}.chd-tiles div{border:1px solid var(--line);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column}.chd-tiles b{font-size:1.125rem}.chd-tiles span{font-size:.8125rem;color:var(--soft)}
 .ch-big{display:block;width:100%;max-width:380px;height:auto;color:var(--soft);margin:6px 0 2px}.ch-try{margin:6px 0 0;gap:8px}.ch-try input{max-width:11em}.ov-btns{display:flex;flex-direction:column;gap:6px}.ch-prot{min-height:32px;padding:0 10px;font-size:.8125rem;margin-left:auto}
 .q-badge{font-size:0.75rem;font-weight:650;padding:3px 9px;border-radius:var(--r-pill,999px);white-space:nowrap}
@@ -986,6 +998,12 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <ul class="rows" id="rwList"></ul>
   <p class="explain">Very slow routes and wrong clocks can look like this, so nothing is stopped.</p>
 </section>
+<section id="workSec" class="adv" hidden>
+  <h2>How much work you are doing</h2>
+  <p class="explain">Live figures from this instance for the last 7 days, not predictions. Fewer repeated Not spam marks means SpamGuard is remembering your answers.</p>
+  <div class="chd-tiles" id="workTiles"></div>
+  <p class="explain" id="workNote"></p>
+</section>
 <section id="heldSumSec" hidden>
   <h2>Held messages summary</h2>
   <p class="explain" id="heldSumSub">Stays on this repeater. Counts only: no names, no message text.</p>
@@ -1265,6 +1283,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
     <label for="chKind">Which</label><select id="chKind"><option value="all">All channels</option><option value="read">Read by SpamGuard</option><option value="found">Found, not read</option><option value="surging">Surging now</option><option value="unnamed">Unnamed channels</option><option value="bots">Bots and tests</option></select>
     <label class="ch-un"><input type="checkbox" id="chUnnamed"> Show unnamed channels</label>
     <span class="explain" id="chTopNote"></span></div>
+  <div class="ch-tiles" id="chTiles" role="group" aria-label="Filter channels by state"></div>
   <p class="explain adv" id="chDiag" hidden></p>
   <p class="explain" id="chUnnamedNote" hidden>Unnamed channels are ones SpamGuard has no name or key for: private, or public #hashtag channels it hasn't named yet. Each shows by its tag. If you know the name, type it on its row to check it.</p>
   <ul class="rows ch-heard" id="chHeard"></ul>
@@ -1389,6 +1408,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <h3>If it blocks someone genuine</h3>
   <p>Press <strong>Not spam</strong> on their message. Their name is trusted from then on, and if a text block caught them, that block is removed. If a whole repeater was blocked, remove that block above. Busy events and people repeating the same message are the usual causes. A gentler protection level makes both less likely.</p>
   <p>A name written with look-alike letters can't be learnt by talking, so <strong>Not spam</strong> trusts that exact spelling on that channel straight away. Where a button asks <strong>Stop flagging this name</strong>, press it to do the same. <strong>Undo</strong> takes it back, and other channels are never affected.</p>
+  <p>Every <strong>Not spam</strong> answer trusts the name on that channel only, so you should not need to say it twice. A Spam answer, the name repeating itself, <strong>Stop trusting</strong> or <strong>Undo</strong> ends it, and People shows where it came from. A name that looks made up stops being flagged for its spelling once it has been heard on three separate days with nothing against it, and plain greetings from several names are no longer listed as a campaign for review. None of that changes what is blocked or held. The three switches are under Settings, and the figures on the Overview show whether they are saving you work.</p>
   <h3>A rush of new names</h3>
   <p>When many brand-new names arrive on a channel through a few repeaters, new names are held there for a short while and the hold ends by itself once the rush stops. People SpamGuard knows get through. On Blocks, the hold says why it is still in place and when it ends if nothing more arrives, and you can remove it at any time.</p>
   <h3>Finding your way around</h3>
@@ -2075,6 +2095,9 @@ function renderChHeard(d){
   const want=all.filter(r=>(kind==="all"||(kind==="bots"?!!r.bots:kind==="surging"?!!r.alert:r.kind===kind))&&(showUn||r.kind!=="unnamed"||(kind==="surging"&&r.alert)));
   const unHid=showUn?0:all.filter(r=>r.kind==="unnamed"&&(kind==="all"||(kind==="bots"&&r.bots))).length;
   $("#chUnnamedNote").hidden=!showUn;
+  const TL=[["read","Protected","Filtered now",all.filter(r=>r.kind==="read"&&!r.watch&&!r.botsafe).length],["found","Counted only","Heard, not held",all.filter(r=>r.kind==="found"||(r.kind==="read"&&r.watch)).length],
+    ["bots","Bot channels","Bots left alone",all.filter(r=>r.bots||r.botsafe).length],["unnamed","Unnamed","Name not known",all.filter(r=>r.kind==="unnamed").length]];
+  $("#chTiles").innerHTML=TL.map(([k,l,n,c])=>`<button type="button" class="ch-tile" data-chtile="${k}" aria-pressed="${kind===k}"><b>${fmtN(c)}</b><span>${l}</span><small>${n}</small></button>`).join("");
   const dg=d.channels_diag, cs=d.chan_search; $("#chDiag").hidden=!dg;
   if(dg) $("#chDiag").textContent=(cs&&cs.on?`Name search (experimental): ${cs.targets?`looking at ${cs.targets} surging unnamed tag${cs.targets===1?"":"s"}, ${fmtN(cs.tried)} names tried (up to ${cs.max_length} characters)`:"waiting for a surging unnamed channel"}${cs.targets?(cs.done?", every name tried":`, about ${cs.percent}% through`)+`, ${cs.cpu_seconds}s of work so far`:""}${cs.found&&cs.found.length?`; named: ${cs.found.map(esc).join(", ")}`:""}. `:"")+`Since the last restart: ${fmtN(dg.tries)} name guesses tried, ${fmtN(dg.found)} channel${dg.found===1?"":"s"} named${dg.skipped?`, ${fmtN(dg.skipped)} guesses skipped (too many names share a tag)`:""}.`;
   const by={d7:(a,b)=>b.d7-a.d7||b.d30-a.d30,d30:(a,b)=>b.d30-a.d30||b.d7-a.d7,names:(a,b)=>b.names_day-a.names_day||b.d7-a.d7,
@@ -2401,6 +2424,7 @@ $("#chTop").addEventListener("change",e=>{ store.set("sgChTop",e.target.value); 
 $("#chSort").addEventListener("change",e=>{ store.set("sgChSort",e.target.value); if(S) renderChHeard(S); });
 $("#chKind").addEventListener("change",e=>{ store.set("sgChKind",e.target.value); if(S) renderChHeard(S); });
 $("#chUnnamed").addEventListener("change",e=>{ store.set("sgChUnnamed",e.target.checked?"1":"0"); if(S) renderChHeard(S); });
+$("#chTiles").addEventListener("click",e=>{ const b=e.target.closest("[data-chtile]"); if(!b) return; const k=b.dataset.chtile; store.set("sgChKind",(store.get("sgChKind")===k)?"all":k); if(S) renderChHeard(S); });
 $("#chHeard").addEventListener("click",e=>{ const dt=e.target.closest("[data-chdetail]"); if(dt){ const k=dt.dataset.chdetail; if(CHD.open.has(k)) CHD.open.delete(k); else CHD.open.add(k);
     const on=CHD.open.has(k); dt.setAttribute("aria-expanded",String(on)); dt.textContent=on?"Hide details":"Details";
     const p=dt.nextElementSibling; if(p){ p.hidden=!on; if(on){ chdPaint(k); chdLoad(k,true); } } return; }
@@ -2768,7 +2792,7 @@ function render(d, editing){
   // (so typing isn't wiped), but the status, health and messages keep updating.
   renderHeldSummary(d); renderTrustReview(d); renderTop(d); renderProtection(d); renderHistory(d); renderRouteChecks(d); renderAdvisor(d);
   { const care=$("#careSec"); if(care) care.hidden=[...care.querySelectorAll(":scope>.care-part")].every(x=>x.hidden); } renderHeld(d); renderLockdown(d); renderHealth(d); renderUpdate(d); renderRecent(d);
-  renderNav(d); renderFloodNav(d); renderFloodPage(d); renderWardrive(d); renderJam(d); if(PAGE==="overview") renderOverview(d); if(PAGE==="sources") renderSources(d);
+  renderNav(d); renderFloodNav(d); renderFloodPage(d); renderWardrive(d); renderJam(d); if(PAGE==="overview"){ renderOverview(d); loadWork(); } if(PAGE==="sources") renderSources(d);
   renderMostHeld(d);
   renderSigned(d);
   renderReplayWatch(d);
@@ -3139,6 +3163,18 @@ function renderOhAdverts(fg){
   el.innerHTML=`<p class="explain">openHop can limit how often each node's adverts are passed on (a burst of ${a.burst}, then one every ${a.per_hours} hours)${a.penalty?", and sit out nodes that keep breaking it":""}. ${a.on?"It is on.":"It is off."}${a.dropped!=null?` Since openHop last started it has let ${fmtN(a.allowed)} adverts through and stopped ${fmtN(a.dropped)}${a.penalties?`; ${a.penalties} node${a.penalties===1?" is":"s are"} sitting out now`:""}.`:""} This is openHop's setting, separate from FloodGuard's.</p>
   <p>${a.on?`<button class="quiet" data-confirm="Switch off openHop's own advert limit?" onclick="post('/oh_advert_limit',{on:false})">Switch it off</button>`:`<button class="quiet" data-confirm="Switch on openHop's own advert limit? Nodes that advert far more often than usual have the extra adverts dropped by openHop." onclick="post('/oh_advert_limit',{on:true})">Switch it on</button>`}</p>`;
 }
+let WORKT=0;
+async function loadWork(){
+  if(Date.now()-WORKT<60000) return; WORKT=Date.now();
+  try{
+    const r=await fetch("/metrics",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},body:JSON.stringify({days:7})});
+    const m=await r.json(); if(m.error||!$("#workSec")) return;
+    const sec=$("#workSec"); sec.hidden=!(m.not_spam_marks||m.spam_marks||m.trust_grants||m.greetings_calmed);
+    const t=(n,l)=>`<div><b>${n==null?"–":fmtN(n)}</b><span>${l}</span></div>`;
+    $("#workTiles").innerHTML=t(m.interventions_per_1000,"of your answers per 1,000 messages")+t(m.review_volume,"messages listed for review")+t(m.waiting_for_review,"waiting for you now")+t(m.corrections_per_1000_reviewed,"of your answers per 1,000 reviewed")+t(m.first_time_marks,"first Not spam answers")+t(m.repeated_fine_marks,"repeats for a name you had already cleared there")+t(m.trust_grants,"names trusted by your answers, "+m.trust_revoked+" ended"+(m.legacy_trust?", "+m.legacy_trust+" carried over from before":""));
+    $("#workNote").textContent=`${fmtN(m.not_spam_marks)} Not spam and ${fmtN(m.spam_marks)} Spam answers from you in ${m.days} days. ${fmtN(m.greetings_calmed)} plain greetings were left out of review, counted separately from your answers.${m.greeting_new_name_waves?` ${m.greeting_new_name_waves} time${m.greeting_new_name_waves===1?"":"s"} several new names sent the same greeting close together (only noted, nothing held).`:""}`;
+  }catch(e){}
+}
 function renderFloodPage(d){
   const m=d.metrics; if(!m) return;
   const fg=m.floodguard||{}, hh=t=>new Date(t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
@@ -3186,7 +3222,14 @@ function renderFloodPage(d){
   // Three numbers at a glance; the notes and the longer figures sit behind one fold, one short paragraph each
   if(fg.enabled&&fg.radio_known){
     const bs=(fg.baseline||{}).state, usual=bs==="busier"?"busier than usual":bs==="quieter"?"quieter than usual":bs==="usual"?"about usual":"";
-    h+=`<div class="chd-tiles fg-glance"><div><b>${fg.busy==null?"–":Math.round(fg.busy)+"%"}</b><span>busy now${usual?`, ${usual} for this hour`:""}</span></div><div><b>${fg.level}%</b><span>limit it steps in at</span></div><div><b>${fg.limit?fg.limit+"+":(fg.reach!=null?fg.reach+"":"–")}</b><span>${fg.limit?"hops held back now":"hops floods normally reach"}</span></div></div>`;
+    const lim=fg.level||0, busyN=fg.busy==null?0:Math.min(100,Math.round(fg.busy)), pct=lim?Math.min(100,Math.round(100*busyN/lim)):0;
+    const state=fg.limit?(fg.acting?(fgLong(fg)?"Holding back long-distance floods":"Containing a flood"):"A flood, counting only"):"Watching, nothing to do";
+    h+=`<div class="fg-strip"><div class="fg-state"><span class="fg-k">State</span><span class="fg-v"><i class="fg-dot${fg.limit?" hot":""}"></i>${esc(state)}</span><span class="fg-s">${fg.limit?"No action needed from you":"All quiet"}</span></div>
+      <div class="fg-gauge"><div class="fg-gl"><b>Busy now</b><span>${fg.busy==null?"–":busyN+"%"} of the ${lim}% limit</span></div><div class="fg-bar" role="img" aria-label="Busy ${busyN} percent of a ${lim} percent limit"><i style="width:${pct}%"></i></div></div>
+      <div class="fg-state"><span class="fg-k">Stopped, 24 h</span><span class="fg-big" id="fgStop24">–</span><span class="fg-s">flood packets, not messages</span></div></div>
+    <div class="fg-cards"><div class="fg-c"><h3>Limits</h3><p><span>Steps in above</span><b>${lim}% busy</b></p><p><span>Hop limit now</span><b>${fg.limit?fg.limit+"+ hops":"none"}</b></p><p><span>No-region floods</span><b>${(d.settings||{}).flood_max_unscoped?(d.settings||{}).flood_max_unscoped+" hops":"no limit"}</b></p></div>
+      <div class="fg-c"><h3>Learned</h3><p><span>Floods normally reach</span><b>${fg.reach!=null?fg.reach+" hops":"–"}</b></p><p><span>This hour</span><b>${usual||"–"}</b></p><p><span>Floods so far</span><b>${fmtN(fg.episodes||0)}</b></p></div>
+      <div class="fg-c"><h3>Today</h3><p><span>Busy now</span><b>${fg.busy==null?"–":busyN+"%"}</b></p><p><span>Peak</span><b>${Math.round(fg.peak||0)}%</b></p><p><span>Mode</span><b>${fg.acting?"Holding":"Counting"}</b></p></div></div>`;
   }
   if(facts.length) h+=`<details class="more fg-more"><summary>More detail (${facts.length})</summary>${facts.map(f=>`<p class="explain">${esc(f)}</p>`).join("")}</details>`;
   h+=`<div class="switchrow">${fg.enabled?btn("Turn FloodGuard off","/settings",{floodguard:false},"quiet"):btn("Turn FloodGuard on","/settings",{floodguard:true},"go")}${fg.enabled?`<button class="quiet" data-p="/fg_relearn" data-b="{}" data-confirm="Put every FloodGuard setting back to FloodGuard's own values and learn this repeater's traffic again from scratch? Values you set yourself are cleared. Learning takes ${fg.learn_days} days${fg.learning&&!fg.relearning?"":"; it keeps protecting with the recommended values meanwhile"}." onclick="act(this)">Reset and learn again</button>`:""}</div>`;
@@ -3213,6 +3256,7 @@ function renderFloodPage(d){
   columns($("#chartFlood"),fRows,{every:6,col:"Hour",segs:kinds.map(k=>k[0]),cols:kinds.map(k=>[k[0],k[1].split(" (")[0]]),legend:"#floodLegend",fkey:"floodkinds",
     names:Object.fromEntries(kinds.map(k=>[k[0],k[0]==="fo"?"Older hours, not broken down":k[1].split(" (")[0]])),long:Object.fromEntries(kinds.map(k=>[k[0],k[1]]))});
   const tot24=kinds.filter(k=>k[0]!=="x").reduce((n,k)=>n+fRows.reduce((a,r)=>a+r[k[0]],0),0);
+  if($("#fgStop24")) $("#fgStop24").textContent=fmtN(tot24);
   $("#chartFlood").setAttribute("aria-label",`What FloodGuard stopped per hour, last 24 hours: ${tot24} packets in total. The numbers are in the table below.`);
   $("#busyLead").textContent=fg.enabled?`The dashed line is where FloodGuard steps in (${fg.level}%).`:"Measured whether FloodGuard is on or not.";
   drawBusy($("#chartBusy"),m,fg,hh);

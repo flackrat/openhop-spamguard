@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.84.0"
+VERSION = "6.85.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.7.7"
@@ -3141,6 +3141,10 @@ class SpamGuard:
         # What each trust came from, kept as events so trust can be explained and rebuilt: {sender, channel, ts, how,
         # packet, revoked (when), why}. trust_on is what the filter reads; the events are the record behind it.
         self.trust_events: list[dict] = []
+        self.dirty_days: dict[str, list] = {}    # name -> days with a spam-words catch of its own (never count as clean)
+        # Shared evidence ledger (read-only): what each engine and you noted about a name, kept so it can be explained.
+        # Nothing here decides anything; {t, e: engine, k: kind, who, ch, why, x: expiry, neg: counts against the name}
+        self.evidence_notes: list[dict] = []
         self.day_seen: dict[str, list] = {}      # name -> the last calendar days (as day numbers) it was heard on
         self.spam_texts: dict[str, float] = {}   # fingerprints of messages you marked as spam
         self.trust_review: dict[str, float] = {}  # names trusted before 6.44, waiting for you to confirm
@@ -3572,6 +3576,12 @@ class SpamGuard:
             self._note_day(e, e.ts)
             if cc and len(cc["senders"]) >= 2 and not e.matched and is_greeting(e.text):
                 self._hist_bump(e.ts, "gc")   # greetings left out of the review signal, counted so they stay visible
+                if e.history_days == 0 and not any(x["k"] == "greeting_new_names" and x.get("ch") == e.channel and e.ts - x["t"] < 3600
+                                                   for x in self.evidence_notes[-50:]):
+                    self._obs("spamguard", "greeting_new_names", e.sender, e.channel,
+                              "several new names sent the same greeting close together (only noted)", ttl=86400)
+            if getattr(e, "copy", None) and not e.matched:
+                self._obs("imposter", "copy_use", e.sender, e.channel, "someone else seems to be using this name (not held against the name)", ttl=7 * 86400)
             self.ev({"type": "msg", "ts": round(e.ts, 2), "packet": e.packet, "channel": e.channel,
                      "sender": e.sender, "shape": name_shape(e.sender), "text": e.text,
                      "path": e.path, "hops": len(e.path), "name_score": e.name_score, "random": e.random, "garbage": e.garbage,
@@ -3693,6 +3703,16 @@ class SpamGuard:
         self.trust_events = [dict(x) for x in (st.get("trust_events") or []) if isinstance(x, dict) and x.get("sender") and x.get("ts")][-4000:]
         self.day_seen = {str(n): [int(d) for d in v if isinstance(d, (int, float))][-30:]
                          for n, v in list((st.get("day_seen") or {}).items())[-8000:] if isinstance(v, list)}
+        self.dirty_days = {str(n): [int(d) for d in v if isinstance(d, (int, float))][-30:]
+                           for n, v in list((st.get("dirty_days") or {}).items())[-4000:] if isinstance(v, list)}
+        self.evidence_notes = [x for x in (st.get("evidence_notes") or []) if isinstance(x, dict) and x.get("k") and x.get("t")][-3000:]
+        have = {(ev.get("sender"), ev.get("channel")) for ev in self.trust_events if not ev.get("revoked")}
+        for n, v in self.trust_on.items():
+            for c, t in v.items():
+                if (n, c) not in have:
+                    # Trust saved by an earlier version has no events: carry it over as it was (same time, no new expiry) and say the reason is unknown.
+                    self.trust_events.append({"sender": n, "channel": c, "ts": t, "how": "channel", "packet": "",
+                                              "revoked": None, "why": None, "carried": True, "reason": "unknown"})
         self._rebuild_trust()
         self.mark_counts = {str(n): [int(v[0]), int(v[1]), float(v[2])] for n, v in (st.get("mark_counts") or {}).items()
                             if isinstance(v, list) and len(v) == 3 and all(isinstance(x, (int, float)) for x in v)}
@@ -4232,6 +4252,8 @@ class SpamGuard:
                     "trust_on": self.trust_on,
                     "trust_events": self.trust_events[-4000:],
                     "day_seen": dict(list(self.day_seen.items())[-8000:]),
+                    "dirty_days": dict(list(self.dirty_days.items())[-4000:]),
+                    "evidence_notes": self.evidence_notes[-3000:],
                     "trust_v": 2,
                     "trust_review": self.trust_review,
                     "mark_counts": dict(list(self.mark_counts.items())[-2000:]),
@@ -4460,10 +4482,83 @@ class SpamGuard:
     # ---- known people ----
     TRUST_WARN_SECONDS = 24 * 3600
 
+    LEDGER_KINDS = ("fine_mark", "spam_mark", "trust", "trust_end", "own_catch", "copy_use", "greeting_new_names", "clean_day")
+
+    NOTE_SRC = {"you": "operator", "spamguard": "observation", "imposter": "imposter", "legacy": "legacy", "derived": "derived"}
+    NOTE_QUALITY = {"fine_mark": "observed", "spam_mark": "observed", "trust": "observed", "trust_end": "observed", "own_catch": "observed",
+                    "clean_day": "observed", "copy_use": "associated", "greeting_new_names": "unconfirmed"}
+
+    def _obs(self, engine: str, kind: str, who, channel, why: str, neg: bool = False, ttl: float = 0.0, ref: str = "") -> None:
+        """Note one thing about a name in the shared ledger. Read-only: no engine reads it to decide anything yet.
+        Someone using a name (kind copy_use) is never negative evidence about the name's real owner."""
+        if not who:
+            return
+        now = time.time()
+        if kind not in self.NOTE_QUALITY:
+            return
+        if kind in ("copy_use", "greeting_new_names", "clean_day"):
+            neg = False   # these can never count against the name, however many engines note them
+        if kind == "clean_day" and any(x.get("k") == "clean_day" and x.get("who") == who and now - x["t"] < 80000 for x in self.evidence_notes[-200:]):
+            return
+        self._note_seq = int(getattr(self, "_note_seq", 0)) + 1
+        self.evidence_notes.append({"id": f"{int(now)}-{self._note_seq}", "src": self.NOTE_SRC.get(engine, "observation"), "q": self.NOTE_QUALITY[kind],
+                                    "t": round(now, 1), "e": engine, "k": kind, "who": str(who)[:60], "ch": channel, "why": why[:140],
+                            "x": round(now + ttl, 1) if ttl else 0, "neg": bool(neg), "ref": ref[:40]})
+        del self.evidence_notes[:-3000]
+
+    def ledger_view(self, body: Optional[dict] = None) -> dict:
+        """What the ledger holds about one name, and the summary worked out from it."""
+        body = body or {}
+        who = str(body.get("name") or "")
+        now = time.time()
+        rows = [x for x in self.evidence_notes if x.get("who") == who and (not x.get("x") or x["x"] > now)][-60:]
+        cnt: dict = {}
+        for x in rows:
+            cnt[x["k"]] = cnt.get(x["k"], 0) + 1
+        return {"name": who, "rows": rows[::-1], "counts": cnt, "against": sum(1 for x in rows if x.get("neg") and x.get("k") not in ("copy_use", "greeting_new_names", "clean_day")),
+                "trusted_on": sorted(self.trust_on.get(who) or ()),
+                "trust_records": [{k: ev.get(k) for k in ("channel", "how", "ts", "revoked", "why", "carried", "reason")}
+                                  for ev in self.trust_events if ev.get("sender") == who][-10:],
+                "history_days": self._history_days(who, now),
+                "note": "Read-only notes. Nothing here decides anything yet; the newest 3,000 are kept."}
+
+    def workload_metrics(self, body: Optional[dict] = None) -> dict:
+        """Live operator-workload figures from this instance (not replay predictions), for the last N days."""
+        days = max(1, min(30, int((body or {}).get("days") or 7)))
+        since = time.time() - days * 86400
+        led = [x for x in self.evidence_notes if x["t"] >= since]
+        fine = [x for x in led if x["k"] == "fine_mark"]
+        seen: set = set()
+        repeats = 0
+        for x in sorted((x for x in self.evidence_notes if x["k"] == "fine_mark"), key=lambda y: y["t"]):
+            key = (x["who"], x.get("ch"))
+            if key in seen and x["t"] >= since:
+                repeats += 1
+            seen.add(key)
+        msgs = self._hist_sum("m", since)
+        spam = sum(1 for x in led if x["k"] == "spam_mark")
+        out = {"days": days, "messages": msgs, "not_spam_marks": len(fine), "spam_marks": spam, "repeated_fine_marks": repeats,
+               "trust_grants": sum(1 for x in led if x["k"] == "trust"), "trust_revoked": sum(1 for x in led if x["k"] == "trust_end"),
+               "greetings_calmed": self._hist_sum("gc", since), "greeting_new_name_waves": sum(1 for x in led if x["k"] == "greeting_new_names"),
+               "own_catches_after_trust": sum(1 for x in led if x["k"] == "own_catch")}
+        out["first_time_marks"] = len(fine) - repeats
+        out["review_volume"] = self._hist_sum("rv", since)
+        try:
+            out["waiting_for_review"] = int(self.to_review())
+        except Exception:
+            out["waiting_for_review"] = None
+        out["corrections_per_1000_reviewed"] = round(1000 * (len(fine) + spam) / out["review_volume"], 1) if out["review_volume"] else None
+        out["legacy_trust"] = sum(1 for ev in self.trust_events if ev.get("carried") and not ev.get("revoked"))
+        out["interventions_per_1000"] = round(1000 * (len(fine) + spam) / msgs, 1) if msgs else None
+        out["not_spam_per_1000"] = round(1000 * len(fine) / msgs, 1) if msgs else None
+        out["note"] = "Counts from this instance since it started recording; replay figures are kept separately."
+        return out
+
     def _history_days(self, name: str, ts: float) -> int:
         """How many separate earlier calendar days this name was heard on with nothing against it."""
         today = int(ts // 86400)
-        return len([d for d in (self.day_seen.get(name) or ()) if d < today])
+        dirty = set(self.dirty_days.get(name) or ())
+        return len([d for d in (self.day_seen.get(name) or ()) if d < today and d not in dirty])
 
     def _note_day(self, e, ts: float) -> None:
         """Remember today as a clean day for this name (only messages nothing caught, and not from a copy)."""
@@ -4474,11 +4569,23 @@ class SpamGuard:
             # a flood or a look-alike says little about the name, so it neither resets nor adds a clean day.
             if (self.blocks.get(e.matched) or {}).get("kind") in ("text", "words", "repeat"):
                 self.day_seen.pop(e.sender, None)
+                dd = self.dirty_days.setdefault(e.sender, [])
+                if int(ts // 86400) not in dd:
+                    dd.append(int(ts // 86400))
+                    del dd[:-30]
+                    self._obs("spamguard", "own_catch", e.sender, e.channel, "its own words were caught; its clean history starts again", neg=True)
+                while len(self.dirty_days) > 4000:
+                    self.dirty_days.pop(next(iter(self.dirty_days)))
             return
         d = int(ts // 86400)
+        if d in (self.dirty_days.get(e.sender) or ()):
+            return   # a day with a catch of its own never becomes a clean day later
         ds = self.day_seen.setdefault(e.sender, [])
-        if not ds or ds[-1] != d:
+        if d not in ds:
             ds.append(d)
+            ds.sort()
+            if len(ds) >= 2:
+                self._obs("spamguard", "clean_day", e.sender, e.channel, "a day heard with nothing against it", ttl=30 * 86400)
             del ds[:-30]
             while len(self.day_seen) > 8000:
                 self.day_seen.pop(next(iter(self.day_seen)))
@@ -7590,6 +7697,8 @@ class SpamGuard:
         if sender and v in ("spam", "not_spam"):
             mc = self.mark_counts.setdefault(sender, [0, 0, 0.0])
             mc[0 if v == "spam" else 1] += 1
+            self._obs("you", "spam_mark" if v == "spam" else "fine_mark", sender, body.get("channel"),
+                      "you marked a message as spam" if v == "spam" else "you marked a message as not spam", neg=(v == "spam"), ref=str(body.get("packet") or ""))
             mc[2] = time.time()
             self.mark_counts[sender] = self.mark_counts.pop(sender)   # most recently marked last (kept when trimming)
         if v == "spam" and sender and (sender in self.allow_senders or sender in self.trust_on):
@@ -7691,7 +7800,17 @@ class SpamGuard:
                 return
         self.trust_events.append({"sender": sender, "channel": channel, "ts": time.time(), "how": how,
                                   "packet": str(packet or "")[:40], "revoked": None, "why": None})
-        del self.trust_events[:-4000]
+        self._obs("you", "trust", sender, channel or "everywhere", "you said a message was fine", ref=str(packet or ""))
+        if len(self.trust_events) > 4000:
+            # Trim ended records first, so pruning never drops a trust that is still in force.
+            drop = len(self.trust_events) - 4000
+            keep = []
+            for ev in self.trust_events:
+                if drop and ev.get("revoked"):
+                    drop -= 1
+                else:
+                    keep.append(ev)
+            self.trust_events = keep[-4000:] if drop == 0 else keep[drop:]
 
     def _revoke_trust(self, sender: str, why: str, channel: Optional[str] = None) -> None:
         """Mark a name's trust events as ended, with the reason. Does not touch trust_on itself."""
@@ -7699,6 +7818,7 @@ class SpamGuard:
         for ev in self.trust_events:
             if ev.get("sender") == sender and not ev.get("revoked") and (channel is None or ev.get("channel") == channel):
                 ev["revoked"], ev["why"] = now, why
+                self._obs("you" if "you" in why else "spamguard", "trust_end", sender, ev.get("channel") or "everywhere", why)
 
     def _rebuild_trust(self) -> None:
         """After a restart, make sure every trust that was granted and not ended is still in force."""
@@ -10260,7 +10380,10 @@ class SpamGuard:
             m = {"caught_by": e.matched, "random": e.random, "obfuscated": e.obfuscated, "known": self.is_known(e.sender),
                  "campaign_senders": len(cc["senders"]) if cc else 0, "channel": e.channel, "text": e.text,
                  "way_known": e.way_known, "new_via": e.new_via, "machine": e.machine}
-            if self._q_classify(m)[1].startswith(self.Q_UNLISTED_NEW):
+            qc = self._q_classify(m)
+            if qc[0] in ("held", "letthrough"):
+                self._hist_bump(e.ts, "rv")   # a message that would be listed for review (counted, for the workload figures)
+            if qc[1].startswith(self.Q_UNLISTED_NEW):
                 self._hist_bump(e.ts, "xq")
 
     def experimental_week(self) -> dict:
@@ -18527,6 +18650,10 @@ def make_handler(guard: SpamGuard):
                     return self._send(200, guard.give_verdict(body))
                 if path == "people":
                     return self._send(200, guard.people(body))
+                if path == "ledger":
+                    return self._send(200, guard.ledger_view(body))
+                if path == "metrics":
+                    return self._send(200, guard.workload_metrics(body))
                 if path == "chan_detail":
                     return self._send(200, guard.chan_detail(body))
                 if path == "decisions_export":
