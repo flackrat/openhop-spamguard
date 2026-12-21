@@ -59,7 +59,7 @@ async def main():
             await go(pg,page,True)
             for h in await pg.evaluate("[...document.querySelectorAll('#side a, #subTabs a')].map(a=>a.getAttribute('href'))"): reach.add(h)
         pages=await pg.evaluate("[...document.querySelectorAll('.page')].map(e=>e.dataset.page)")
-        missing=[x for x in pages if "#/"+x not in reach and x not in ("help",)]
+        missing=[x for x in pages if "#/"+x not in reach and x not in ("help","linkguard")]
         check(not missing,f"no page is left without a menu entry or tab ({missing})")
         # old links still land somewhere sensible
         for page in ("channels","fgsettings","campaigns","exceptions","held","lockdown"):

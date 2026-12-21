@@ -1168,6 +1168,23 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <p class="more" id="learnt"></p>
 </section>
 </div>
+<div class="page" data-page="linkguard"><section>
+  <h2>LinkGuard</h2>
+  <p class="lead">Shows which links in messages are on a list of known malware links, or on hosts you flag or trust yourself. For information only: nothing is held, blocked or changed here, and no link is ever opened. A link that is not on your lists is not necessarily safe, and phishing pages are only covered by hosts you add yourself.</p>
+  <p class="explain" id="lgStatus" role="status">Loading</p>
+  <h3>Recent findings</h3>
+  <p class="explain" id="lgNone" hidden>No flagged or listed links in the last 7 days.</p>
+  <div class="scroll"><table id="lgFindings"></table></div>
+  <h3>Your own lists</h3>
+  <p class="explain">A host also covers its subdomains. A trusted host overrides the list.</p>
+  <div class="scroll"><table id="lgInd"></table></div>
+  <form id="lgForm" class="inline-form" onsubmit="return false">
+    <select id="lgKind" aria-label="What to add"><option value="flag_host">a host to flag</option><option value="trust_host">a host to trust</option><option value="flag_link">a link to flag</option><option value="trust_link">a link to trust</option></select>
+    <label for="lgVal" class="sr-only">Host or link</label><input id="lgVal" size="28" autocomplete="off" placeholder="example.test">
+    <button type="submit" id="lgAdd">Add</button>
+  </form>
+  <p style="margin:14px 0 0"><button class="quiet" id="lgRefresh">Download the list now</button> <button class="quiet danger" id="lgForget" data-confirm="Delete everything LinkGuard has kept (the list, your own lists and the findings)? It starts again from nothing.">Forget LinkGuard data</button></p>
+</section></div>
 <div class="page" data-page="campaigns"><section>
   <h2>Spam campaigns</h2>
   <p class="lead">Near-identical messages sent under different names, even with words added or letters swapped. Only groups it would act on are listed; greetings and check-ins are not.</p>
@@ -1408,7 +1425,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <p>SpamGuard stops how spam is sent (floods of made-up names, the same message under many names, one name repeating itself) and never what people say. Blocks on message text only stop names SpamGuard doesn't know yet, last at most a week, and need at least 12 characters of a message. People it knows are never blocked for a message; if one of them copies or repeats something, only the extra copies are held back for a while. You can't mark a known person's message as spam.</p>
   <h3 id="help-floodguard">FloodGuard: floods of any kind</h3>
   <p>Some floods aren't channel messages at all: encrypted packets with a new identity on almost every one, sent over and over with long, padded routes, so a single message can arrive dozens of times. Nothing in them can be blocked by name or text. <strong>FloodGuard</strong> (on by default; it can be turned off on the <a href="#/floodguard" class="quietlink">FloodGuard</a> page) watches something a sender can't fake instead: how much of the time this repeater's radio is busy receiving and sending packets. It first spends three days learning how busy this radio normally gets and how far packets normally travel, and only counts meanwhile; then it sets its own limits from that and checks them once a day. When flood traffic keeps the radio busier than its level for a minute, FloodGuard stops passing on flood packets that have already come further than the routes it normally hears, and tightens two hops at a time while the radio stays busy, never below the floor you set. It lifts by itself once the radio has been quiet for a while, and says so in Activity.</p>
-  <p>It never looks at who sent a packet or what it says, channel messages from people SpamGuard knows always get through, and direct (routed) messages, replies and acknowledgements are never touched, so the mesh keeps working for ordinary messages during a flood. Nearby repeaters each protect their own airtime, so a flood is held to the area it is actually swamping. The flood packets it stops are shown on the Overview graphs in their own colour, next to the spam, and <em>How busy the radio was</em> shows the busiest five minutes of each hour. Where flood packets first reached this repeater is on the Spam and Flood Source page. While it's on, FloodGuard also keeps fixed hop limits for flood packets with no region (32 hops) and adverts (8 hops), the same as MeshCore's <code>flood.max.unscoped</code> and <code>flood.max.advert</code>. You can change both on its page, and 0 turns one off. In Monitor, FloodGuard only counts what it would have stopped.</p>
+  <p>It never looks at who sent a packet or what it says, channel messages from people SpamGuard knows always get through, and direct (routed) messages, replies and acknowledgements are never touched, so the mesh keeps working for ordinary messages during a flood. Nearby repeaters each protect their own airtime, so a flood is held to the area it is actually swamping. The flood packets it stops are shown on the Overview graphs in their own colour, next to the spam, and <em>How busy the radio was</em> shows the busiest five minutes of each hour. Where flood packets first reached this repeater is on the Spam and Flood Source page. FloodGuard slows floods that reach you over several repeaters; traffic heard straight from a nearby sender, or from very close by, is not slowed, only counted. While it's on, FloodGuard also keeps fixed hop limits for flood packets with no region (32 hops) and adverts (8 hops), the same as MeshCore's <code>flood.max.unscoped</code> and <code>flood.max.advert</code>. You can change both on its page, and 0 turns one off. In Monitor, FloodGuard only counts what it would have stopped.</p>
   <h3>Interference on the channel</h3>
   <p>openHop measures the noise on the radio channel every 30 seconds. FloodGuard learns what's normal for this site over the first six hours and, when the noise stays well above it for five minutes, says so on its page, on Health and in Activity, with how much of its normal hearing range the repeater still has. A nearby transmitter that never stops (faulty or non-compliant equipment) or jamming are the usual causes. Nothing can be blocked, but every episode is recorded with its times and levels, and <strong>Copy the record</strong> gives you a summary to send to whoever looks after the equipment or to your radio regulator.</p>
   <h3>Wardriving pings</h3>
@@ -1433,6 +1450,18 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <h3>Starting again</h3>
   <p>During a big flood of made-up names through many repeaters at once, SpamGuard can start a 15-minute lockdown by itself: only people it knows get through, then it stops on its own. Newcomers are held for those minutes too; you can turn this off in Settings.</p>
   <p><strong>Start again from scratch</strong> (Advanced, Settings) clears every block, setting and exception, and the page then shows only what happens after the reset. Nothing recorded is thrown away: the evidence log keeps everything.</p>
+</section>
+<section class="howto" id="helpLG">
+  <h2>LinkGuard (experimental)</h2>
+  <p>LinkGuard shows which links in messages are on abuse.ch's daily list of malware links, or on hosts you flag or trust yourself. It only reports: it never holds, blocks or changes anything, and it never opens a link. A link that isn't on your lists isn't necessarily safe.</p>
+  <p>It needs your own free abuse.ch key, because abuse.ch gives each person their own and a shared one would be refused. To set it up:</p>
+  <ol>
+    <li>Go to abuse.ch's sign-in page (auth.abuse.ch) and sign in with an account you already have, such as Google or GitHub.</li>
+    <li>Create an Auth-Key there and copy it.</li>
+    <li>Put it in SpamGuard's settings file as <code>linkguard_key</code>, or in the environment as <code>SPAMGUARD_LINKGUARD_KEY</code> (the install guide shows where). It is never typed into this page.</li>
+    <li>Restart SpamGuard, then switch on <em>LinkGuard</em> under Experimental in Settings. The LinkGuard tab appears under Activity; its first line says whether the list has been downloaded.</li>
+  </ol>
+  <p>Keep the key to yourself. If it is ever shared by mistake, make a new one at abuse.ch and replace it. <strong>Forget LinkGuard data</strong> on its page deletes everything it has kept.</p>
 </section>
 <section class="howto" id="helpFG">
   <h2>How FloodGuard works</h2>
@@ -1491,6 +1520,24 @@ async function post(path, body){
 function act(el){ post(el.dataset.p, JSON.parse(el.dataset.b)); }
 function btn(label, path, body, cls){ return `<button class="${cls||""}" data-p="${path}" data-b="${esc(JSON.stringify(body))}" onclick="act(this)">${label}</button>`; }
 document.addEventListener("click", e => { const b=e.target.closest("[data-confirm]"); if(b && !confirm(b.dataset.confirm)) e.stopImmediatePropagation(); }, true);
+
+/* ---------- LinkGuard (Experimental, advisory) ---------- */
+const LGWORD={listed:"On the list",flagged:"Flagged by you",unable:"Could not be checked"};
+async function lgLoad(){
+  let d={}; try{ const r=await fetch("/linkguard",{cache:"no-store",headers:{"X-API-Key":store.get("sgkey")||""}}); d=await r.json(); }catch(e){ $("#lgStatus").textContent="Could not load LinkGuard."; return; }
+  if(!d.enabled){ $("#lgStatus").textContent="LinkGuard is off. Turn it on in Settings, under Experimental."; return; }
+  const ls=d.list==="none"?"No list downloaded yet.":d.list==="current"?`List is current: ${fmtN(d.entries)} links, updated ${d.age_hours} hours ago.`:d.list==="stale"?`The list is out of date (${Math.round(d.age_hours/24)} days old), so a match is shown as old.`:"The list is too old to use, so only your own lists are checked.";
+  $("#lgStatus").textContent=(d.key_set?"Key set. ":"No key set, so no list is downloaded (the Help page says how to add one). ")+ls+(d.error?` Last problem: ${d.error}.`:"");
+  $("#lgNone").hidden=d.findings.length>0;
+  $("#lgFindings").innerHTML=d.findings.length?`<tr><th>When</th><th>Host</th><th>Result</th></tr>`+d.findings.map(f=>`<tr><td>${esc(chdWhen(f.ts))}</td><td>${esc(f.host||"unreadable link")}</td><td>${esc(LGWORD[f.status]||f.status)}${f.status==="listed"&&f.list==="stale"?" (old list)":""}</td></tr>`).join(""):"";
+  const NM={flag_hosts:["flag_host","Flagged host"],trust_hosts:["trust_host","Trusted host"],flag_links:["flag_link","Flagged link"],trust_links:["trust_link","Trusted link"]};
+  const rows=[]; Object.entries(NM).forEach(([k,[kind,name]])=>(d.indicators[k]||[]).forEach(v=>rows.push(`<tr><td>${name}</td><td>${esc(v)}</td><td><button class="quiet" data-lg="${esc(JSON.stringify({action:"remove",kind,value:v}))}">Remove</button></td></tr>`)));
+  $("#lgInd").innerHTML=rows.length?rows.join(""):"";
+  document.querySelectorAll("[data-lg]").forEach(b=>b.onclick=async()=>{ await post("/linkguard",JSON.parse(b.dataset.lg)); lgLoad(); });
+}
+$("#lgAdd").onclick=async()=>{ const v=$("#lgVal").value.trim(); if(!v) return; await post("/linkguard",{action:"add",kind:$("#lgKind").value,value:v}); $("#lgVal").value=""; lgLoad(); };
+$("#lgRefresh").onclick=async()=>{ await post("/linkguard",{refresh:true}); setTimeout(lgLoad,4000); };
+$("#lgForget").onclick=async()=>{ await post("/linkguard",{forget:true}); load(true); route(); };
 
 /* ---------- top: hero, banners, mode, protection level ---------- */
 let HSP=store.get("sgSumPeriod")||"week";
@@ -2847,16 +2894,16 @@ let _lblRaf=0; new MutationObserver(()=>{ if(_lblRaf) return; _lblRaf=requestAni
 const isDark=()=>{ const t=document.documentElement.dataset.theme; return t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches); };
 const reduceMotion=()=>document.documentElement.dataset.motion==="reduce"||matchMedia("(prefers-reduced-motion: reduce)").matches;
 const TITLES={fgsettings:"FloodGuard settings",overview:"Overview",blocks:"Blocks",held:"Possibly genuine",channels:"Channels",floodguard:"FloodGuard",messages:"Messages",sources:"Spam and Flood Source",
-  campaigns:"Campaigns",activity:"Activity",settings:"Settings",people:"People",evidence:"Evidence log",health:"Health",updates:"Updates",help:"Help",display:"Display and accessibility"};
-const ADV_PAGES=["campaigns","activity","settings","fgsettings","evidence"];
+  campaigns:"Campaigns",activity:"Activity",settings:"Settings",people:"People",evidence:"Evidence log",linkguard:"LinkGuard",health:"Health",updates:"Updates",help:"Help",display:"Display and accessibility"};
+const ADV_PAGES=["campaigns","activity","settings","fgsettings","evidence","linkguard"];
 document.addEventListener("toggle",e=>{ if(e.target&&e.target.id==="hourBox"&&e.target.open&&S) renderOverview(S); },true);
 let PAGE="overview";
 // Pages that live together under one menu entry, shown as tabs at the top of each.
-const GROUPS={floodguard:["floodguard","fgsettings"],settings:["settings","display"],health:["health","updates"],activity:["activity","campaigns","evidence"]};
-const TABNAME={blocks:"Blocks",campaigns:"Campaigns",channels:"Channels",display:"Display",settings:"General",floodguard:"FloodGuard",fgsettings:"FloodGuard settings",health:"Health",updates:"Updates",activity:"Activity",evidence:"Evidence log"};
+const GROUPS={floodguard:["floodguard","fgsettings"],settings:["settings","display"],health:["health","updates"],activity:["activity","campaigns","evidence","linkguard"]};
+const TABNAME={blocks:"Blocks",campaigns:"Campaigns",channels:"Channels",display:"Display",settings:"General",floodguard:"FloodGuard",fgsettings:"FloodGuard settings",health:"Health",updates:"Updates",activity:"Activity",evidence:"Evidence log",linkguard:"LinkGuard"};
 const PARENT={}; Object.entries(GROUPS).forEach(([g,ps])=>ps.forEach(x=>PARENT[x]=g));
 function renderSubTabs(p){ const el=$("#subTabs"), g=PARENT[p]; if(!el) return;
-  const adv=document.body.classList.contains("advanced"), ps=g?GROUPS[g].filter(x=>adv||!ADV_PAGES.includes(x)):[];
+  const adv=document.body.classList.contains("advanced"), ps=g?GROUPS[g].filter(x=>(adv||!ADV_PAGES.includes(x))&&(x!=="linkguard"||(S&&S.linkguard))):[];
   el.hidden=ps.length<2;
   el.innerHTML=ps.map(x=>`<a href="#/${x}"${x===p?' aria-current="page"':""}>${TABNAME[x]}${x==="updates"?'<b class="badge" id="nb-updates"></b>':""}</a>`).join("");
   if(S&&S.summary) renderNav(S); }
@@ -2867,6 +2914,7 @@ function route(keepMenu){
   if(p==="held"){ location.replace("#/messages?f=review"); return; }   // held messages are now a filter in Messages
   if(p==="settings"&&!document.body.classList.contains("advanced")) p="display";   // General is an Advanced page; everyone else lands on Display
   if(!TITLES[p]||(ADV_PAGES.includes(p)&&!document.body.classList.contains("advanced"))) p="overview";
+  if(p==="linkguard"&&S&&!S.linkguard) p="activity";   // the page exists only while LinkGuard is switched on
   const changed=p!==PAGE; PAGE=p; document.body.dataset.page=p;
   document.querySelectorAll(".page").forEach(el=>el.classList.toggle("on",el.dataset.page===p));
   const par=PARENT[p]||p;
@@ -2877,6 +2925,7 @@ function route(keepMenu){
   if(changed) window.scrollTo(0,0);
   if(changed&&route.ready){ const h=document.querySelector(`.page[data-page="${p}"] h1, .page[data-page="${p}"] h2`); if(h){ h.setAttribute("tabindex","-1"); h.focus({preventScroll:true}); } }
   route.ready=true;
+  if(p==="linkguard") lgLoad();
   if(p==="people"){ PPL.t=Date.now(); pplLoad(); }
   if(p==="messages"){
     const f=(location.hash.match(/[?&]f=([a-z]+)/)||[])[1];
@@ -3114,7 +3163,7 @@ function renderAirBreakdown(fg,force){
     const an=(b.anon||[])[0], antot=(b.kinds.find(x=>x.ptype===7)||{}).packets||0;
     if(an&&antot&&an.packets>=0.25*antot) worth.push({go:{k:"anonymous requests"},t:`<b>One device sent ${Math.round(100*an.packets/antot)}% of the anonymous requests</b> (key <span class="route">${esc(an.key)}</span>), via ${cd(an.entry)}.`});
     (b.clockwork||[]).slice(0,2).forEach(r=>worth.push({go:{k:r.kind},t:`<b>${r.anon?"Key":"Code"} <span class="route">${esc(r.from)}</span> sends ${esc(r.kind)} every ${r.every} s</b>${r.to_me?" to this repeater":""}, often an app reading telemetry.`}));
-    h=`<p class="explain">${fmtN(b.packets)} packets, ${sec(b.airtime_s)} of airtime.${b.me?` ${fmtN(b.to_me)} request${b.to_me===1?"":"s"} addressed to this repeater's code.`:""} Tap a kind or a repeater for the detail.</p>${lbtLine(b)}
+    h=`<p class="explain">${fmtN(b.packets)} packets, ${sec(b.airtime_s)} of airtime.${b.me?` ${fmtN(b.to_me)} request${b.to_me===1?"":"s"} addressed to this repeater's code.`:""}${b.direct&&b.direct.packets?` ${fmtN(b.direct.packets)} heard straight from the sender, with no route.`:""} Tap a kind or a repeater for the detail.</p>${lbtLine(b)}
     <div class="drill2">
       <div><h4>By kind of packet</h4><div class="dwrap">${airDonut(ks,sec(b.airtime_s).replace(" min","").replace(" s",""),b.airtime_s>=60?"minutes":"seconds","Airtime by kind: "+ks.map(x=>`${x.name} ${x.share}%`).join(", "),"kind")}${airLegend(ks)}</div>
         <details class="chart-data"><summary>Show the numbers</summary><div class="scroll"><table><caption class="sr-only">Airtime by kind of packet</caption><tr><th scope="col">Kind</th><th scope="col" class="num">Packets</th><th scope="col" class="num">Airtime</th><th scope="col" class="num">Share</th></tr>
@@ -3757,7 +3806,8 @@ async function load(force){
     if(r.status===503&&!S){ $("#hero").innerHTML="<h1>SpamGuard is starting up.</h1><p>It is reading its saved data and checking openHop. This page fills in by itself in a few seconds.</p>"; return; }
     if(!r.ok) throw new Error("status "+r.status);
     const d=await r.json(); if(d.meta){ META=d.meta; META_H=d.meta_hash||""; } else if(META.length&&META_H===d.meta_hash){ d.meta=META; } else { META_H=""; if(!d.meta) d.meta=[]; }
-    S=d; load.misses=0; $("#connNote").hidden=true; render(d, editing); }
+    const lgWas=S&&S.linkguard; S=d; load.misses=0; $("#connNote").hidden=true; render(d, editing);
+    if(PAGE==="linkguard"&&!d.linkguard) route(); else if(!!lgWas!==!!d.linkguard) renderSubTabs(PAGE); }
   catch(e){ load.misses=(load.misses||0)+1;
     if(S&&load.misses<4){ const n=$("#connNote"); n.hidden=false; n.textContent="Connection slow, retrying. What you see may be a few seconds old."; }
     else { $("#hero").innerHTML="<h1>Can't reach SpamGuard.</h1><p>The service may be restarting, or the connection is weak (this page keeps retrying). If this stays, check it on the repeater computer with: sudo systemctl status openhop-spamguard</p>";
