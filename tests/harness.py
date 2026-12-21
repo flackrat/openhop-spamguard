@@ -11,6 +11,13 @@ import spamguard as sg
 from repeater.policy_engine import PolicyEngine
 logging=__import__("logging"); logging.basicConfig(level=logging.ERROR)
 
+def clear_of_midnight(margin=120):
+    """Many tests count in whole days, so a test that straddles 00:00 UTC can see one day too many or too few. Wait the
+    short time until the clock is clear of the boundary before any test starts (up to about four minutes, once a day)."""
+    while time.time() % 86400 < margin or 86400 - time.time() % 86400 < margin:
+        time.sleep(5)
+clear_of_midnight()
+
 def enc(sender, text, key=sg.PUBLIC_CHANNEL_KEY, sent=None, flags=0, raw=None):
     """A channel message as a radio would send it. raw (bytes) replaces "sender: text" for odd shapes."""
     k = sg._secret32(key)

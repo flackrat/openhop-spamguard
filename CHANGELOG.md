@@ -20,6 +20,8 @@ The detail is below, newest first. In short:
 - The top of the page now shows three separate things about older packets: how much is still being read, how much was read after a gap since SpamGuard started, and how much was left out.
 - The page also says when it cannot confirm older packets are complete, because openHop has not answered requests for them for a while.
 - A retired setting still named in the config file is now mentioned once, not at every start.
+- Tests no longer start in the two minutes either side of midnight UTC, which could make a day-counting test fail by a day.
+- A short note about the catch-up lines in the advanced guide.
 - New tests: a real restart in the middle of catching up, and a malformed row inside a full page of good ones, and one for each of the two changes above.
 
 ## v6.89.0

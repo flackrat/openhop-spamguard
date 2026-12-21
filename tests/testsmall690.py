@@ -29,4 +29,6 @@ g2.note("marker")
 before = len([a for a in g2.activity if "Retired and switched off" in str(a)])
 g2.rebuild_cfg()
 check(len([a for a in g2.activity if "Retired and switched off" in str(a)]) == before, "Z6 rebuilding the settings does not repeat it")
+import harness as _h
+check(callable(getattr(_h, "clear_of_midnight", None)) and (time.time() % 86400 >= 120 and 86400 - time.time() % 86400 >= 120), "Z7 tests start clear of the day boundary")
 print(f"testsmall690: {ok} ok, {fail} failed"); sys.exit(1 if fail else 0)
