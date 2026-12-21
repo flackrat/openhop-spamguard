@@ -1532,7 +1532,11 @@ function renderTop(d){
   else if(d.paused){ h1="Paused. Nothing is being blocked."; sub="SpamGuard is still watching. Press Monitor or Protect to carry on."; }
   else if(d.mode==="monitor"){ h1=n?`Watching only. ${n} message${plural} would have been stopped today.`:"Watching only. No spam spotted in the last 24 hours."; sub="Nothing is blocked in Monitor mode. Check the messages below, then switch to Protect."; }
   else { h1=n?`Protecting your repeater. ${n} spam message${plural} stopped in the last 24 hours.`:"Protecting your repeater. No spam in the last 24 hours."; sub=`Last spam ${ago(sm.last_catch)}. ${sm.active_blocks} active block${sm.active_blocks===1?"":"s"}.`; }
-  { const cu=d.health&&d.health.catch_up; if(cu&&cu.waiting){ const m=Math.max(1,Math.round(cu.waiting_s/60)); sub+=` Catching up on older packets: about ${m} minute${m===1?"":"s"} of them still to read.`; } }
+  { const cu=d.health&&d.health.catch_up; if(cu){ const mins=s=>{const m=Math.max(1,Math.round(s/60)); return `${m} minute${m===1?"":"s"}`;};
+    const lo=Object.values(cu.left_out_s||{}).reduce((a,b)=>a+b,0);
+    if(cu.waiting) sub+=` Catching up on older packets: about ${mins(cu.waiting_s)} of them still to read.`;
+    if(cu.recovered_s>=30) sub+=` Read after a gap since SpamGuard started: about ${mins(cu.recovered_s)}.`;
+    if(lo>=30) sub+=` Left out as too old or unreadable: about ${mins(lo)}.`; } }
   { const g=d.newname_guard; if(g&&d.health.ok){
       const held=(g.channels||[]).filter(x=>x.held_minutes!=null);
       if(g.mode==="off") sub+=" The new-names hold is off.";

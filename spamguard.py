@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.89.0"
+VERSION = "6.90.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.8.0"
@@ -14398,12 +14398,14 @@ class SpamGuard:
                 out.extend(new)
                 low = min((_num(r.get("timestamp")) or gap[1]) for r in rows)
                 if len(rows) < limit or low <= gap[0]:
+                    self._recovered_s = self.__dict__.get("_recovered_s", 0.0) + max(0.0, gap[1] - gap[0])
                     gaps.remove(gap)           # a short page: nothing older is left in this stretch
                     break
                 if not new or low >= gap[1]:
                     gaps.remove(gap)           # a whole page at one timestamp: it cannot be read past
                     self._skip_note("many packets share one time", gap[0], low)
                     break
+                self._recovered_s = self.__dict__.get("_recovered_s", 0.0) + max(0.0, gap[1] - low)
                 gap[1] = low
             if budget <= 0:
                 break
@@ -16476,6 +16478,7 @@ class SpamGuard:
                                 "lost_at": getattr(self, "undo_lost_at", 0) or None},
                 "catch_up": {"waiting": len(self.__dict__.get("_gaps", [])),
                              "waiting_s": round(sum(max(0.0, g[1] - g[0]) for g in self.__dict__.get("_gaps", []))),
+                             "recovered_s": round(self.__dict__.get("_recovered_s", 0.0)),
                              "left_out_s": {k: round(v) for k, v in self.__dict__.get("_left_out", {}).items()}},
                 "last_heard": self.last_packet_ts, "openhop_lag_s": None if lag is None else round(lag),
                 "openhop_speed_fix": fix, "openhop_rulecheck_fix": rfix, "openhop_fixed_in": OPENHOP_FIXED_IN,
