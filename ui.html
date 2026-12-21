@@ -1536,7 +1536,8 @@ function renderTop(d){
     const lo=Object.values(cu.left_out_s||{}).reduce((a,b)=>a+b,0);
     if(cu.waiting) sub+=` Catching up on older packets: about ${mins(cu.waiting_s)} of them still to read.`;
     if(cu.recovered_s>=30) sub+=` Read after a gap since SpamGuard started: about ${mins(cu.recovered_s)}.`;
-    if(lo>=30) sub+=` Left out as too old or unreadable: about ${mins(lo)}.`; } }
+    if(lo>=30) sub+=` Left out as too old or unreadable: about ${mins(lo)}.`;
+    if(cu.stalled) sub+=" Can't confirm older packets are complete: openHop hasn't answered requests for them for a while."; } }
   { const g=d.newname_guard; if(g&&d.health.ok){
       const held=(g.channels||[]).filter(x=>x.held_minutes!=null);
       if(g.mode==="off") sub+=" The new-names hold is off.";
