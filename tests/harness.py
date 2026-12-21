@@ -11,6 +11,13 @@ import spamguard as sg
 from repeater.policy_engine import PolicyEngine
 logging=__import__("logging"); logging.basicConfig(level=logging.ERROR)
 
+def clear_of_midnight(margin=120):
+    """Many tests count in whole days, so a test that straddles 00:00 UTC can see one day too many or too few. Wait the
+    short time until the clock is clear of the boundary before any test starts (up to about four minutes, once a day)."""
+    while time.time() % 86400 < margin or 86400 - time.time() % 86400 < margin:
+        time.sleep(5)
+clear_of_midnight()
+
 def enc(sender, text, key=sg.PUBLIC_CHANNEL_KEY, sent=None, flags=0, raw=None):
     """A channel message as a radio would send it. raw (bytes) replaces "sender: text" for odd shapes."""
     k = sg._secret32(key)
@@ -38,10 +45,11 @@ class Mock:
                     m.filtered_calls+=1; m.last_q=q
                     if getattr(m,"filtered_fail",None) and m.filtered_fail(q):   # a test can make some requests fail
                         self.send_response(500); self.end_headers(); return
+                    tsn=lambda p: p["timestamp"] if isinstance(p.get("timestamp"),(int,float)) and not isinstance(p.get("timestamp"),bool) else 0.0   # a malformed row has no usable time
                     rows=[p for p in m.packets if ("type" not in q or p["type"]==int(q["type"]))
-                          and ("start_timestamp" not in q or p["timestamp"]>=float(q["start_timestamp"]))
-                          and ("end_timestamp" not in q or p["timestamp"]<=float(q["end_timestamp"]))]
-                    rows=sorted(rows,key=lambda p:-p["timestamp"])[:int(q.get("limit",1000))]
+                          and ("start_timestamp" not in q or tsn(p)>=float(q["start_timestamp"]))
+                          and ("end_timestamp" not in q or tsn(p)<=float(q["end_timestamp"]))]
+                    rows=sorted(rows,key=lambda p:-tsn(p))[:int(q.get("limit",1000))]
                     d={"success":True,"data":rows}
                 elif "neighbor_links" in u.path:
                     d={"success":True,"data":{"links":m.links,"count":len(m.links)}} if m.links is not None else {"success":False}

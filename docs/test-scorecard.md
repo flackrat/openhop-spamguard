@@ -1,16 +1,16 @@
 # Test scorecard
 
-What is tested, how much, and what is not. Figures are from the full suite run for 6.89.0 on 20 December 2026, unless a row says otherwise. All test data is made up.
+What is tested, how much, and what is not. Figures are from the full suite run for 6.90.0 on 21 December 2026, unless a row says otherwise. All test data is made up.
 
 | Measure | Result |
 |---|---|
-| Test programs in the suite | 292, all passing |
-| Checks that report a count | About 8,800 (some programs report pass or fail only) |
+| Test programs in the suite | 296, all passing |
+| Checks that report a count | About 7,900, counted from 225 programs (the others report pass or fail only) |
 | Statement coverage | Above 80 percent, reported by the `tests` job on every pull request |
-| Spam stopped, simulated attack | Between 97.6 and 98.4 percent on each of 10 random seeds, now including hundreds of small campaigns before a flood |
-| Ordinary messages held by mistake | 0.4 to 1.7 percent of regulars' messages over whole runs |
+| Spam stopped, simulated attack | 99.9 percent of about 44,000 test spam messages over 10 random seeds, between 99.9 and 100.0 percent on each, including hundreds of small campaigns before a flood |
+| Ordinary messages held by mistake | 0.4 to 2.5 percent of regulars' messages over whole runs |
 | Fresh install, simulated week (6.28.0) | Monitor stops nothing; after switching to Protect on day 2, 97.5 percent of spam stopped, 1.7 to 3.2 percent of regulars' messages wrongly held, newcomers worst (harsh test, see proof) |
-| Real traffic replayed | Two recent logs (about 8,000 channel messages over 13 days) at all three levels: a little more spam caught than the previous version and no message marked fine newly held |
+| Real traffic replayed | Three recent logs (about 12,000 channel messages over 16 days, 217 marked spam) at all three levels: 148 to 158 of the 217 caught, depending on the level. Messages marked fine are mostly ones SpamGuard held and you then released, so that count is not a false-positive rate. Detection did not change in this release, and the smallest log gave the same result on the previous version |
 | Static analysis and scans | CodeQL (Python and JavaScript), Bandit, Ruff, pip-audit, zizmor, Gitleaks, privacy check, Trivy, ClamAV |
 | Fuzzing | Packet and message parsing, run by the `fuzz` job |
 | Releases | Sigstore signatures, build attestation, SBOM, reproducible build check, SHA-256 checksums |
