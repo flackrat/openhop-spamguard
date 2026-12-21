@@ -19,9 +19,6 @@ g.adv_routes[K1+"|63"]=[5,time.time(),40.0,-95.0,"Quarry North"]; g.adv_routes[K
 learned={("04","EE"):{"key":N04,"name":"Quarry Four","lat":40.1,"lon":-95.1},("EE","ME"):{"key":NE,"name":"Quarry Edge","lat":40.2,"lon":-95.2}}
 g._learned=lambda: learned
 g._geo={"ts":time.time(),"ent":{"entries":[{"kind":"area","code":"B6","code_check":{"verdict":"made_up"},"routes":[{"path":"B6>04>EE","n":30}]}]}}
-plan=g.route_check_plan()
-check(len(plan)==2 and {p["key"][:8] for p in plan}=={"B6AA0011","B6BB0022"},"each repeater using the code is checked against where the spam entered: %s"%[p["pair"] for p in plan])
-check(plan[0]["path"]==["EECC0044","04CC0033",plan[0]["key"][:8],"04CC0033","EECC0044"],"the trace goes out along the spam's route, to one exact repeater, and back: %s"%plan[0]["path"])
 calls=[]; real_api=g._api
 def spy(method, path, *a, **k):
     calls.append(path); return real_api(method, path, *a, **k)

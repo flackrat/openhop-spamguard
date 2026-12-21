@@ -76,6 +76,8 @@ g._note_day(e, now)
 check(g.day_seen.get("Qkeep Qname") == [int(now // day) - 1], "H4 a copy of the name never changes the real one's history")
 # the history rule really lowers the made-up-name flag (and only that flag)
 def flag(days, name="aB3xK9mPq2Zt"):
+    while 86400 - (_t.time() % 86400) < 120 or _t.time() % 86400 < 120:   # not across the day boundary, which moves the days it counts
+        _t.sleep(5)
     mm = mock(); gg = guard(mm, floodguard=False); gg.apply_settings({"mode": "protect"})
     gg.day_seen[name] = [int(_t.time() // day) - k for k in range(1, days + 1)]
     mm.add(name, "see you all later", ["07"], ago=30)

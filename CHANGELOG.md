@@ -15,6 +15,17 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.89.0
+
+- A stretch of packets that could not be read is now kept until it is too old to matter, instead of being given up after a number of tries, and overlapping stretches are joined so none is dropped.
+- The page now says when some older packets were left out and for how long.
+- Channels: the details panel now shows the same volume details (last day, busiest hour and minute, receptions for each message, 48 hour chart, bursts, how far it travelled and first repeaters) for protected and counted-only channels, not just channels that cannot be read. They build up from this version onward.
+- The top of the page says when SpamGuard is still catching up on older packets, and how much is left.
+- People: names trusted by an earlier version show a "Carried over" tag.
+- Smaller code: unused route helpers removed; the new channel panel is labelled for screen readers.
+- Answering: each message now says its name is as sent and not verified, and how many messages SpamGuard has heard under that name, on how many channels and when. "Everything from this name" is offered for any name heard more than once.
+- A malformed packet row from openHop no longer stops a poll.
+
 ## v6.88.0
 
 More complete reading after a restart or an outage. Nothing else changes.
