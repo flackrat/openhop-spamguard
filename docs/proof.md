@@ -2,6 +2,8 @@
 
 For the full suite, coverage and the limits of the testing, see the [test scorecard](test-scorecard.md).
 
+**This page and its proof sheet show an earlier test run (6.44.0) and are kept for history. The current figures are in the [test scorecard](test-scorecard.md).**
+
 A made-up three-hour attack run ten times with different random seeds, plus six days of real traffic replayed. Nothing in the test comes from a real person, and attack methods are not published.
 
 ![SpamGuard proof sheet: results, attack timeline, ten runs and real-traffic replay](proof-sheet.png)
