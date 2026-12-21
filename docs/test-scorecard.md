@@ -8,7 +8,7 @@ What is tested, how much, and what is not. Figures are from the full suite run f
 | Checks that report a count | About 7,900, counted from 225 programs (the others report pass or fail only) |
 | Statement coverage | Above 80 percent, reported by the `tests` job on every pull request |
 | Spam stopped, simulated attack | 99.9 percent of about 44,000 test spam messages over 10 random seeds, between 99.9 and 100.0 percent on each, including hundreds of small campaigns before a flood |
-| Ordinary messages held by mistake | 0.4 to 2.5 percent of regulars' messages over whole runs |
+| Ordinary messages held by mistake | 0.4 to 2.5 percent of regulars' messages over whole runs. Spam stopping is reported separately from the checks on ordinary and new people's messages, and not every simulated run met every one of those checks |
 | Fresh install, simulated week (6.28.0) | Monitor stops nothing; after switching to Protect on day 2, 97.5 percent of spam stopped, 1.7 to 3.2 percent of regulars' messages wrongly held, newcomers worst (harsh test, see proof) |
 | Real traffic replayed | Three recent logs (about 12,000 channel messages over 16 days, 217 marked spam) at all three levels: 148 to 158 of the 217 caught, depending on the level. Messages marked fine are mostly ones SpamGuard held and you then released, so that count is not a false-positive rate. Detection did not change in this release, and the smallest log gave the same result on the previous version |
 | Static analysis and scans | CodeQL (Python and JavaScript), Bandit, Ruff, pip-audit, zizmor, Gitleaks, privacy check, Trivy, ClamAV |
