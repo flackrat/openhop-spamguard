@@ -17,6 +17,7 @@ The detail is below, newest first. In short:
 
 ## v6.90.0
 
+- **Menu:** Channels has its own entry under Insight, FloodGuard's settings are a tab on the FloodGuard page, Campaigns sits with Activity, and Settings holds General and Display. Nothing else on the pages changes, and old links still work.
 - **Clearer labels:** figures on the FloodGuard and Blocks pages now say plainly whether they are measured, estimated or not available, the same way as elsewhere.
 - The top of the page now shows three separate things about older packets: how much is still being read, how much was read after a gap since SpamGuard started, and how much was left out.
 - The page also says when it cannot confirm older packets are complete, because openHop has not answered requests for them for a while.
