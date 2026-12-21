@@ -1170,7 +1170,8 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
 </div>
 <div class="page" data-page="linkguard"><section>
   <h2>LinkGuard</h2>
-  <p class="lead">Shows which links in messages are on a list of known malware links, or on hosts you flag or trust yourself. For information only: nothing is held, blocked or changed here, and no link is ever opened. A link that is not on your lists is not necessarily safe, and phishing pages are only covered by hosts you add yourself.</p>
+  <p class="lead">Shows which links in messages are on a list of known malware links, or on hosts you flag or trust. For information only: nothing is held, blocked or changed here, and no link is opened.</p>
+  <p class="explain">A link that isn't on your lists is not necessarily safe. Phishing pages are only covered by hosts you add yourself.</p>
   <p class="explain" id="lgStatus" role="status">Loading</p>
   <h3>Recent findings</h3>
   <p class="explain" id="lgNone" hidden>No flagged or listed links in the last 7 days.</p>
@@ -1450,9 +1451,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <h3>Starting again</h3>
   <p>During a big flood of made-up names through many repeaters at once, SpamGuard can start a 15-minute lockdown by itself: only people it knows get through, then it stops on its own. Newcomers are held for those minutes too; you can turn this off in Settings.</p>
   <p><strong>Start again from scratch</strong> (Advanced, Settings) clears every block, setting and exception, and the page then shows only what happens after the reset. Nothing recorded is thrown away: the evidence log keeps everything.</p>
-</section>
-<section class="howto" id="helpLG">
-  <h2>LinkGuard (experimental)</h2>
+  <h3 id="help-linkguard">LinkGuard (experimental)</h3>
   <p>LinkGuard shows which links in messages are on abuse.ch's daily list of malware links, or on hosts you flag or trust yourself. It only reports: it never holds, blocks or changes anything, and it never opens a link. A link that isn't on your lists isn't necessarily safe.</p>
   <p>It needs your own free abuse.ch key, because abuse.ch gives each person their own and a shared one would be refused. To set it up:</p>
   <ol>
