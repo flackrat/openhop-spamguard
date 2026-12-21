@@ -188,7 +188,7 @@ check("<b>Side-effects:</b>" in ui and "m.risk.length>240" in ui, "a short side-
 check('<details class="ov-more"' not in ui and '<details class="map-about"' not in ui, "short notes are not behind a fold")
 check("@media (min-width:561px)" in ui and "#plainSec{order:1}" in ui, "the four plain answers come first on wide screens too")
 check('<span>Activity</span>' in ui and "<span>Logs</span>" not in ui, "the menu says Activity, like the page")
-check('settings:["channels","settings","fgsettings","display"]' in ui and 'settings:"General"' in ui, "Settings opens on Channels, the first tab")
+check('settings:["settings","display"]' in ui and 'settings:"General"' in ui and 'floodguard:["floodguard","fgsettings"]' in ui, "Settings holds General and Display, FloodGuard settings are a tab on the FloodGuard page")
 check("h.history_gaps" in ui, "Health shows when history may be incomplete")
 print(f"{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

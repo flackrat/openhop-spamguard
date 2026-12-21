@@ -241,7 +241,7 @@ check(mx["measured"] and mx["total"] == 4 and fam == {"repeats": 2, "campaigns":
 check(mx["families"][0]["key"] == "repeats" and mx["families"][0]["share"] == 50, "biggest first, with its share")
 g = guard(m, floodguard=False); g.evidence = object(); g._q_rows = lambda d: ([dict(ts=now, text="hi", sender="q")], "evidence")
 check(g.block_mix(now)["measured"] and g.block_mix(now)["total"] == 0, "heard messages, none stopped: measured, zero")
-check("function renderMix" in ui and "Not measured" in ui and "not how often it was right" in ui and 'id="mixTable"' in ui, "the page has the donut, ranked list, table and the counts-only line")
+check("function renderMix" in ui and "Not available: this needs the evidence log" in ui and "not how often it was right" in ui and 'id="mixTable"' in ui, "the page has the donut, ranked list, table and the counts-only line")
 
 # ===== the review pack builder =====
 import subprocess, tempfile
