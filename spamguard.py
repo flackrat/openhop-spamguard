@@ -84,10 +84,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.90.0"
+VERSION = "6.91.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.8.0"
+FLOODGUARD_VERSION = "1.8.1"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -672,6 +672,10 @@ SETTINGS_META: list[dict] = [
      "risk": "A spam message from a single new name on a busy, familiar route is no longer listed under Missed spam. It was not held either way.",
      "label": "Don't list ordinary messages from new arrivals under Missed spam",
      "help": "A new name's message that only looks unusual (a common greeting, or a name that looks made up) is left off Missed spam when it came in the way people SpamGuard knows come in, and no other new names arrived that way in the hour. It still shows in Messages and under New arrivals. Nothing is held or let through differently."},
+    {"key": "linkguard", "group": "Experimental", "type": "bool",
+     "risk": "It only reports. A link can be on the list by mistake or be missing from it, and it says nothing about links to phishing pages.",
+     "label": "Show which links are on a list of known harmful links (LinkGuard, experimental)",
+     "help": "Needs your own free abuse.ch key, set in the config file or the environment (the Help page says how). Shows on the LinkGuard page whether a link in a message is on the daily list of malware links, or on hosts you flag or trust yourself. It never holds, blocks or changes anything, and it never opens or looks up a link. Off by default."},
     {"key": "replay_watch", "group": "Experimental", "type": "bool",
      "risk": "It only flags and counts. A flag can be wrong, for example a message that came very late over a long route.",
      "label": "Flag old packets sent again (replay watch, experimental)",
@@ -861,6 +865,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "flood_recent_known": False,
     "newcomer_quiet": True,
     "replay_watch": False,
+    "linkguard": False,
+    "linkguard_key": "",                  # config file or environment only, never a page setting
+    "linkguard_url": "https://urlhaus.abuse.ch/downloads/text_online/",
     "renew_holds": True,
     "idle_answer_holds": False,
     "newcomer_relief": False,
@@ -3018,10 +3025,327 @@ def finding_supported(f: dict, deleted_ids) -> bool:
     return len(left) >= int(f.get("min_support") or 1)
 # INTELLIGENCE-END
 
+# --------------------------------------------------------------------------- LinkGuard (Experimental, advisory)
+LINKGUARD_URL = "https://urlhaus.abuse.ch/downloads/text_online/"
+_LG_LINK = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>\"'`]+")
+_LG_TRIM = ".,;:!?)]}>'\u201d\u2019"
+_LG_REFUSED = ("\u00df", "\u03c2")   # characters whose spelling depends on the IDNA version: refuse, never guess
+
+
+def lg_normalise(raw: str) -> Optional[tuple]:
+    """A link as (host, key), or None when it can't be read with certainty (refuse on doubt). The key ignores the
+    scheme, the fragment and default ports, so the same link written two ways matches."""
+    s = (raw or "").strip()
+    while s and s[-1] in _LG_TRIM:
+        s = s[:-1]
+    if not s or len(s) > 2000:
+        return None
+    if s[:4].lower() == "www.":
+        s = "http://" + s
+    try:
+        u = urllib.parse.urlsplit(s)
+        port = u.port
+    except ValueError:
+        return None
+    if u.scheme.lower() not in ("http", "https") or u.username is not None or u.password is not None or not u.hostname:
+        return None
+    host = u.hostname.rstrip(".").lower()
+    if any(c in host for c in _LG_REFUSED):
+        return None
+    if not host.isascii():
+        try:
+            host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            return None
+    if not host or len(host) > 253 or not re.fullmatch(r"[a-z0-9._-]+|[0-9a-f:.]+", host) or ".." in host:
+        return None
+    if port in (80, 443) or port is None:
+        hp = host
+    else:
+        hp = f"{host}:{port}"
+    path = re.sub(r"%([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)) if chr(int(m.group(1), 16)) in
+                  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~" else "%" + m.group(1).upper(), u.path or "/")
+    return host, hp + path + ("?" + u.query if u.query else "")
+
+
+def lg_links(text: str, limit: int = 5) -> list:
+    """The first few links in a message, each (host, key) or None when unreadable."""
+    return [lg_normalise(m.group(0)) for m in itertools.islice(_LG_LINK.finditer(text or ""), limit)]
+
+
+class LinkGuard:
+    """Advisory only. Shows whether a link in a message is on the daily URLhaus 'online' list or on the operator's own
+    flagged or trusted lists. It is handed text and returns nothing the rest of SpamGuard uses: it never holds, blocks
+    or changes rules, trust, levels or settings. Everything it keeps is in one private folder."""
+    MAX_BYTES = 30_000_000
+    MAX_ENTRIES = 200_000
+    CURRENT_S, STALE_S = 48 * 3600, 30 * 86400
+    KEEP_S, KEEP_N = 7 * 86400, 500
+    MAX_INDICATORS = 200
+    RANK = {"flagged": 5, "listed": 4, "unable": 3, "trusted": 2, "clear": 1}
+
+    def __init__(self, folder: str, key: str = "", url: str = LINKGUARD_URL, download: bool = True):
+        self.dir, self.key, self.url = folder, (key or "").strip(), url
+        self.lock = threading.Lock()
+        self.stop_ev = threading.Event()
+        self.keys: set = set()
+        self.meta: dict = {}
+        self.ind = {"flag_hosts": [], "trust_hosts": [], "flag_links": [], "trust_links": []}
+        self.findings: list = []
+        self.last_error = ""
+        self.thread: Optional[threading.Thread] = None
+        os.makedirs(self.dir, mode=0o700, exist_ok=True)
+        try:
+            os.chmod(self.dir, 0o700)
+        except OSError:
+            pass
+        self.salt = self._load_salt()
+        self._load()
+        if download:
+            self.thread = threading.Thread(target=self._loop, name="linkguard", daemon=True)
+            self.thread.start()
+
+    # ---- files (private folder, each written whole then renamed) ----
+    def _path(self, name: str) -> str:
+        return os.path.join(self.dir, name)
+
+    def _write(self, name: str, data: str):
+        tmp = self._path(name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+        os.replace(tmp, self._path(name))
+
+    def _load_salt(self) -> bytes:
+        p = self._path("salt")
+        try:
+            with open(p, "rb") as f:
+                s = f.read()
+            if len(s) == 32:
+                return s
+        except OSError:
+            pass
+        s = secrets.token_bytes(32)
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(s)
+        return s
+
+    def _load(self):
+        try:
+            with open(self._path("list.json"), encoding="utf-8") as f:
+                d = json.load(f)
+            ks = d.get("keys")
+            if isinstance(ks, list) and len(ks) <= self.MAX_ENTRIES and all(isinstance(k, str) for k in ks):
+                self.keys = set(ks)
+                self.meta = {"fetched": float(d.get("fetched") or 0), "entries": len(self.keys)}
+        except (OSError, ValueError, TypeError):
+            self.keys, self.meta = set(), {}   # a damaged file is ignored; the next download replaces it
+        try:
+            with open(self._path("indicators.json"), encoding="utf-8") as f:
+                d = json.load(f)
+            for k in self.ind:
+                v = d.get(k)
+                if isinstance(v, list):
+                    self.ind[k] = [x for x in v if isinstance(x, str)][:self.MAX_INDICATORS]
+        except (OSError, ValueError, TypeError):
+            pass
+        try:
+            with open(self._path("findings.json"), encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, list):
+                self.findings = [x for x in d if isinstance(x, dict)][-self.KEEP_N:]
+        except (OSError, ValueError, TypeError):
+            pass
+
+    # ---- the list ----
+    def age(self, now: Optional[float] = None) -> Optional[float]:
+        f = self.meta.get("fetched")
+        return None if not f else max(0.0, (now or time.time()) - float(f))
+
+    def list_state(self, now: Optional[float] = None) -> str:
+        a = self.age(now)
+        if a is None:
+            return "none"
+        return "current" if a < self.CURRENT_S else "stale" if a < self.STALE_S else "too old"
+
+    @staticmethod
+    def parse_list(body: bytes, max_entries: int) -> set:
+        """The set of link keys in a downloaded list, or ValueError when it doesn't look like one."""
+        text = body.decode("utf-8")
+        keys, bad, total = set(), 0, 0
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            total += 1
+            n = lg_normalise(line) if line[:4].lower() == "http" else None
+            if n is None:
+                bad += 1
+                continue
+            keys.add(n[1])
+            if len(keys) > max_entries:
+                raise ValueError("the list has more entries than SpamGuard will hold")
+        if total and bad * 100 > total:
+            raise ValueError("more than 1 in 100 lines were not links")
+        return keys
+
+    def fetch(self) -> bytes:
+        req = urllib.request.Request(self.url, headers={"Auth-Key": self.key, "Accept-Encoding": "identity",
+                                                        "User-Agent": f"SpamGuard/{VERSION}"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            if r.status != 200:
+                raise ValueError(f"the list server answered {r.status}")
+            if (r.headers.get("Content-Encoding") or "identity").lower() != "identity":
+                raise ValueError("the list came compressed")
+            body = r.read(self.MAX_BYTES + 1)
+        if len(body) > self.MAX_BYTES:
+            raise ValueError("the list is bigger than SpamGuard will take")
+        return body
+
+    def refresh(self, now: Optional[float] = None) -> bool:
+        """One download. The old list stays in use on any failure. Returns True when a new list is in place."""
+        now = now or time.time()
+        if not self.key:
+            self.last_error = "no key"
+            return False
+        try:
+            body = self.fetch()
+            keys = self.parse_list(body, self.MAX_ENTRIES)
+            old = len(self.keys)
+            if not keys and not self.keys:
+                raise ValueError("the list was empty")
+            if old >= 100 and len(keys) * 10 < old:
+                raise ValueError("the list shrank by more than nine tenths, so it was not used")
+        except urllib.error.HTTPError as ex:
+            self.last_error = "the key was refused" if ex.code in (401, 403) else f"the list server answered {ex.code}"
+            return False
+        except (urllib.error.URLError, OSError, ValueError, UnicodeError) as ex:
+            self.last_error = (str(ex) if isinstance(ex, ValueError) else "the list server could not be reached")[:120]
+            return False
+        with self.lock:
+            self._write("list.json", json.dumps({"fetched": now, "keys": sorted(keys)}))
+            self.keys = keys
+            self.meta = {"fetched": now, "entries": len(keys)}
+            self.last_error = ""
+        return True
+
+    def _loop(self):
+        wait = 0.0
+        while not self.stop_ev.wait(wait):
+            a = self.age()
+            if self.key and (a is None or a >= 20 * 3600):
+                wait = 24 * 3600 if self.refresh() else 3600.0
+            else:
+                wait = 3600.0 if not self.key else max(60.0, 24 * 3600 - (a or 0))
+
+    def stop(self):
+        self.stop_ev.set()
+
+    # ---- looking at a message ----
+    def _digest(self, key: str) -> str:
+        return hmac.new(self.salt, key.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+    def _host_in(self, host: str, names: list) -> bool:
+        return any(host == n or host.endswith("." + n) for n in names)
+
+    def judge(self, link: Optional[tuple], now: Optional[float] = None) -> str:
+        if link is None:
+            return "unable"
+        host, key = link
+        ind = self.ind
+        if self._host_in(host, ind["trust_hosts"]) or key in ind["trust_links"]:
+            return "trusted"
+        if self._host_in(host, ind["flag_hosts"]) or key in ind["flag_links"]:
+            return "flagged"
+        if self.keys and self.list_state(now) in ("current", "stale") and key in self.keys:
+            return "listed"
+        return "clear"
+
+    def examine(self, text: str, ts: Optional[float] = None, now: Optional[float] = None) -> Optional[str]:
+        """Looks at the links in one message and keeps a short finding. Returns the headline for tests and the page;
+        the caller does nothing with it."""
+        links = lg_links(text)
+        if not links:
+            return None
+        now = now or time.time()
+        verdicts = [self.judge(lk, now) for lk in links]
+        head = max(verdicts, key=lambda v: self.RANK[v])
+        if head in ("clear", "trusted"):
+            return head
+        i = verdicts.index(head)
+        link = links[i]
+        with self.lock:
+            self.findings.append({"ts": float(ts or now), "host": link[0] if link else "", "digest": self._digest(link[1]) if link else "",
+                                  "status": head, "links": len(links), "list": self.list_state(now)})
+            cut = now - self.KEEP_S
+            self.findings = [f for f in self.findings if f["ts"] >= cut][-self.KEEP_N:]
+            try:
+                self._write("findings.json", json.dumps(self.findings))
+            except OSError:
+                pass
+        return head
+
+    # ---- indicators and view ----
+    def indicator(self, action: str, kind: str, value: str) -> dict:
+        names = {"flag_host": "flag_hosts", "trust_host": "trust_hosts", "flag_link": "flag_links", "trust_link": "trust_links"}
+        if kind not in names or action not in ("add", "remove"):
+            raise ValueError("unknown change")
+        v = (value or "").strip()
+        if kind.endswith("host"):
+            v = v.lower().rstrip(".")
+            if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", v) or ".." in v:
+                raise ValueError("that is not a host name")
+        else:
+            n = lg_normalise(v)
+            if n is None:
+                raise ValueError("that link can't be read with certainty")
+            v = n[1]
+        with self.lock:
+            lst = self.ind[names[kind]]
+            if action == "add" and v not in lst:
+                if len(lst) >= self.MAX_INDICATORS:
+                    raise ValueError("that list is full")
+                lst.append(v)
+            elif action == "remove" and v in lst:
+                lst.remove(v)
+            self._write("indicators.json", json.dumps(self.ind))
+        return self.view()
+
+    def view(self, now: Optional[float] = None) -> dict:
+        now = now or time.time()
+        with self.lock:
+            fl = list(self.findings[-50:])[::-1]
+            ind = {k: list(v) for k, v in self.ind.items()}
+        a = self.age(now)
+        return {"enabled": True, "key_set": bool(self.key), "list": self.list_state(now),
+                "age_hours": None if a is None else round(a / 3600, 1), "entries": len(self.keys),
+                "error": self.last_error, "indicators": ind,
+                "findings": [{"ts": f["ts"], "host": f["host"], "status": f["status"], "links": f.get("links", 1),
+                              "list": f.get("list", "")} for f in fl]}
+
+    def forget(self):
+        """Deletes everything LinkGuard has kept."""
+        self.stop_ev.set()
+        with self.lock:
+            self.keys, self.meta, self.findings = set(), {}, []
+            self.ind = {k: [] for k in self.ind}
+            for n in os.listdir(self.dir):
+                try:
+                    os.remove(os.path.join(self.dir, n))
+                except OSError:
+                    pass
+            try:
+                os.rmdir(self.dir)
+            except OSError:
+                pass
+
+
 # --------------------------------------------------------------------------- core
 class SpamGuard:
     def __init__(self, cfg_file: dict):
         self.file_cfg = cfg_file
+        self.linkguard: Optional[LinkGuard] = None   # exists only while the setting is on
         self.lock = threading.RLock()
         # Campaign memory (report-only): nothing is loaded and nothing runs while the setting is off
         self.ledger = load_ledger(os.path.dirname(str(cfg_file.get("state_file") or ""))) if cfg_file.get("campaign_ledger") else None
@@ -3543,6 +3867,40 @@ class SpamGuard:
             self.evidence.add(record)
 
     EXP_LOG_EVERY = 3600   # an experimental setting's record is written at most once an hour per kind of action
+
+    def _lg(self) -> Optional["LinkGuard"]:
+        """LinkGuard when its setting is on (made on first use), None otherwise. Off means nothing of it exists."""
+        if not self.cfg.get("linkguard"):
+            if self.linkguard is not None:
+                self.linkguard.stop()
+                self.linkguard = None
+            return None
+        if self.linkguard is None:
+            base = os.path.dirname(os.path.abspath(self.cfg.get("state_file") or "state.json"))
+            try:
+                self.linkguard = LinkGuard(os.path.join(base, "linkguard"), str(self.cfg.get("linkguard_key") or ""),
+                                           str(self.cfg.get("linkguard_url") or LINKGUARD_URL))
+            except Exception as ex:   # an advisory feature must never stop SpamGuard working
+                log.warning("LinkGuard could not start (%s)", type(ex).__name__)
+                return None
+        return self.linkguard
+
+    def linkguard_view(self) -> dict:
+        lg = self._lg()
+        return lg.view() if lg is not None else {"enabled": False}
+
+    def linkguard_change(self, body: dict) -> dict:
+        lg = self._lg()
+        if lg is None:
+            raise ValueError("LinkGuard is off")
+        if body.get("forget"):
+            lg.forget()
+            self.linkguard = None
+            return {"enabled": True, "forgotten": True}
+        if body.get("refresh"):
+            threading.Thread(target=lg.refresh, daemon=True).start()
+            return lg.view()
+        return lg.indicator(str(body.get("action") or ""), str(body.get("kind") or ""), str(body.get("value") or ""))
 
     def _exp(self, key: str, did: str, ref: Optional[str] = None, now: Optional[float] = None):
         """An Experimental setting changed what happened. Counted, and written to the evidence log at most once an
@@ -9783,6 +10141,13 @@ class SpamGuard:
                 self.counted_packets[key] = None
                 while len(self.counted_packets) > 3000:
                     self.counted_packets.popitem(last=False)
+            if not again and not e.local and self.cfg.get("linkguard"):
+                try:   # advisory only: a copy of the text goes in, nothing comes back that is used
+                    lg = self._lg()
+                    if lg is not None:
+                        lg.examine(str(e.text), ts)
+                except Exception as ex:
+                    log.debug("LinkGuard failed: %s", ex)
             h["hops"].add(e.first_hop)
             if not again and not e.replay and e.sender not in ("?", "Unknown") and e.channel in self.cfg["channels"]:
                 self._chan_record(e, ts)
@@ -11973,6 +12338,11 @@ class SpamGuard:
                           "to_me": bool(me) and v["to"].most_common(1)[0][0] == me, "entry": v["entry"].most_common(1)[0][0]}
                          for k, v in sorted(anon.items(), key=lambda kv: -kv[1]["packets"])[:6]],
                 "to_me": to_me, "clockwork": clock[:6],
+                # Display only, decides nothing: how much of the hour was heard straight from the sender (no route).
+                "direct": {"packets": sum(v["packets"] for v in entry.values() if not v["hop"]),
+                           "airtime_s": round(sum(v["ms"] for v in entry.values() if not v["hop"]) / 1000, 1),
+                           "kinds": {PTYPE_LABEL.get(pt, f"type {pt}"): n for pt, n in sum(
+                               (v["kinds"] for v in entry.values() if not v["hop"]), collections.Counter()).most_common(6)}},
                 # Only when openHop says which radio heard each packet, and more than one did: never guessed.
                 "radios": [{"radio": k, "packets": v[0], "airtime_s": round(v[1] / 1000, 1),
                             "busy": round(100 * v[1] / (secs * 1000), 1)} for k, v in sorted(radios.items())] if len(radios) > 1 else [],
@@ -17418,6 +17788,7 @@ class SpamGuard:
                 "version": VERSION, "floodguard_version": FLOODGUARD_VERSION,
                 "mode": c["mode"], "paused": bool(c.get("paused")), "sensitivity": c["sensitivity"],
                 "password_set": bool(c.get("listen_api_key")),
+                "linkguard": self._lg() is not None,
                 "level": {"value": c.get("level", 50), "name": level_name(c.get("level", 50)),
                           "names": LEVEL_NAMES, "own": self.own_level_values(), "mine": self.my_level_values(),
                           "preview": self.preview_summary(), "auto": self.auto_level_status()},
@@ -18747,6 +19118,10 @@ def make_handler(guard: SpamGuard):
                 if have and have == out.get("meta_hash") and "meta" in out:
                     out = {k: v for k, v in out.items() if k != "meta"}   # the page already holds this copy
                 return self._send(200, out)
+            if path == "/linkguard":
+                if not self._key_ok():
+                    return self._send(401, {"error": "This SpamGuard needs its access key"})
+                return self._send(200, guard.linkguard_view())
             if path == "/diagnostics":
                 return self._send(200, guard.diagnostics())
             if path == "/rules":
@@ -18817,6 +19192,8 @@ def make_handler(guard: SpamGuard):
                     return self._send(200, guard.apply_settings(body))
                 if path in ("check_update", "install_update"):
                     return self._send(200, guard.update_action(path, body))
+                if path == "linkguard":
+                    return self._send(200, guard.linkguard_change(body))
                 if path == "move_to_plugin":
                     return self._send(200, guard.start_move_to_plugin())
                 if path == "openhop_fix":
@@ -18884,7 +19261,7 @@ def load_config(path: Optional[str]) -> dict:
     # except for the token above.
     env = {"OPENHOP_URL": "openhop_url", "SPAMGUARD_MODE": "mode", "SPAMGUARD_SENSITIVITY": "sensitivity",
            "SPAMGUARD_LEVEL": "level",
-           "SPAMGUARD_PASSWORD": "listen_api_key"}
+           "SPAMGUARD_PASSWORD": "listen_api_key", "SPAMGUARD_LINKGUARD_KEY": "linkguard_key"}
     for var, key in env.items():
         if os.environ.get(var) and key not in cfg:
             cfg[key] = os.environ[var]

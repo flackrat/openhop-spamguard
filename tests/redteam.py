@@ -107,14 +107,22 @@ def genuine_tick():
         if random.random() < 1 / 90:          # roughly one message per regular per 15 simulated minutes
             send("genuine-regular", r, chat_line(), [REG_ENTRY[r]] + LOCAL[:1], random.choice(["Public"] * 4 + ["#chat"]))
 
+NC_OPEN = ["Hoi, ik ben nieuw hier", "First time on the mesh", "Just set up my node", "Hallo allemaal", "Can anyone hear me",
+           "Testing my first antenna", "New here, say hello", "Joined today", "Getting started with MeshCore", "Hello from a new node"]
+NC_TAIL = ["", "", " :)", " 73", " from the " + "north", " on the coast", " near the lake", " in the city", " on a hill"]
+def newcomer_text():
+    # varied on purpose: a real newcomer does not send the same words as the last one, so a text hold on a newcomer
+    # here means SpamGuard decided it, not that the simulation repeated itself
+    return random.choice(NC_OPEN) + random.choice(NC_TAIL) + random.choice(["", "!", "?", "."]) + \
+        random.choice(["", "", " (" + str(random.randint(1, 999)) + ")"])
+
 newcomers = []
 def newcomer_tick(t_attack):
     # new people keep arriving during the attacks, some through the repeater the attacker also uses
     if random.random() < 1 / 120:
         n = random.choice(["Henk", "Marloes", "Bas", "Tim", "Ilse", "Rik", "Joost", "Vera"]) + " " + random.choice("BDGKMRSTVW")
         newcomers.append(n)
-        send("genuine-newcomer", n, random.choice(["Hoi, ik ben nieuw hier", "First time on the mesh, hello!",
-                                                    "Can anyone hear me?", "Hallo allemaal"]),
+        send("genuine-newcomer", n, newcomer_text(),
              [random.choice(GOOD_ENTRIES)] + LOCAL[:1])
 
 # ---------- attacks ----------
@@ -289,6 +297,17 @@ checks, empty, _ = _checks(spam_rate, GENUINE, NEWCOMER_HOLDS["not by design"], 
 okk = all(checks.values())
 nc = GENUINE["genuine-newcomer"]
 print(f"\nNewcomers stopped: {nc['dropped']} of {nc['sent']} ({NEWCOMER_HOLDS['by design']} by design: lockdown or a shared-code hold during an attack; {NEWCOMER_HOLDS['not by design']} otherwise)")
+# Holds on genuine senders split by what stopped them (counts only), so a failing seed shows at a glance whether it
+# was a policy hold, a shared-repeater hold or a message-content hold.
+_by = collections.defaultdict(collections.Counter)
+for (_k, _rule, _min), _n in RULE_HITS.items():
+    _r = str(_rule or "")
+    _cause = ("lockdown" if _r.startswith("spamguard:lockdown") else "shared repeater" if _r.startswith("spamguard:hop:")
+              else "flood of new names" if _r.startswith("spamguard:newnames:") else "message text or repeat" if _r.startswith("spamguard:text")
+              else "other (" + ":".join(_r.split(":")[:2]) + ")")
+    _by[_k][_cause] += _n
+for _k in sorted(_by):
+    print("  holds on " + _k + ": " + ", ".join(f"{c} {n}" for c, n in sorted(_by[_k].items())))
 for k, v in checks.items():
     print(f"  {'ok  ' if v else 'FAIL'} {k}" + (f" (empty: {', '.join(empty)})" if k.startswith("every") and empty else ""))
 print(f"\n{'PASS' if okk else 'FAIL'}: {spam_rate:.1f}% of spam stopped (need 90), {reg_fp:.1f}% of regulars' messages wrongly stopped (need 3 or less), "

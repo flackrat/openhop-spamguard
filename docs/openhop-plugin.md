@@ -36,6 +36,7 @@ The repeater stays protected the whole time, and the page carries on at the same
 | `listen_port` | The port for SpamGuard's own page (default 8091) |
 | `hashtag_channels` | Extra hashtag channels to protect, e.g. `["#chat", "#test"]` |
 | `listen_api_key` | A password for SpamGuard's page. Leave empty for none; anyone on your network can then change settings there, and devices outside your network get no answer at all. Without a password SpamGuard trusts the whole network, not particular people, so anyone who can join your Wi-Fi counts. Set one before reaching the page from outside, and always if a proxy or tunnel on the Pi passes visitors through |
+| `linkguard_key` | Your own free abuse.ch Auth-Key, for the experimental LinkGuard page (off by default; see Help). Config file or environment only, never typed into the page |
 | `trusted_networks` | Extra networks to treat as local when there is no password, e.g. `["100.64.0.0/10"]` for Tailscale. Home networks and the Pi itself are always local |
 
 openHop saves these settings as a whole, so restart the plugin after changing them. Everything else is changed on SpamGuard's own page.

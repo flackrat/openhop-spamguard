@@ -15,6 +15,15 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.91.0
+
+- **LinkGuard (experimental, off by default):** a new page under Activity that shows whether a link in a message is on abuse.ch's daily list of malware links, or on hosts you flag or trust yourself. It only reports: nothing is held, blocked or changed, and no link is opened. It needs your own free abuse.ch key in the config file or environment; the Help page shows how.
+- **FloodGuard 1.8.1:** the FloodGuard breakdown also shows how much was heard straight from the sender with no route. Display only; nothing is decided from it. Help now says plainly what FloodGuard does not slow.
+- The attack simulation now uses varied greetings for new people, and its report splits holds on ordinary senders by cause.
+- A script runs the simulation on all ten seeds and prints the ranges the scorecard quotes.
+- Updated build tools: pycryptodome, coverage and zizmor.
+- New test for LinkGuard, including that SpamGuard's rules and counters are identical with it on and off, and that the key never appears in any page, log or file.
+
 ## v6.90.0
 
 - **Menu:** Channels has its own entry under Insight, FloodGuard's settings are a tab on the FloodGuard page, Campaigns sits with Activity, and Settings holds General and Display. Nothing else on the pages changes, and old links still work.
