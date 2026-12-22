@@ -89,4 +89,23 @@ g.ingest(ps); r=g.fg_breakdown()["radios"]
 check([x["radio"] for x in r]==["radio-a","radio-b"] and sum(x["packets"] for x in r)==30,"airtime by radio: %s"%r)
 g=setup(); g.ingest([dict(pkt(t-600+i, ["1A"], 5), rx_radio_id="radio-a") for i in range(10)]+[pkt(t-500, ["1A"], 5)])
 check(g.fg_breakdown()["radios"]==[],"one radio, or none reported: nothing shown")
+# the whole life of a flood that keeps coming back: held, ended, held for longer, also after a restart (6.92.1)
+import copy
+g=setup(source_holds="on"); real=time.time; shift=[0.0]
+sg.time.time=lambda: real()+shift[0]
+try:
+    seen=[]
+    for turn in range(4):
+        flood(g, sg.time.time()-280); g.decide()
+        b=g.blocks.get("ptype:7:7D"); seen.append(round((b["expires"]-b["created"])/3600,1) if b else None)
+        if b: shift[0]=b["expires"]+60-real()
+        g._expire_blocks(sg.time.time()); check("ptype:7:7D" not in g.blocks,f"turn {turn+1}: it ends by itself")
+        if turn==1:   # a restart keeps the count
+            st=json.loads(json.dumps(g.state_dict() if hasattr(g,"state_dict") else {"flood_repeats":g.flood_repeats})); keep=st.get("flood_repeats")
+            check(keep and len(keep["ptype:7:7D"])==2,"the count is saved")
+            g.flood_repeats={k:list(v) for k,v in keep.items()}
+        shift[0]+=1200
+    check(seen==[0.2,1.0,12.0,24.0],f"each time for longer: {seen}")
+    check(not any(k.startswith("ptype:5") or k.endswith(":1A") for k in g.flood_repeats),"nothing else is counted")
+finally: sg.time.time=real
 print(f"{ok} passed, {fail} failed"); sys.exit(1 if fail else 0)

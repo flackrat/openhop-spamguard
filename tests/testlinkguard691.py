@@ -36,6 +36,8 @@ class H(BaseHTTPRequestHandler):
         if S.code == 200: self.wfile.write(S.body)
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 URL = f"http://127.0.0.1:{srv.server_address[1]}/list"
+chk(sg.LinkGuard.PLAIN_HTTP is False, "D0 plain http is off in the real thing")
+sg.LinkGuard.PLAIN_HTTP = True   # for this test's own server only
 D = tempfile.mkdtemp(prefix="lg-")
 def new(name="a", key=FAKE_KEY, dl=False):
     return sg.LinkGuard(os.path.join(D, name), key, URL, download=dl)
@@ -99,6 +101,50 @@ lb.busy.acquire(); chk(lb.refresh() is False and lb.view()["busy"], "H10 only on
 raw = open(os.path.join(D, "huge", "list.bin"), "rb").read(); open(os.path.join(D, "huge", "list.bin"), "wb").write(raw[:-9] + b"\0" + raw[-8:])
 chk(len(sg.LinkGuard(os.path.join(D, "huge"), FAKE_KEY, URL, download=False).keys) == 0, "H11 a damaged file is ignored")
 S.body = Srv.body
+# ---------- from the 6.92.0 review ----------
+sg.LinkGuard.PLAIN_HTTP = False; n0 = len(S.paths)
+for u in (URL, URL.replace("127.0.0.1", "localhost"), "http://[::1]:9/x", "http://list.example.test/x", "ftp://list.example.test/x", URL + "/{key}"):
+    lx = sg.LinkGuard(os.path.join(D, "tls"), FAKE_KEY, u, download=False)
+    chk(lx.refresh() is False and "https" in lx.last_error and FAKE_KEY not in lx.last_error, f"R1 the key is never sent without https ({u.split('/')[2].split(':')[0]})")
+chk(len(S.paths) == n0, "R2 and nothing was asked for"); sg.LinkGuard.PLAIN_HTTP = True
+a6, b6 = N("http://[2001:db8::1]:8080/x"), N("http://[2001:db8::1:8080]/x")
+chk(a6 and b6 and a6[1] != b6[1], f"R3 an IPv6 port is not mistaken for the end of an address ({a6} {b6})")
+chk(N("http://[2001:db8::1]") and N("http://[2001:db8::1]")[1] == N("https://[2001:DB8:0::1]:443/")[1], "R4 an IPv6 link with no path is read, one spelling")
+chk(N("http://[2001:db8::1]).")[1] == "[2001:db8::1]/" and N("http://x.example.test/a]")[1] == "x.example.test/a", "R5 punctuation around a link is still dropped")
+chk(N("http://[2001:db8::zz]/") is None, "R6 a broken IPv6 address is refused")
+for n in (1, 99, 100, 101):
+    le = new(f"empty{n}"); S.body = huge(n); le.refresh(); k0 = le.keys
+    for body in (b"", b"# only a note\n"):
+        S.body = body; chk(le.refresh() is False and "empty" in le.last_error and le.keys == k0 and len(k0) == n, f"R7 an empty answer never replaces a list of {n}")
+S.body = huge(200); lw = new("wr"); lw.refresh(); k0, m0 = lw.keys, dict(lw.meta); real = (os.open, os.replace, os.fdopen)
+def boom(*a, **k): raise OSError(28, "No space left on device")
+class Bad:
+    def __init__(s, fd): s.fd = fd
+    def __enter__(s): return s
+    def __exit__(s, *a): os.close(s.fd)
+    def write(s, d): raise OSError(28, "No space left on device")
+S.body = huge(210)
+for what, name, fn in (("making the file", "open", boom), ("writing it", "fdopen", lambda fd, *a, **k: Bad(fd)), ("putting it in place", "replace", boom)):
+    keep = getattr(os, name)
+    if name == "open": setattr(sg.os, name, lambda path, *a, **k: boom() if str(path).endswith(".tmp") else keep(path, *a, **k))
+    else: setattr(sg.os, name, fn)
+    try: r = lw.refresh()
+    finally: setattr(os, name, keep)
+    chk(r is False and "could not be saved" in lw.last_error and lw.keys == k0 and lw.meta == m0, f"R8 a failure {what} keeps the old list ({lw.last_error})")
+    chk(not [f for f in os.listdir(lw.dir) if f.endswith(".tmp")], f"R9 and leaves nothing half-written ({what})")
+class W(sg.LinkGuard):
+    RETRY_S = (0.05,); tries = 0
+    def _write(self, name, data):
+        if name == "list.bin":
+            self.tries += 1
+            if self.tries < 3: raise OSError(28, "No space left on device")
+        return super()._write(name, data)
+wk = W(os.path.join(D, "worker"), FAKE_KEY, URL, download=True)
+for _ in range(100):
+    if len(wk.keys): break
+    time.sleep(0.1)
+chk(wk.thread.is_alive() and wk.tries == 3 and len(wk.keys) == 210, f"R10 the daily download survives a full disk and tries again ({wk.tries} {len(wk.keys)})"); wk.stop()
+S.body = Srv.body
 # ---------- 3a. the button answers about this try, not the last one ----------
 gb = guard(mock(), floodguard=False, linkguard=True, linkguard_key=FAKE_KEY, linkguard_url=URL)
 S.body = Srv.body; S.code = 200; gb._lg().stop(); gb.linkguard.thread.join(20)   # its own first download is over
@@ -148,7 +194,9 @@ lgc.how = ValueError(f"bad address https://x/{FAKE_KEY}/y"); chk(lgc.refresh() i
 lgc.how = None; S.lie = 5000; chk(lgc.refresh() is False and "cut short" in lgc.last_error and lgc.keys == kept, f"D13d half a list is refused ({lgc.last_error})"); S.lie = 0
 chk(open(os.path.join(D, "cut", "list.bin"), "rb").read() == disk and FAKE_KEY.encode() not in disk and len(disk) == 56 + 8 * len(kept), "D13e the stored list is untouched and holds only the list")
 lg3 = sg.LinkGuard(os.path.join(D, "plain"), FAKE_KEY, "http://list.example.test/x", download=False)
+sg.LinkGuard.PLAIN_HTTP = False
 chk(lg3.refresh() is False and "https" in lg3.last_error, "D12 only https is used for a real list server")
+sg.LinkGuard.PLAIN_HTTP = True
 big = "".join(f"http://h{i}.example.test/p\n" for i in range(200)).encode()
 S.body = big; lg.refresh(); chk(len(lg.keys) == 200, "D8 big list taken")
 S.body = b"http://h1.example.test/p\n"; chk(lg.refresh() is False and len(lg.keys) == 200, "D9 a list that shrank by nine tenths is not used")
@@ -299,12 +347,15 @@ ev = os.path.join(D, "ev.jsonl")
 with open(ev, "w") as f:
     for i, t in enumerate(["see http://bad.example.test/a.sh", "see http://bad.example.test/a.sh", "hello", "http://ok.example.test/x and http://user:pw@z.example.test/"]):
         f.write(json.dumps({"type": "msg", "channel": "Public", "packet": ["p0", "p0", "p2", "p3"][i], "text": t}) + "\n")
-f_ = subprocess.run([sys.executable, os.path.join(REPO, "tools", "linkguard_count.py"), ev], capture_output=True, text=True,
+# the real script, with plain http allowed for this test's own server only
+COUNT = [sys.executable, "-c", "import sys, runpy; sys.path.insert(0, sys.argv[1]); import spamguard; spamguard.LinkGuard.PLAIN_HTTP = True; "
+         "sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')", REPO, os.path.join(REPO, "tools", "linkguard_count.py"), ev]
+f_ = subprocess.run(COUNT, capture_output=True, text=True,
                     env={**os.environ, "LINKGUARD_KEY": FAKE_KEY, "LINKGUARD_URL": URL})
 chk(f_.returncode == 0 and "Messages containing a link: 2" in f_.stdout and "Messages with a link that is on the list today: 1" in f_.stdout
     and "could not be read with certainty: 1" in f_.stdout, f"C1 the count script reports counts ({f_.stdout!r} {f_.stderr[-200:]!r})")
 chk("example.test" not in f_.stdout and FAKE_KEY not in f_.stdout, "C2 it prints no host, link or key")
-f_ = subprocess.run([sys.executable, os.path.join(REPO, "tools", "linkguard_count.py"), ev], capture_output=True, text=True, env={**os.environ, "LINKGUARD_KEY": ""})
+f_ = subprocess.run(COUNT, capture_output=True, text=True, env={**os.environ, "LINKGUARD_KEY": ""})
 chk(f_.returncode != 0, "C3 no key, no run")
 
 shutil.rmtree(D, ignore_errors=True)

@@ -19,6 +19,8 @@ The detail is below, newest first. In short:
 
 - **LinkGuard list:** abuse.ch's list has grown past what LinkGuard would hold, so it was downloaded and then turned away. It now takes the full list and keeps it in a few megabytes, which suits a small computer.
 - **LinkGuard button:** "Download the list now" shows the download while it runs, then how many links it got or what went wrong. Before, it answered before the download had finished.
+- **LinkGuard safety:** the key is only ever sent over HTTPS, with no exceptions. An empty answer no longer replaces a good list, a full disk no longer stops later downloads, and links to IPv6 addresses are matched correctly.
+- **FloodGuard 1.9.1:** one of its safeguards now covers the no-region limit as well. The "waiting for a clear channel" note compares the same hour on both sides.
 - **Preview:** the daily preview no longer leaves small folders behind in the temporary folder.
 
 ## v6.92.0
