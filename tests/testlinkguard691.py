@@ -94,6 +94,13 @@ gb.linkguard._write = nosave
 try: gb.linkguard_change({"refresh": True}); chk(False, "B4 a list that can't be saved is reported")
 except ValueError as ex: chk("could not be saved" in str(ex), f"B4 a list that can't be saved is reported ({ex})")
 gb.linkguard_change({"forget": True})   # leave nothing behind for the checks below
+import subprocess
+rp = open(os.path.join(os.path.dirname(sg.__file__), "replay.py")).read()
+chk('"linkguard": False}' in rp and '{"linkguard", ' in rp, "B5 a replay or preview never starts LinkGuard")
+ev = os.path.join(D, "ev.jsonl"); tmp = os.path.join(D, "tmp"); os.makedirs(tmp)
+open(ev, "w").write("".join(json.dumps({"type": "msg", "ts": 1797000000 + i * 60, "sender": f"Quarry {i}", "text": f"hello number {i} there", "path": ["AB", "CD"], "channel": "Public", "packet": f"p{i}"}) + "\n" for i in range(5)))
+rr = subprocess.run([sys.executable, os.path.join(os.path.dirname(sg.__file__), "replay.py"), ev, "--sensitivity", "balanced", "--set", "linkguard=true"], capture_output=True, text=True, env=dict(os.environ, TMPDIR=tmp), timeout=120)
+chk(rr.returncode == 0 and not os.listdir(tmp), f"B6 and leaves no folder behind ({rr.returncode} {os.listdir(tmp)} {rr.stderr[-200:]})")
 # ---------- 3b. the key in the address (abuse.ch v2), redirects refused ----------
 S.paths.clear(); S.seen_keys.clear()
 lg2 = sg.LinkGuard(os.path.join(D, "v2"), FAKE_KEY, URL.replace("/list", "/v2/files/exports/{key}/urls_online.txt"), download=False)

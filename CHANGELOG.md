@@ -18,6 +18,7 @@ The detail is below, newest first. In short:
 ## v6.92.1
 
 - **LinkGuard:** "Download the list now" waits for the download and says how many links it got, or what went wrong. Before, it answered before the download had finished. A list that can't be saved is now reported too.
+- **Preview:** the daily preview no longer leaves small folders behind in the temporary folder.
 
 ## v6.92.0
 
