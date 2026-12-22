@@ -1535,7 +1535,7 @@ async function lgLoad(){
   document.querySelectorAll("[data-lg]").forEach(b=>b.onclick=async()=>{ await post("/linkguard",JSON.parse(b.dataset.lg)); lgLoad(); });
 }
 $("#lgAdd").onclick=async()=>{ const v=$("#lgVal").value.trim(); if(!v) return; await post("/linkguard",{action:"add",kind:$("#lgKind").value,value:v}); $("#lgVal").value=""; lgLoad(); };
-$("#lgRefresh").onclick=async()=>{ await post("/linkguard",{refresh:true}); setTimeout(lgLoad,4000); };
+$("#lgRefresh").onclick=async()=>{ const b=$("#lgRefresh"), t=b.textContent; b.disabled=true; b.textContent="Downloading…"; try{ await post("/linkguard",{refresh:true}); }finally{ b.disabled=false; b.textContent=t; lgLoad(); } };
 $("#lgForget").onclick=async()=>{ await post("/linkguard",{forget:true}); load(true); route(); };
 
 /* ---------- top: hero, banners, mode, protection level ---------- */

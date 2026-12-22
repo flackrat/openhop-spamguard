@@ -81,6 +81,19 @@ lg.refresh(); good = set(lg.keys)
 S.body = b"<html>sorry</html>\n" * 20; chk(lg.refresh() is False and lg.keys == good, "D6 not a list is refused")
 S.body = Srv.body; S.enc = "gzip"; chk(lg.refresh() is False and lg.keys == good, "D7 compressed answer refused")
 S.enc = None
+# ---------- 3a. the button answers about this try, not the last one ----------
+gb = guard(mock(), floodguard=False, linkguard=True, linkguard_key=FAKE_KEY, linkguard_url=URL)
+gb._lg().stop(); S.body = Srv.body; S.code = 200; S.delay = 1
+r = gb.linkguard_change({"refresh": True}); chk("3 links" in r["message"] and r["entries"] == 3, f"B1 waits, then says how many ({r.get('message')})")
+S.delay = 0; S.code = 403
+try: gb.linkguard_change({"refresh": True}); chk(False, "B2 a failure is reported")
+except ValueError as ex: chk("refused" in str(ex), f"B2 a failure is reported ({ex})")
+S.code = 200; r = gb.linkguard_change({"refresh": True}); chk("3 links" in r["message"] and not r["error"], "B3 the next good try does not repeat the old problem")
+def nosave(*a): raise PermissionError("no")
+gb.linkguard._write = nosave
+try: gb.linkguard_change({"refresh": True}); chk(False, "B4 a list that can't be saved is reported")
+except ValueError as ex: chk("could not be saved" in str(ex), f"B4 a list that can't be saved is reported ({ex})")
+gb.linkguard_change({"forget": True})   # leave nothing behind for the checks below
 # ---------- 3b. the key in the address (abuse.ch v2), redirects refused ----------
 S.paths.clear(); S.seen_keys.clear()
 lg2 = sg.LinkGuard(os.path.join(D, "v2"), FAKE_KEY, URL.replace("/list", "/v2/files/exports/{key}/urls_online.txt"), download=False)

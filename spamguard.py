@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.92.0"
+VERSION = "6.92.1"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.9.0"
@@ -3270,7 +3270,11 @@ class LinkGuard:
             self.last_error = f"the download failed ({type(ex).__name__})"
             return False
         with self.lock:
-            self._write("list.json", json.dumps({"fetched": now, "keys": sorted(keys)}))
+            try:
+                self._write("list.json", json.dumps({"fetched": now, "keys": sorted(keys)}))
+            except OSError as ex:
+                self.last_error = f"the list was downloaded but could not be saved ({type(ex).__name__})"
+                return False
             self.keys = keys
             self.meta = {"fetched": now, "entries": len(keys)}
             self.last_error = ""
@@ -3946,8 +3950,15 @@ class SpamGuard:
             self.linkguard = None
             return {"enabled": True, "forgotten": True}
         if body.get("refresh"):
-            threading.Thread(target=lg.refresh, daemon=True).start()
-            return lg.view()
+            # Wait for the download, so the answer is about this try and not the one before it.
+            t = threading.Thread(target=lg.refresh, daemon=True)
+            t.start()
+            t.join(90)
+            if t.is_alive():
+                raise ValueError("The download is still running. Look again in a minute")
+            if lg.last_error:
+                raise ValueError(lg.last_error[:1].upper() + lg.last_error[1:])
+            return dict(lg.view(), message=f"List downloaded: {len(lg.keys):,} links")
         return lg.indicator(str(body.get("action") or ""), str(body.get("kind") or ""), str(body.get("value") or ""))
 
     def _exp(self, key: str, did: str, ref: Optional[str] = None, now: Optional[float] = None):
