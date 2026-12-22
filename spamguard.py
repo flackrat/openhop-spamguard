@@ -87,7 +87,7 @@ except ImportError:  # pragma: no cover
 VERSION = "6.92.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.8.1"
+FLOODGUARD_VERSION = "1.9.0"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -272,10 +272,14 @@ SETTINGS_META: list[dict] = [
      "risk": "Lower = a flood is squeezed harder, but more genuine traffic from further away misses this repeater while it lasts. Higher = gentler, but a flood with short routes isn't contained.",
      "label": "Never limit flood packets to fewer hops than",
      "help": "FloodGuard starts just above the longest routes it normally hears and tightens two hops at a time while the radio stays busy, but never below this."},
+    {"key": "flood_spare_messages", "group": "FloodGuard", "type": "bool",
+     "risk": "On, channel messages are never held back for coming from far away while the radio is busy; floods of other kinds are still held, and spam is still caught by SpamGuard. Off, far-away channel messages are cut off along with the flood.",
+     "label": "Never hold back channel messages while the radio is busy",
+     "help": "While the busy limit is on, FloodGuard holds back far-travelled flood packets. With this on, channel messages are left out of that, so people far away still get through. Spam on channels is still caught by SpamGuard's own checks."},
     {"key": "flood_message_extra_hops", "group": "FloodGuard", "type": "int", "unit": "hops", "min": 0, "max": 16,
      "risk": "More hops lets more far-away channel messages reach this repeater, using a little more airtime. Other flood packets keep the plain limit and your own blocks still apply. 0 = off.",
      "label": "Extra hops for channel messages while the busy limit is on (0 = off)",
-     "help": "On a repeater that is always busy, the busy limit cuts off real people far away along with the flood. This lets channel messages come this many hops further than other flood packets. The FloodGuard page shows what it would have saved."},
+     "help": "Only used when channel messages are not left out of the busy limit. Lets channel messages come this many hops further than other flood packets."},
     {"key": "flood_calm_minutes", "group": "FloodGuard", "type": "int", "min": 2, "max": 120, "unit": "min",
      "risk": "Shorter = genuine long-distance traffic comes back sooner, but a flood that pauses and restarts gets a few minutes through each time. Longer = steadier during on-off floods.",
      "label": "Lift once the radio has been quiet for",
@@ -808,6 +812,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "floodguard": True,                   # on, but only counts until it has learnt this mesh (FG_LEARN_DAYS)
     "flood_busy_percent": 15,
     "flood_hop_floor": 8,
+    "flood_spare_messages": True,         # the busy limit never applies to channel messages
     "flood_message_extra_hops": 0,        # 0 = off: channel messages get the same busy limit as other flood packets
     "flood_calm_minutes": 10,
     "flood_max_unscoped": 32,             # recommended; a value you saved yourself (including 0) is kept
@@ -5261,7 +5266,7 @@ class SpamGuard:
             return False
         lim = self.fg.get("limit")
         if lim and ptype == PAYLOAD_TYPE_GRP_TXT:
-            lim += self.fg_msg_extra()
+            lim = None if c.get("flood_spare_messages", True) else lim + self.fg_msg_extra()
         u, a = int(c.get("flood_max_unscoped") or 0), int(c.get("flood_max_advert") or 0)
         return bool((lim and hops >= lim) or (u and route == ROUTE_FLOOD and hops >= u)
                     or (a and ptype == PAYLOAD_TYPE_ADVERT and hops >= a))
@@ -5526,7 +5531,8 @@ class SpamGuard:
                     self._urgent_sync = True
                     acting = c["mode"] == "protect" and not c.get("paused") and self.fg_can_act()
                     self.note(f"FloodGuard: the radio is {busy:.0f}% busy, {share:.0%} of it flood traffic. "
-                              + (f"Flood packets that have already come {start} or more hops are not passed on until it calms down."
+                              + (f"Flood packets that have already come {start} or more hops are not passed on until it calms down"
+                                    + (" (channel messages still are)." if c.get("flood_spare_messages", True) else ".")
                                  if acting else
                                  f"Flood packets from {start} or more hops would be held back, but "
                                  + ("FloodGuard is still learning" if not f.get("ready") else
@@ -14087,7 +14093,14 @@ class SpamGuard:
             return max(v, FG_AUTO_KEYS[key][1]), prot
         lim = self.fg.get("limit")
         extra = self.fg_msg_extra()
-        if lim and extra:
+        if lim and c.get("flood_spare_messages", True):
+            # Channel messages are left out of the busy limit altogether: spam on them is SpamGuard's job. A packet
+            # with a missing or unknown type still matches "not a channel message" and stops at the limit.
+            rules.append({"id": self._rid("flood:limit"), "name": f"{RULE_PREFIX}flood-limit (floodguard, {lim}+ hops, not channel messages)",
+                          "enabled": True, "if": {"all": [flood, {"field": "payload_type", "op": "not_equals", "value": PAYLOAD_TYPE_GRP_TXT},
+                                                          {"field": "hop_count", "op": "gte", "value": int(lim)}]},
+                          "then": {"action": act}})
+        elif lim and extra:
             # Channel messages get their own, longer limit; every other kind of flood packet keeps the busy limit.
             rules.append({"id": self._rid("flood:limit"), "name": f"{RULE_PREFIX}flood-limit (floodguard, {lim}+ hops, not channel messages)",
                           "enabled": True, "if": {"all": [flood, {"field": "payload_type", "op": "not_equals", "value": PAYLOAD_TYPE_GRP_TXT},

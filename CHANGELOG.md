@@ -17,8 +17,9 @@ The detail is below, newest first. In short:
 
 ## v6.92.0
 
-LinkGuard fixes. FloodGuard stays at 1.8.1.
+FloodGuard leaves channel messages alone, and LinkGuard fixes. FloodGuard 1.9.0.
 
+- **FloodGuard:** while the radio is busy, channel messages are no longer held back for coming from far away. Other flood traffic still is, and spam on channels is still caught by SpamGuard. One setting turns the old behaviour back on.
 - **LinkGuard download:** abuse.ch retired the old list address, so downloads failed with "410". LinkGuard now uses abuse.ch's current address, and an old address in your config is moved across by itself. Your key is sent over HTTPS only, and a redirect is refused so it can't go anywhere else.
 - **LinkGuard links:** a link that names a port is matched more carefully.
 - **Wording:** the security notes now cover LinkGuard's download. To be precise about the key: LinkGuard never copies it into its findings, its own files, the pages or the diagnostics.
