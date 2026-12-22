@@ -8151,8 +8151,15 @@ class SpamGuard:
         A secret that is missing or damaged while saved answers exist is not replaced quietly: the loss is
         remembered and shown on the Health page, because answers kept under the old secret can't be taken back."""
         cached = getattr(self, "_undo_salt", None)
-        if cached is not None:
-            return bytes.fromhex(cached) if cached else None
+        if cached is None:
+            with self.lock:   # made once: two answers at the same moment on a new install must not each make their own
+                cached = getattr(self, "_undo_salt", None)
+                if cached is None:
+                    return self._undo_salt_load()
+        return bytes.fromhex(cached) if cached else None
+
+    def _undo_salt_load(self) -> Optional[bytes]:
+        """Reads the secret, or makes it the first time (see undo_salt)."""
         path = os.path.splitext((getattr(self, "cfg", None) or {}).get("state_file") or self.file_cfg.get("state_file")
                                 or DEFAULT_CONFIG["state_file"])[0] + ".undo-salt"
         salt, damaged = "", False

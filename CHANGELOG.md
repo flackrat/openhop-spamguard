@@ -22,6 +22,7 @@ You no longer have to guess.
 - **Leave undecided:** a third choice under To review, for when you can't tell. It takes the message and its copies off the list and changes nothing else: nobody is trusted or blocked, and nothing is learnt from it.
 - **Clear review queue:** does the same for everything waiting, after asking you to confirm.
 - **Nothing is deleted:** those messages stay in Messages, marked Undecided. You can answer them later, or press Ask me again. The Overview counts them apart from your answers.
+- **Taking answers back:** on a brand new install, several answers given at the same moment could leave some that couldn't be taken back. Fixed.
 
 ## v6.92.1
 

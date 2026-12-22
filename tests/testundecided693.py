@@ -120,6 +120,17 @@ check(c["review"]==4 and c["undecided"]==0 and not g3.labels,"a lost secret: ask
 g3._undo_salt=""; a=g3._review_key("Public","x y z"); g2._undo_salt=""
 check(a==g3._review_key("Public","x y z") and a!=g2._review_key("Public","x y z"),"none can be kept: one for this run, never a guessable record")
 
+# made once, however many ask for it first at the same moment
+import threading
+was=sys.getswitchinterval(); sys.setswitchinterval(1e-6); split=0
+for _ in range(25):
+    g=guard(mock()); got=[]; bar=threading.Barrier(8)
+    def first(): bar.wait(); got.append(g.undo_salt)
+    ths=[threading.Thread(target=first) for _ in range(8)]; [t.start() for t in ths]; [t.join() for t in ths]
+    with open(os.path.splitext(g.file_cfg["state_file"])[0]+".undo-salt") as fh: split+=len(set(got))!=1 or got[0].hex()!=fh.read().strip()
+sys.setswitchinterval(was)
+check(split==0,f"a new install makes one secret, however many ask at once ({split} of 25 did not)")
+
 # a flood of different messages, more than can be remembered
 g,_=fresh(); g.UNDECIDED_KEEP=300; big=[row(f"Quarry N{i}",f"Flood words {i*7919} number {i}",60+i,**HOP) for i in range(400)]; g._q_rows=lambda d:(big,"memory")
 r=ask(g,"undecided_all",confirm=True); g._q_cache={}; q=lists(g,limit=500)
@@ -129,7 +140,6 @@ n=len(g.undecided); g._q_rows=lambda d:(big+[row(f"Quarry Z{i}",f"More {i} and {
 check(len(g.undecided)==n,"messages arriving never touch the record; only your own presses do")
 
 # two at once, and a write that fails
-import threading
 g,rows=fresh(); errs=[]
 def press(v):
     try: ask(g,v,rows[0] if v in ("undecided","reopen") else None,**({"confirm":True} if v=="undecided_all" else {}))
