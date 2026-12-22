@@ -5,7 +5,11 @@ with your own key; it prints counts only and stores nothing (no hosts, no links,
     LINKGUARD_KEY=your-key python3 tools/linkguard_count.py evidence1.jsonl evidence2.jsonl ...
 
 Uses the same reading and matching code as SpamGuard's LinkGuard page, so the numbers say what the page would have shown."""
-import json, os, sys, tempfile, time
+import json
+import os
+import sys
+import tempfile
+import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import spamguard as sg
 
@@ -37,13 +41,13 @@ def main(paths):
                     continue
                 with_link += 1
                 hit = False
-                for l in links:
-                    if l is None:
+                for lk in links:
+                    if lk is None:
                         unable += 1
                         continue
-                    hosts.add(l[0])
-                    if lg.judge(l) == "listed":
-                        listed_hosts.add(l[0])
+                    hosts.add(lk[0])
+                    if lg.judge(lk) == "listed":
+                        listed_hosts.add(lk[0])
                         hit = True
                 listed_msgs += hit
     print(f"List downloaded: {lg.meta['entries']} links, {time.strftime('%Y-%m-%d %H:%M', time.gmtime())} UTC")

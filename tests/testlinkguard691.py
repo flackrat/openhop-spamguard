@@ -204,7 +204,7 @@ meta = [m for m in sg.SETTINGS_META if m["key"] == "linkguard"][0]
 chk(meta["group"] == "Experimental" and "never holds" in meta["help"], "K5 an Experimental setting that says it holds nothing")
 # the config file or the environment, never both ways round
 os.environ["SPAMGUARD_LINKGUARD_KEY"] = FAKE_KEY
-cfgf = tempfile.mktemp(suffix=".yml"); open(cfgf, "w").write("openhop_url: http://127.0.0.1:1\n")
+cfgf = os.path.join(D, "cfg.yml"); open(cfgf, "w").write("openhop_url: http://127.0.0.1:1\n")
 try:
     loaded = sg.load_config(cfgf)
     chk(loaded.get("linkguard_key") == FAKE_KEY, "K6 the key can come from the environment")

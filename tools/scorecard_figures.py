@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Reads the seed logs written by tools/redteam_seeds.sh and prints the ranges the scorecard quotes, so the numbers
 come from the runs and are not copied by hand. Usage: scorecard_figures.py DIR"""
-import re, sys, glob, os
+import glob
+import os
+import re
+import sys
 
 d = sys.argv[1] if len(sys.argv) > 1 else "."
 spam, regs, seeds = [], [], 0
