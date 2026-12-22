@@ -17,6 +17,7 @@ labelled are reported separately so you can check them by eye.
 """
 from __future__ import annotations
 
+import atexit
 import argparse
 import logging
 import math
@@ -26,6 +27,7 @@ import json
 import os
 import struct
 import sys
+import shutil
 import tempfile
 import time as _real_time
 
@@ -121,7 +123,7 @@ def load_extras(path):
 
 
 # Settings a replay never takes from the log: where files go, and what the replay itself decides.
-RECORDED_SKIP = {"evidence_log", "state_file", "mode", "paused", "level", "sensitivity", "vary_limits"}
+RECORDED_SKIP = {"linkguard", "evidence_log", "state_file", "mode", "paused", "level", "sensitivity", "vary_limits"}
 
 
 def recorded_settings(rec) -> dict:
@@ -197,9 +199,12 @@ def run(msgs, overrides: dict, channels: dict, quiet_step: float = 0, known_at_s
     if scrambled:
         # Names were scrambled: use the scores worked out on the Pi from the real names.
         sg.name_score = lambda name, pats, punct=False: recorded.get(name, 0)
-    state = os.path.join(tempfile.mkdtemp(prefix="sg-replay-"), "state.json")  # a private folder, not a guessable name
+    folder = tempfile.mkdtemp(prefix="sg-replay-")  # a private folder, not a guessable name
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    state = os.path.join(folder, "state.json")
     # never the real state file or evidence log, whatever the settings say
-    cfg = {"mode": "protect", "vary_limits": False, **overrides, "state_file": state, "evidence_log": False}
+    cfg = {"mode": "protect", "vary_limits": False, **overrides, "state_file": state, "evidence_log": False,
+           "linkguard": False}   # a replay judges messages only: no link list, no download
     sg.SpamGuard.VERIFY_ADVERTS = False   # logged adverts are rebuilt without a signature
     g = sg.SpamGuard(cfg)
     g.botsafe_channels |= BOTSAFE   # channels replayed with bot-safe protection

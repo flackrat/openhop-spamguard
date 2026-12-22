@@ -25,7 +25,7 @@ async def main():
         check((await pg.evaluate("location.hash")).endswith("activity") or await pg.evaluate("document.body.dataset.page")=="activity","off: the page address falls back to Activity")
         # on
         with g.lock: g.settings["linkguard"]=True; g.cfg["linkguard"]=True
-        g.cfg["linkguard_key"]="fake-ui-key"; g.cfg["linkguard_url"]="http://127.0.0.1:9/none"
+        g.cfg["linkguard_key"]="fake-ui-key"; g.cfg["linkguard_url"]="https://127.0.0.1:9/none"
         lg=g._lg(); lg.keys={"bad.example.test/a.sh"}; lg.meta={"fetched":time.time()-3600,"entries":1}
         lg.examine("see http://bad.example.test/a.sh"); lg.examine("see http://nowhere.example.test/x")
         await go(pg,"activity")

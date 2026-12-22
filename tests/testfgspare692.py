@@ -52,7 +52,7 @@ m, g = setup(); now = air(g, "direct", 40)
 check(not g._fg_backstop(now, False), "B6 nothing happens while the radio isn't flooded")
 m, g = setup(); now = air(g, "unread", 40, 10); g._fg_backstop(now, True)
 rs = [r for r in g._build_flood() if "unreadable" in r["name"]]
-check(len(rs) == 1 and {"field": "channel_decryptable", "op": "equals", "value": False} in rs[0]["if"]["all"] and 5 in g.fg_spared(), "B7 a flood of unreadable channel packets is limited, readable channel messages are not")
+check(len(rs) == 2 and {"field": "channel_decryptable", "op": "equals", "value": False} in rs[0]["if"]["all"] and 5 in g.fg_spared(), "B7 a flood of unreadable channel packets is limited, readable channel messages are not")
 m.policy["policy_engine"]["rules"] = g._build_flood()
 check(verdict(m, 9) == "allow", "B8 near packets still pass")
 def mixed(nd, nu, no):
@@ -69,6 +69,45 @@ check(mixed(30, 0, 70) == [], "B14 direct messages in someone else's flood stay 
 m, g = setup(); now = air(g, "direct", 40); g._fg_backstop(now, True); g.air_kind.clear()
 on = [g._fg_guard_on("direct", now + d) for d in (1, 1799, 1801)]
 check(on == [True, True, False], "B15 it ends by itself after half an hour, and quiet does not renew it")
+# --- unreadable channel packets and the no-region limit (6.92.1), judged by openHop's engine
+KNOWN = bytes.fromhex(enc("Quarry Ann", "ordinary words here"))
+class Q(P):
+    def __init__(s, hops, readable): super().__init__(hops); s.payload = bytearray(KNOWN if readable else bytes([KNOWN[0] ^ 0x5A]) + os.urandom(35))
+def judge(m, hops, readable, route=1, ptype=5):
+    return PolicyEngine(m.policy["policy_engine"]).evaluate(Q(hops, readable), {"route_type": route, "payload_type": ptype, "hop_count": hops, "local_transmission": False}).action
+def unread_setup(limit, unscoped=20, guard_unread=True, guard_direct=False, mode="protect", **kw):
+    m = mock(); g = guard(m, known_min_msgs=3, flood_max_unscoped=unscoped, channels={"Public": sg.PUBLIC_CHANNEL_KEY, "#quarrytalk": sg.hashtag_secret("#quarrytalk")}, **kw); g.refresh_openhop_info = lambda *a, **k: None
+    g.settings["flood_max_unscoped"] = unscoped; g.fg_can_act = lambda: True; g.cfg["mode"] = mode; g.fg["limit"] = limit
+    if guard_unread: g.fg["guard_unread"] = time.time()
+    if guard_direct: g.fg["guard_direct"] = time.time()
+    g.last_sync = 0; g.sync_pending = True; hold = (dict(g.fg), g.fg_decide); g.fg_decide = lambda *a, **k: False
+    g.poll_once(); g.fg_decide = hold[1]   # the whole policy as openHop gets it, with the channel keys that say what is readable
+    return m, g
+for limit in (None, 30):
+    m, g = unread_setup(limit)
+    check([judge(m, h, False) for h in (19, 20, 21)] == ["allow", "drop", "drop"], f"U1 unreadable packets stop at the no-region limit (busy limit {limit})")
+    check([judge(m, h, True) for h in (19, 20, 21, 40)] == ["allow"] * 4, f"U2 readable messages never do (busy limit {limit})")
+    check(judge(m, 25, False, route=0) == "allow", "U3 a packet with a region is not touched by the no-region limit")
+    check([g.fg_over(h, 5, 1, True) for h in (19, 20)] == [False, True] and not g.fg_over(40, 5, 1), "U4 the counts agree with the rules")
+TAG = bytes.fromhex(enc("Quarry Ann", "ordinary words here", key=sg.hashtag_secret("#quarrytalk")))
+m, g = unread_setup(10); q = Q(40, True); q.payload = bytearray(TAG)
+check(PolicyEngine(m.policy["policy_engine"]).evaluate(q, {"route_type": 1, "payload_type": 5, "hop_count": 40, "local_transmission": False}).action == "allow", "U4b nor do messages on any other channel you read")
+# several channels read at once, one with a private key, all judged by the same policy
+CH = {"Public": sg.PUBLIC_CHANNEL_KEY, "#quarrytalk": sg.hashtag_secret("#quarrytalk"), "#quarrynews": sg.hashtag_secret("#quarrynews"), "Quarry crew": "5a" * 16}
+m, g = unread_setup(10); g.cfg["channels"].update(CH); g.last_sync = 0; g.sync_pending = True; f_ = g.fg_decide; g.fg_decide = lambda *a, **k: False; g.poll_once(); g.fg_decide = f_
+def onair(payload, hops=40):
+    q = Q(hops, True); q.payload = bytearray(payload)
+    return PolicyEngine(m.policy["policy_engine"]).evaluate(q, {"route_type": 1, "payload_type": 5, "hop_count": hops, "local_transmission": False}).action
+got = {n: onair(bytes.fromhex(enc("Quarry Ann", "ordinary words here", key=k))) for n, k in CH.items()}
+check(set(got.values()) == {"allow"}, f"U4c four channels together: every readable message passes ({got})")
+bad = {n: onair(bytes([sg.channel_hash_byte(k)]) + os.urandom(34)) for n, k in CH.items()}
+check(set(bad.values()) == {"drop"}, f"U4d junk that borrows a readable channel's tag is still stopped ({bad})")
+check(onair(bytes.fromhex(enc("Quarry Ann", "ordinary words here", key="77" * 16))) == "drop", "U4e as is a channel you don't read")
+m, g = unread_setup(None, guard_unread=False); check(judge(m, 40, False) == "allow" and not g.fg_over(40, 5, 1, True), "U5 no such flood: unreadable packets are spared too")
+m, g = unread_setup(10, guard_direct=True); check(judge(m, 10, False) == "drop" and judge(m, 40, True) == "allow" and judge(m, 10, True, ptype=2) == "drop", "U6 both backstops together")
+m, g = unread_setup(None, mode="monitor"); rl = {r["name"].split()[0]: r["then"]["action"] for r in g._build_flood()}; check(set(rl.values()) == {"log_only"} and len(rl) >= 2, f"U7 Monitor only logs ({rl})")
+m, g = unread_setup(10); ids = {r["id"] for r in g._build_flood()}; check(ids <= g.fg_rule_ids(), "U8 every such rule is counted as FloodGuard's")
+m, g = unread_setup(None, unscoped=0); check(not [r for r in g._build_flood() if "unscoped" in r["name"]], "U9 no no-region limit, no rule")
 # --- repeat telemetry floods are held for longer each time
 m, g = setup(); t = time.time(); k = "ptype:0:AB"; seen = []
 for i in range(5):
@@ -93,4 +132,32 @@ full = g.quarantine({"status": "held", "days": 3, "group": False})["rows"]; sent
 check({r["packet"] for r in full} == {"p0", "p1"} and {r["packet"] for r in sent} == {"p2", "p3"}, "Q4 settled questions can still be found, held apart from sent")
 check(all(not r.get("label") for r in full + sent) and all(r["status"] == "held" for r in full) and len(rows) == 4, "Q5 none shows as answered, and the evidence is unchanged")
 g, c = rev(review_settle=False); check(c["review"] == 4, "Q3 off: they wait for you")
+# exact times
+def one(age, caught, **kw):
+    r = [{"ts": time.time() - age, "packet": "z1", "sender": "Quarry Zed", "text": "quarry words again here", "path": ["AB"], "channel": "Public", "caught_by": caught, "caught_source": caught and "hop",
+          "caught_kind": caught and "hop", "campaign_senders": 0 if caught else 3, "random": not caught}]
+    g = guard(mock(), review_missed=True, **kw); g._q_rows = lambda *a, **k: (r, "log"); return g.quarantine({"status": "review", "days": 3, "group": False})["counts"]["review"]
+check([one(86400 + d, "x") for d in (-60, 60)] == [1, 0], "Q6 held: a minute before a day it still asks, a minute after it doesn't")
+check([one(6 * 3600 + d, None) for d in (-60, 60)] == [1, 0], "Q7 sent anyway: the same at six hours")
+check(one(-3600, "x") == 1, "Q8 a message from the future (a clock change) still asks")
+# copies of one message with different ages, listed as one
+def copies(ages, group=True, answer=None, **kw):
+    r = [{"ts": time.time() - a, "packet": f"c{i}", "sender": f"Quarry {i}", "text": "quarry gravel for everyone tonight at the yard", "path": ["AB"], "channel": "Public",
+          "caught_by": "x", "caught_source": "campaign", "caught_kind": "hop", "campaign_senders": 1, "random": False} for i, a in enumerate(ages)]
+    g = guard(mock(), **kw); g._q_rows = lambda *a, **k: (r, "log")
+    if answer is not None: g.labels[f"c{answer}"] = "spam"
+    return g.quarantine({"status": "review", "days": 3, "group": group})
+H = 3600
+for grp in (True, False):
+    q = copies([30 * H, 2 * H], grp); check(q["counts"]["review"] == 1 and q["counts"]["settled"] == 1 and len(q["rows"]) == 1, f"G1 an old copy doesn't settle a new one (grouped {grp}: {q['counts']['review']} {len(q['rows'])})")
+    check(q["rows"][0]["packet"] == "c1", "G2 and the new one is what is asked about")
+    q = copies([40 * H, 30 * H], grp); check(q["counts"]["review"] == 0 and not q["rows"], "G3 all old: nothing is asked")
+    q = copies([30 * H, -2 * H], grp); check(q["counts"]["review"] == 1 and q["counts"]["settled"] == 1, "G4 a copy with a future time settles nothing early")
+    q = copies([30 * H, 2 * H], grp, answer=0); check(q["counts"]["review"] == 0 and q["counts"]["settled"] == 0, "G5 answering a settled copy also answers the new one")
+q = copies([30 * H, 25 * H, 23 * H]); check(q["counts"]["settled"] == 2 and q["counts"]["review"] == 1, "G6 a newer copy keeps only itself waiting")
+# many floods at once
+m, g = setup(); t = time.time()
+for i in range(260): g._repeat_held(f"ptype:0:{i:04X}", 600, 600, t + i)
+check(len(g.flood_repeats) == 200 and "ptype:0:0000" not in g.flood_repeats and "ptype:0:0103" in g.flood_repeats, "R8 at most 200 floods are remembered, the oldest forgotten first")
+check(g._repeat_ttl("ptype:0:0000", 0, 600, t + 300) == 600 and g._repeat_ttl("ptype:0:0103", 0, 600, t + 300) == 3600, "R9 a forgotten one starts again at its usual hold")
 print(f"{ok} passed, {fail} failed"); sys.exit(1 if fail else 0)

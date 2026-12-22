@@ -25,7 +25,9 @@ from __future__ import annotations
 
 import warnings
 import argparse
+import array
 import base64
+import bisect
 import collections
 import itertools
 import statistics
@@ -84,10 +86,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.92.0"
+VERSION = "6.92.1"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.9.0"
+FLOODGUARD_VERSION = "1.9.1"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -3059,6 +3061,8 @@ def lg_normalise(raw: str) -> Optional[tuple]:
     scheme, the fragment and default ports, so the same link written two ways matches."""
     s = (raw or "").strip()
     while s and s[-1] in _LG_TRIM:
+        if s[-1] == "]" and s.count("[") >= s.count("]"):
+            break   # the end of an address such as http://[2001:db8::1], not punctuation around it
         s = s[:-1]
     if not s or len(s) > 2000:
         return None
@@ -3081,10 +3085,15 @@ def lg_normalise(raw: str) -> Optional[tuple]:
             return None
     if not host or len(host) > 253 or not re.fullmatch(r"[a-z0-9._-]+|[0-9a-f:.]+", host) or ".." in host:
         return None
-    if port is None or (u.scheme.lower(), port) in (("http", 80), ("https", 443)):
-        hp = host
-    else:
-        hp = f"{host}:{port}"
+    hp = host
+    if ":" in host:   # IPv6: one spelling, and in brackets so that its end can't be read as a port
+        try:
+            host = ipaddress.IPv6Address(host).compressed
+        except ValueError:
+            return None
+        hp = f"[{host}]"
+    if port is not None and (u.scheme.lower(), port) not in (("http", 80), ("https", 443)):
+        hp += f":{port}"
     path = re.sub(r"%([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)) if chr(int(m.group(1), 16)) in
                   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~" else "%" + m.group(1).upper(), u.path or "/")
     return host, hp + path + ("?" + u.query if u.query else "")
@@ -3095,12 +3104,59 @@ def lg_links(text: str, limit: int = 5) -> list:
     return [lg_normalise(m.group(0)) for m in itertools.islice(_LG_LINK.finditer(text or ""), limit)]
 
 
+class LinkList:
+    """The downloaded list, kept as one 8-byte keyed code per link: a few megabytes at most, where the text itself (some
+    thirty megabytes and hundreds of thousands of links) would be too much for a small computer."""
+    HEAD = b"SGLINKS1"
+
+    def __init__(self, salt: bytes, codes=()):
+        self.salt = salt
+        self.codes = array.array("Q")
+        self.codes.extend(k for k, _ in itertools.groupby(sorted(codes)))
+
+    @staticmethod
+    def code(salt: bytes, link: str) -> int:
+        return int.from_bytes(hashlib.blake2b(link.encode("utf-8", "replace"), digest_size=8, key=salt).digest(), "little")
+
+    def __len__(self) -> int:
+        return len(self.codes)
+
+    def __contains__(self, link: str) -> bool:
+        c = self.code(self.salt, link)
+        i = bisect.bisect_left(self.codes, c)
+        return i < len(self.codes) and self.codes[i] == c
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, LinkList) and self.salt == other.salt and self.codes == other.codes
+
+    __hash__ = None   # type: ignore[assignment]
+
+    def dump(self, fetched: float) -> bytes:
+        body = struct.pack("<dQ", fetched, len(self.codes)) + self.codes.tobytes()
+        return self.HEAD + hashlib.sha256(body).digest() + body
+
+    @classmethod
+    def load(cls, salt: bytes, raw: bytes) -> tuple:
+        """(list, when it was fetched), or ValueError when the file is damaged."""
+        body = raw[40:]
+        if raw[:8] != cls.HEAD or len(body) < 16 or hashlib.sha256(body).digest() != raw[8:40]:
+            raise ValueError("damaged list")
+        fetched, n = struct.unpack("<dQ", body[:16])
+        out = cls(salt)
+        out.codes.frombytes(body[16:])
+        if len(out.codes) != n:
+            raise ValueError("damaged list")
+        return out, fetched
+
+
 class LinkGuard:
     """Advisory only. Shows whether a link in a message is on the daily URLhaus 'online' list or on the operator's own
     flagged or trusted lists. It is handed text and returns nothing the rest of SpamGuard uses: it never holds, blocks
     or changes rules, trust, levels or settings. Everything it keeps is in one private folder."""
-    MAX_BYTES = 30_000_000
-    MAX_ENTRIES = 200_000
+    MAX_BYTES = 150_000_000      # read a piece at a time and never held whole; the real list is about 30 MB
+    MAX_ENTRIES = 1_000_000      # 8 bytes each
+    PLAIN_HTTP = False           # only the test suite's own list server sets this: the key never travels unprotected
+    RETRY_S = (3600, 4 * 3600, 12 * 3600, 24 * 3600)   # after a failure: the list is big, so don't keep fetching it
     CURRENT_S, STALE_S = 48 * 3600, 30 * 86400
     KEEP_S, KEEP_N = 7 * 86400, 500
     MAX_INDICATORS = 200
@@ -3111,8 +3167,8 @@ class LinkGuard:
         self.dir, self.key, self.url = folder, (key or "").strip(), (LINKGUARD_URL if url in LINKGUARD_OLD_URLS else url)
         self.lock = threading.Lock()
         self.stop_ev = threading.Event()
-        self.keys: set = set()
         self.meta: dict = {}
+        self.busy = threading.Lock()   # one download at a time
         self.ind = {"flag_hosts": [], "trust_hosts": [], "flag_links": [], "trust_links": []}
         self.findings: list = []
         self.last_error = ""
@@ -3123,6 +3179,7 @@ class LinkGuard:
         except OSError:
             pass
         self.salt = self._load_salt()
+        self.keys = LinkList(self.salt)
         self._load()
         if download:
             self.thread = threading.Thread(target=self._loop, name="linkguard", daemon=True)
@@ -3132,12 +3189,19 @@ class LinkGuard:
     def _path(self, name: str) -> str:
         return os.path.join(self.dir, name)
 
-    def _write(self, name: str, data: str):
+    def _write(self, name: str, data):
         tmp = self._path(name + ".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(data)
-        os.replace(tmp, self._path(name))
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data if isinstance(data, bytes) else data.encode("utf-8"))
+            os.replace(tmp, self._path(name))
+        except OSError:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     def _load_salt(self) -> bytes:
         p = self._path("salt")
@@ -3156,14 +3220,16 @@ class LinkGuard:
 
     def _load(self):
         try:
-            with open(self._path("list.json"), encoding="utf-8") as f:
-                d = json.load(f)
-            ks = d.get("keys")
-            if isinstance(ks, list) and len(ks) <= self.MAX_ENTRIES and all(isinstance(k, str) for k in ks):
-                self.keys = set(ks)
-                self.meta = {"fetched": float(d.get("fetched") or 0), "entries": len(self.keys)}
-        except (OSError, ValueError, TypeError):
-            self.keys, self.meta = set(), {}   # a damaged file is ignored; the next download replaces it
+            os.unlink(self._path("list.json"))   # how 6.91 and 6.92 kept it, as text
+        except OSError:
+            pass
+        try:
+            if os.path.getsize(self._path("list.bin")) <= 8 * self.MAX_ENTRIES + 56:
+                with open(self._path("list.bin"), "rb") as f:
+                    self.keys, at = LinkList.load(self.salt, f.read())
+                self.meta = {"fetched": at, "entries": len(self.keys)}
+        except (OSError, ValueError, struct.error):
+            self.keys, self.meta = LinkList(self.salt), {}   # a damaged file is ignored; the next download replaces it
         try:
             with open(self._path("indicators.json"), encoding="utf-8") as f:
                 d = json.load(f)
@@ -3193,25 +3259,44 @@ class LinkGuard:
         return "current" if a < self.CURRENT_S else "stale" if a < self.STALE_S else "too old"
 
     @staticmethod
-    def parse_list(body: bytes, max_entries: int) -> set:
-        """The set of link keys in a downloaded list, or ValueError when it doesn't look like one."""
-        text = body.decode("utf-8")
-        keys, bad, total = set(), 0, 0
-        for line in text.splitlines():
-            line = line.strip()
-            if not line or line.startswith("#"):
+    def lines(pieces):
+        """The lines of a download, a piece at a time."""
+        tail = b""
+        for piece in pieces:
+            got = (tail + piece).split(b"\n")
+            tail = got.pop()
+            if len(tail) > 100_000:
+                raise ValueError("that is not a list of links")
+            yield from got
+        yield tail
+
+    @classmethod
+    def parse_list(cls, pieces, max_entries: int, code=None) -> list:
+        """The link keys in a downloaded list (as code(key), when given), or ValueError when it doesn't look like one."""
+        out: Any = array.array("Q") if code else []
+        bad = total = 0
+        for raw in cls.lines(pieces):
+            raw = raw.strip()
+            if not raw or raw.startswith(b"#"):
                 continue
             total += 1
-            n = lg_normalise(line) if line[:4].lower() == "http" else None
+            if not total % 500:
+                time.sleep(0.002)   # the radio's work comes first on a small computer
+            try:
+                n = lg_normalise(raw.decode("utf-8")) if raw[:4].lower() == b"http" else None
+            except UnicodeError:
+                n = None
             if n is None:
                 bad += 1
+                if bad >= 100 and bad * 100 > total:
+                    break
                 continue
-            keys.add(n[1])
-            if len(keys) > max_entries:
-                raise ValueError("the list has more entries than SpamGuard will hold")
+            out.append(code(n[1]) if code else n[1])
+            if len(out) > max_entries:
+                raise ValueError(f"the list has more than {max_entries:,} links, which is more than SpamGuard will hold")
         if total and bad * 100 > total:
             raise ValueError("more than 1 in 100 lines were not links")
-        return keys
+        return out
 
     def _no_key(self, text: str) -> str:
         """The key travels in the address, so no error text may carry it."""
@@ -3219,11 +3304,11 @@ class LinkGuard:
             text = text.replace(k, "(key)")
         return text
 
-    def fetch(self) -> bytes:
-        if not self.url.lower().startswith("https://") and \
-                urllib.parse.urlsplit(self.url).hostname not in ("127.0.0.1", "localhost"):   # a local test server only
+    def fetch(self):
+        """The download, a piece at a time (unpacked, if the server sent it packed)."""
+        if not self.url.lower().startswith("https://") and not self.PLAIN_HTTP:
             raise ValueError("the list address must start with https://")
-        headers = {"Accept-Encoding": "identity", "User-Agent": f"SpamGuard/{VERSION}"}
+        headers = {"Accept-Encoding": "gzip", "User-Agent": f"SpamGuard/{VERSION}"}
         if "{key}" in self.url:
             url = self.url.replace("{key}", urllib.parse.quote(self.key, safe=""))
         else:
@@ -3234,27 +3319,51 @@ class LinkGuard:
         with opener.open(req, timeout=60) as r:
             if r.status != 200:
                 raise ValueError(f"the list server answered {r.status}")
-            if (r.headers.get("Content-Encoding") or "identity").lower() != "identity":
-                raise ValueError("the list came compressed")
-            body = r.read(self.MAX_BYTES + 1)
+            how = (r.headers.get("Content-Encoding") or "identity").lower()
+            if how not in ("identity", "gzip"):
+                raise ValueError("the list came packed in a way SpamGuard can't read")
             want = r.headers.get("Content-Length") or ""
-        if want.isdigit() and len(body) < min(int(want), self.MAX_BYTES + 1):
-            raise ValueError("the download was cut short")
-        if len(body) > self.MAX_BYTES:
-            raise ValueError("the list is bigger than SpamGuard will take")
-        return body
+            un = zlib.decompressobj(31) if how == "gzip" else None
+            got = size = 0
+            while True:
+                piece = r.read(65536)
+                if not piece:
+                    break
+                got += len(piece)
+                while piece:
+                    if un:
+                        try:
+                            out = un.decompress(piece, 262144)
+                        except zlib.error:
+                            raise ValueError("the list could not be unpacked") from None
+                        piece = un.unconsumed_tail
+                    else:
+                        out, piece = piece, b""
+                    size += len(out)
+                    if size > self.MAX_BYTES:
+                        raise ValueError("the list is bigger than SpamGuard will take")
+                    if out:
+                        yield out
+            if (want.isdigit() and got < int(want)) or (un and not un.eof):
+                raise ValueError("the download was cut short")
 
     def refresh(self, now: Optional[float] = None) -> bool:
         """One download. The old list stays in use on any failure. Returns True when a new list is in place."""
-        now = now or time.time()
+        if not self.busy.acquire(blocking=False):
+            return False   # one is already running
+        try:
+            return self._refresh(now or time.time())
+        finally:
+            self.busy.release()
+
+    def _refresh(self, now: float) -> bool:
         if not self.key:
             self.last_error = "no key"
             return False
         try:
-            body = self.fetch()
-            keys = self.parse_list(body, self.MAX_ENTRIES)
+            keys = LinkList(self.salt, self.parse_list(self.fetch(), self.MAX_ENTRIES, lambda k: LinkList.code(self.salt, k)))
             old = len(self.keys)
-            if not keys and not self.keys:
+            if not keys:   # the real list is never empty, so an empty answer is a fault, not news
                 raise ValueError("the list was empty")
             if old >= 100 and len(keys) * 10 < old:
                 raise ValueError("the list shrank by more than nine tenths, so it was not used")
@@ -3263,25 +3372,34 @@ class LinkGuard:
                                "the list server tried to send SpamGuard elsewhere, which it refuses" if 300 <= ex.code < 400 else
                                f"the list server answered {ex.code}")
             return False
-        except (urllib.error.URLError, OSError, ValueError, UnicodeError) as ex:
+        except (urllib.error.URLError, OSError, ValueError) as ex:
             self.last_error = self._no_key(str(ex) if isinstance(ex, ValueError) else "the list server could not be reached")[:120]
             return False
         except Exception as ex:   # a broken answer must never end the daily download
             self.last_error = f"the download failed ({type(ex).__name__})"
             return False
+        data = keys.dump(now)
         with self.lock:
-            self._write("list.json", json.dumps({"fetched": now, "keys": sorted(keys)}))
+            try:
+                self._write("list.bin", data)
+            except OSError as ex:
+                self.last_error = f"the list was downloaded but could not be saved ({type(ex).__name__})"
+                return False
             self.keys = keys
             self.meta = {"fetched": now, "entries": len(keys)}
             self.last_error = ""
         return True
 
     def _loop(self):
-        wait = 0.0
+        wait, fails = 0.0, 0
         while not self.stop_ev.wait(wait):
             a = self.age()
             if self.key and (a is None or a >= 20 * 3600):
-                wait = 24 * 3600 if self.refresh() else 3600.0
+                if self.refresh():
+                    wait, fails = 24 * 3600, 0
+                else:
+                    wait = float(self.RETRY_S[min(fails, len(self.RETRY_S) - 1)])
+                    fails += 1
             else:
                 wait = 3600.0 if not self.key else max(60.0, 24 * 3600 - (a or 0))
 
@@ -3366,7 +3484,7 @@ class LinkGuard:
         a = self.age(now)
         return {"enabled": True, "key_set": bool(self.key), "list": self.list_state(now),
                 "age_hours": None if a is None else round(a / 3600, 1), "entries": len(self.keys),
-                "error": self.last_error, "indicators": ind,
+                "error": self.last_error, "busy": self.busy.locked(), "indicators": ind,
                 "findings": [{"ts": f["ts"], "host": f["host"], "status": f["status"], "links": f.get("links", 1),
                               "list": f.get("list", "")} for f in fl]}
 
@@ -3374,7 +3492,7 @@ class LinkGuard:
         """Deletes everything LinkGuard has kept."""
         self.stop_ev.set()
         with self.lock:
-            self.keys, self.meta, self.findings = set(), {}, []
+            self.keys, self.meta, self.findings = LinkList(self.salt), {}, []
             self.ind = {k: [] for k in self.ind}
             for n in os.listdir(self.dir):
                 try:
@@ -3628,6 +3746,7 @@ class SpamGuard:
         self.rw_flags: collections.deque = collections.deque(maxlen=300)
         self._rw_saved = 0.0
         self._rw_loaded = False
+        self.air_min: dict[int, float] = {}   # minute -> airtime heard and sent, every copy, for the last hour
         self.air_kind: collections.deque = collections.deque(maxlen=20000)   # (ts, airtime, "direct" | "unread" | "") flood packets only
         self.air: collections.deque = collections.deque()
         self._dmg_share = 0.0   # damaged copies' share of the airtime in the last five minutes
@@ -3937,6 +4056,8 @@ class SpamGuard:
         lg = self._lg()
         return lg.view() if lg is not None else {"enabled": False}
 
+    LG_WAIT = 10   # seconds
+
     def linkguard_change(self, body: dict) -> dict:
         lg = self._lg()
         if lg is None:
@@ -3946,8 +4067,18 @@ class SpamGuard:
             self.linkguard = None
             return {"enabled": True, "forgotten": True}
         if body.get("refresh"):
-            threading.Thread(target=lg.refresh, daemon=True).start()
-            return lg.view()
+            # Wait a little, so a quick failure is answered here. The list is big, so on a slow line the rest is
+            # shown on the page as it happens. Never repeats the problem of an earlier try.
+            if lg.busy.locked():
+                return dict(lg.view(), message="Already downloading")
+            t = threading.Thread(target=lg.refresh, daemon=True)
+            t.start()
+            t.join(self.LG_WAIT)
+            if t.is_alive():
+                return dict(lg.view(), message="Downloading. This can take a few minutes")
+            if lg.last_error:
+                raise ValueError(lg.last_error[:1].upper() + lg.last_error[1:])
+            return dict(lg.view(), message=f"List downloaded: {len(lg.keys):,} links")
         return lg.indicator(str(body.get("action") or ""), str(body.get("kind") or ""), str(body.get("value") or ""))
 
     def _exp(self, key: str, did: str, ref: Optional[str] = None, now: Optional[float] = None):
@@ -5270,7 +5401,7 @@ class SpamGuard:
     FG_RULE_RE = re.compile(r"^Policy blocked packet \(rule (\d+)")
 
     def fg_rule_ids(self) -> set:
-        return {self.rule_ids[k] for k in ("flood:limit", "flood:limit-msg", "flood:limit-unread", "flood:unscoped", "flood:advert") if k in self.rule_ids}
+        return {self.rule_ids[k] for k in ("flood:limit", "flood:limit-msg", "flood:limit-unread", "flood:unscoped", "flood:unscoped-unread", "flood:advert") if k in self.rule_ids}
 
     def _note_retired(self, keys) -> None:
         """One page note for a retired Experimental setting an install had switched on (saved state or config file)."""
@@ -5326,15 +5457,17 @@ class SpamGuard:
         f["guards"] = [w for w in ("direct", "unread") if self._fg_guard_on(w, now)]
         return f["guards"] != was
 
-    def fg_over(self, hops: int, ptype: int, route: int) -> bool:
-        """Whether one of FloodGuard's rules, as they stand now, covers a flood packet."""
+    def fg_over(self, hops: int, ptype: int, route: int, unread: bool = False) -> bool:
+        """Whether one of FloodGuard's rules, as they stand now, covers a flood packet. unread: a channel packet this
+        repeater can't read, which has rules of its own while such packets are the flood."""
         c = self.cfg
         if not c.get("floodguard"):
             return False
         lim = self.fg.get("limit")
         u, a = int(c.get("flood_max_unscoped") or 0), int(c.get("flood_max_advert") or 0)
         if ptype in self.fg_spared():
-            lim = u = 0
+            if not (unread and ptype == PAYLOAD_TYPE_GRP_TXT and self._fg_guard_on("unread")):
+                lim = u = 0
         elif lim and ptype == PAYLOAD_TYPE_GRP_TXT:
             lim += self.fg_msg_extra()
         return bool((lim and hops >= lim) or (u and route == ROUTE_FLOOD and hops >= u)
@@ -5390,9 +5523,13 @@ class SpamGuard:
                 state = "other"
             keyed, damaged = state != "other", state == "bad"
         self.air.append((ts, on_air, flood, route in (2, 3), damaged))
+        unread = ptype == PAYLOAD_TYPE_GRP_TXT and (damaged or not keyed)
         if flood:
-            self.air_kind.append((ts, on_air, "direct" if ptype in (2, 3, 8) else
-                                  "unread" if ptype == PAYLOAD_TYPE_GRP_TXT and (damaged or not keyed) else ""))
+            self.air_kind.append((ts, on_air, "direct" if ptype in (2, 3, 8) else "unread" if unread else ""))
+        mk = int(ts // 60 * 60)
+        self.air_min[mk] = self.air_min.get(mk, 0.0) + on_air
+        for k in [k for k in self.air_min if k < mk - 3660] if len(self.air_min) > 61 else ():
+            del self.air_min[k]
         while self.air and (self.air[0][0] < time.time() - 900 or len(self.air) > 20000):
             self.air.popleft()
         if counted:
@@ -5426,7 +5563,7 @@ class SpamGuard:
             h["fs"] = round(h.get("fs", 0) + ms)
             hp = h.setdefault("fhp", {})   # how far the stopped packets had come, kept so a later version can replay the limit
             hp[str(min(hops, 15))] = hp.get(str(min(hops, 15)), 0) + 1
-            why = {self.rule_ids.get(f"flood:{k}"): n for k, n in (("limit", "fcl"), ("limit-msg", "fcl"), ("limit-unread", "fcl"), ("unscoped", "fcu"), ("advert", "fca"))}.get(int(m.group(1)))
+            why = {self.rule_ids.get(f"flood:{k}"): n for k, n in (("limit", "fcl"), ("limit-msg", "fcl"), ("limit-unread", "fcl"), ("unscoped", "fcu"), ("unscoped-unread", "fcu"), ("advert", "fca"))}.get(int(m.group(1)))
             if why:   # hours counted before 6.19 only have the total
                 h[why] = h.get(why, 0) + 1
             if why == "fcl":   # the busy limit alone, kept apart: a what-if about the busy level must not count other stops
@@ -5449,7 +5586,7 @@ class SpamGuard:
                     k2 = f"{path[0]}>{path[1]}"
                     if k2 in f2 or len(f2) < 120:
                         f2[k2] = f2.get(k2, 0) + 1
-        elif flood and sent and not local and self.fg_over(hops, ptype, route):
+        elif flood and sent and not local and self.fg_over(hops, ptype, route, unread):
             h["fx"] = h.get("fx", 0) + 1   # over a limit but passed on: Monitor, or before the rule landed
         elif flood and sent and not local and ptype == PAYLOAD_TYPE_GRP_TXT and self.fg.get("limit") and self.fg_msg_extra() \
                 and int(self.fg["limit"]) <= hops < int(self.fg["limit"]) + self.fg_msg_extra():
@@ -12593,7 +12730,7 @@ class SpamGuard:
         self.flood_repeats[key] = [t for t in self.flood_repeats.get(key, []) if t > cut][-9:] + [now]
         for k in [k for k, v in self.flood_repeats.items() if not v or v[-1] <= cut]:
             del self.flood_repeats[k]
-        while len(self.flood_repeats) > 200:
+        while len(self.flood_repeats) > 200:   # bounded: past 200 floods in two days the oldest starts again at its usual hold
             del self.flood_repeats[min(self.flood_repeats, key=lambda k: self.flood_repeats[k][-1])]
         if ttl > usual:
             self.note(f"This flood keeps coming back through repeater {key.rsplit(':', 1)[-1]}, so this time it is held for {round(ttl / 3600)} hour{'s' if ttl > 5400 else ''}.")
@@ -14198,17 +14335,19 @@ class SpamGuard:
         lim = self.fg.get("limit")
         extra = self.fg_msg_extra()
         spare = [{"field": "payload_type", "op": "not_equals", "value": k} for k in self.fg_spared()]
+        # Channel packets that can't be read are held by rules of their own while they are the flood (see _fg_backstop):
+        # one beside each limit they would otherwise be spared from.
+        unread = [{"field": "payload_type", "op": "equals", "value": PAYLOAD_TYPE_GRP_TXT},
+                  {"field": "channel_decryptable", "op": "equals", "value": False}] if spare and self._fg_guard_on("unread") else []
         if lim and spare:
             # People's messages are left out altogether: spam on channels is SpamGuard's job. A packet with a missing
             # or unknown type still matches "none of these" and stops at the limit.
             rules.append({"id": self._rid("flood:limit"), "name": f"{RULE_PREFIX}flood-limit (floodguard, {lim}+ hops, not messages)",
                           "enabled": True, "if": {"all": [flood, *spare, {"field": "hop_count", "op": "gte", "value": int(lim)}]},
                           "then": {"action": act}})
-            if self._fg_guard_on("unread"):
+            if unread:
                 rules.append({"id": self._rid("flood:limit-unread"), "name": f"{RULE_PREFIX}flood-limit-unreadable (floodguard, {lim}+ hops)",
-                              "enabled": True, "if": {"all": [flood, {"field": "payload_type", "op": "equals", "value": PAYLOAD_TYPE_GRP_TXT},
-                                                              {"field": "channel_decryptable", "op": "equals", "value": False},
-                                                              {"field": "hop_count", "op": "gte", "value": int(lim)}]},
+                              "enabled": True, "if": {"all": [flood, *unread, {"field": "hop_count", "op": "gte", "value": int(lim)}]},
                               "then": {"action": act}})
         elif lim and extra:
             # Channel messages get their own, longer limit; every other kind of flood packet keeps the busy limit.
@@ -14233,6 +14372,12 @@ class SpamGuard:
                           "if": {"all": [{"field": "route_type", "op": "equals", "value": ROUTE_FLOOD}, *spare,
                                          {"field": "hop_count", "op": "gte", "value": u}]},
                           "then": {"action": u_act}})
+            if unread:
+                rules.append({"id": self._rid("flood:unscoped-unread"),
+                              "name": f"{RULE_PREFIX}flood-max-unscoped-unreadable (floodguard, {u}+ hops)", "enabled": True,
+                              "if": {"all": [{"field": "route_type", "op": "equals", "value": ROUTE_FLOOD}, *unread,
+                                             {"field": "hop_count", "op": "gte", "value": u}]},
+                              "then": {"action": u_act}})
         a, a_act = cap("flood_max_advert")
         if a:
             rules.append({"id": self._rid("flood:advert"),
@@ -16639,13 +16784,12 @@ class SpamGuard:
             return None
         rows = [r for r in self.lbt if r[0] > now - secs]
         waited = [r for r in rows if r[1] or r[2]]
-        # The radio hears every repeated copy, so how full the channel was comes from the busy count, not from the
-        # breakdown, which counts each packet once. The hour so far, or the last whole hour when this one has just begun.
-        start = int(now // 3600 * 3600)
-        part = now - start
-        at, span = (start, part) if part >= 1200 else (start - 3600, 3600)
-        ar = (self.hist.get(str(at)) or {}).get("ar")
-        return {"heard": min(100, round(ar / span / 10)) if ar is not None else None,
+        # The radio hears every repeated copy, so how full the channel was comes from the airtime of every copy, not from
+        # the breakdown, which counts each packet once. Over the same minutes as the waits, or since the start if later.
+        first = min(self.air_min, default=now)
+        span = now - max(now - secs, first)
+        ms = sum(v for m, v in self.air_min.items() if m + 60 > now - secs and m <= now)
+        return {"heard": min(100, round(ms / span / 10)) if span >= 300 else None,
                 "sends": len(rows), "waited": len(waited), "share": round(100 * len(waited) / len(rows)) if rows else 0,
                 "most_tries": max((r[1] for r in rows), default=0) + 1 if rows else 0,
                 "flood_waited": sum(1 for r in waited if r[3])}
