@@ -24,6 +24,7 @@ FloodGuard leaves people's messages alone, less for you to do, and LinkGuard fix
 - **FloodGuard page:** the note about waiting for a clear channel now counts repeated copies, so it no longer blames interference for a channel that is simply busy.
 - **LinkGuard download:** abuse.ch retired the old list address, so downloads failed with "410". LinkGuard now uses abuse.ch's current address, and an old address in your config is moved across by itself. Your key is sent over HTTPS only, and a redirect is refused so it can't go anywhere else.
 - **LinkGuard key:** new plugin installs have a place for it in openHop's plugin config.
+- **LinkGuard reliability:** a download that breaks off partway is refused, the list you have is kept, and it tries again.
 - **LinkGuard links:** a link that names a port is matched more carefully.
 - **Wording:** the security notes now cover LinkGuard's download. To be precise about the key: LinkGuard never copies it into its findings, its own files, the pages or the diagnostics.
 

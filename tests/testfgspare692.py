@@ -55,6 +55,20 @@ rs = [r for r in g._build_flood() if "unreadable" in r["name"]]
 check(len(rs) == 1 and {"field": "channel_decryptable", "op": "equals", "value": False} in rs[0]["if"]["all"] and 5 in g.fg_spared(), "B7 a flood of unreadable channel packets is limited, readable channel messages are not")
 m.policy["policy_engine"]["rules"] = g._build_flood()
 check(verdict(m, 9) == "allow", "B8 near packets still pass")
+def mixed(nd, nu, no):
+    now = time.time(); g = setup()[1]; g.air_kind.clear()
+    for k, n in (("direct", nd), ("unread", nu), ("", no)):
+        for i in range(n): g.air_kind.append((now - 200 + i, 500.0, k))
+    g._fg_backstop(now, True); return g.fg["guards"]
+check(mixed(19, 0, 0) == [] and mixed(20, 0, 0) == ["direct"], "B9 boundary: 19 packets are too few, 20 are enough")
+check(mixed(49, 0, 51) == [] and mixed(50, 0, 50) == ["direct"], "B10 boundary: 49% is spared, half is not")
+check(mixed(40, 40, 20) == ["direct", "unread"], "B11 a flood split between the two kinds is caught")
+check(mixed(26, 20, 54) == [], "B12 an ordinary busy mix is not")
+check(mixed(60, 5, 35) == ["direct"], "B13 a small part of a mix keeps its exemption")
+check(mixed(30, 0, 70) == [], "B14 direct messages in someone else's flood stay spared")
+m, g = setup(); now = air(g, "direct", 40); g._fg_backstop(now, True); g.air_kind.clear()
+on = [g._fg_guard_on("direct", now + d) for d in (1, 1799, 1801)]
+check(on == [True, True, False], "B15 it ends by itself after half an hour, and quiet does not renew it")
 # --- repeat telemetry floods are held for longer each time
 m, g = setup(); t = time.time(); k = "ptype:0:AB"; seen = []
 for i in range(5):
@@ -62,6 +76,10 @@ for i in range(5):
 check(seen == [600, 3600, 43200, 86400, 86400], f"R1 longer each time ({seen})")
 check(g._repeat_ttl(k, 0, 600, t + 3 * 86400) == 600, "R2 forgotten after two quiet days")
 check(g._repeat_ttl("ptype:4:AB", 4, 600, t) == 600 and g._repeat_ttl("ptype:5:AB:1A", 5, 600, t) == 600, "R3 never adverts or messages")
+m, g = setup(); t = time.time(); g._repeat_held(k, 600, 600, t); D2 = 2 * 86400
+check(g._repeat_ttl(k, 0, 600, t + D2 - 1) == 3600 and g._repeat_ttl(k, 0, 600, t + D2) == 600, "R5 two-day window: just inside counts, just outside doesn't")
+check(g._repeat_ttl("ptype:6:AB", 6, 600, t + 9) == 600 and g._repeat_ttl("ptype:0:CD", 0, 600, t + 9) == 600, "R6 another kind, or another repeater, is not affected")
+check("flood_repeats" in open(sg.__file__).read() and len(g.flood_repeats[k]) == 1, "R7 one hold is counted once")
 g.cfg["flood_repeat_longer"] = False; check(g._repeat_ttl(k, 0, 600, t) == 600, "R4 off: as before")
 # --- old questions leave To review
 now = time.time(); rows = [{"ts": now - a, "packet": f"p{i}", "sender": f"Quarry {i}", "text": f"quarry words number {i} here", "path": ["AB"], "channel": "Public",
@@ -71,5 +89,8 @@ def rev(**kw):
     g = guard(mock(), review_missed=True, **kw); g._q_rows = lambda *a, **k: (rows, "log"); return g, g.quarantine({"status": "review", "days": 3, "group": False})["counts"]
 g, c = rev(); check(c["review"] == 2 and c["settled"] == 2, f"Q1 old questions leave by themselves ({c})")
 check(c["held"] + c["letthrough"] == 4 and not g.labels and not g.spam_marked, "Q2 still in their own lists, nothing marked")
+full = g.quarantine({"status": "held", "days": 3, "group": False})["rows"]; sent = g.quarantine({"status": "letthrough", "days": 3, "group": False})["rows"]
+check({r["packet"] for r in full} == {"p0", "p1"} and {r["packet"] for r in sent} == {"p2", "p3"}, "Q4 settled questions can still be found, held apart from sent")
+check(all(not r.get("label") for r in full + sent) and all(r["status"] == "held" for r in full) and len(rows) == 4, "Q5 none shows as answered, and the evidence is unchanged")
 g, c = rev(review_settle=False); check(c["review"] == 4, "Q3 off: they wait for you")
 print(f"{ok} passed, {fail} failed"); sys.exit(1 if fail else 0)

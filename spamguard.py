@@ -3213,6 +3213,12 @@ class LinkGuard:
             raise ValueError("more than 1 in 100 lines were not links")
         return keys
 
+    def _no_key(self, text: str) -> str:
+        """The key travels in the address, so no error text may carry it."""
+        for k in {self.key, urllib.parse.quote(self.key, safe="")} - {""}:
+            text = text.replace(k, "(key)")
+        return text
+
     def fetch(self) -> bytes:
         if not self.url.lower().startswith("https://") and \
                 urllib.parse.urlsplit(self.url).hostname not in ("127.0.0.1", "localhost"):   # a local test server only
@@ -3231,6 +3237,9 @@ class LinkGuard:
             if (r.headers.get("Content-Encoding") or "identity").lower() != "identity":
                 raise ValueError("the list came compressed")
             body = r.read(self.MAX_BYTES + 1)
+            want = r.headers.get("Content-Length") or ""
+        if want.isdigit() and len(body) < min(int(want), self.MAX_BYTES + 1):
+            raise ValueError("the download was cut short")
         if len(body) > self.MAX_BYTES:
             raise ValueError("the list is bigger than SpamGuard will take")
         return body
@@ -3255,7 +3264,10 @@ class LinkGuard:
                                f"the list server answered {ex.code}")
             return False
         except (urllib.error.URLError, OSError, ValueError, UnicodeError) as ex:
-            self.last_error = (str(ex) if isinstance(ex, ValueError) else "the list server could not be reached")[:120]
+            self.last_error = self._no_key(str(ex) if isinstance(ex, ValueError) else "the list server could not be reached")[:120]
+            return False
+        except Exception as ex:   # a broken answer must never end the daily download
+            self.last_error = f"the download failed ({type(ex).__name__})"
             return False
         with self.lock:
             self._write("list.json", json.dumps({"fetched": now, "keys": sorted(keys)}))
@@ -5278,6 +5290,8 @@ class SpamGuard:
 
     FG_PEOPLE_KINDS = (5, 2, 3, 8)     # channel messages, direct messages, and the receipts and paths that deliver them
     FG_BACKSTOP_SHARE = 0.5            # a kind SpamGuard can't check is only spared while it isn't most of the traffic itself
+    FG_BACKSTOP_BOTH = 0.65            # ...or, split between the two such kinds, this much together
+    FG_BACKSTOP_PART = 0.2             # with at least this much of it each
     FG_BACKSTOP_SECONDS = 1800
 
     def _fg_guard_on(self, which: str, now: Optional[float] = None) -> bool:
@@ -5299,11 +5313,15 @@ class SpamGuard:
         was = f.get("guards") or []
         if flooding and self.cfg.get("flood_spare_messages", True):
             tot = sum(ms for ts, ms, _k in self.air_kind if ts <= now)
+            got = {w: [ms for ts, ms, k in self.air_kind if k == w and ts <= now] for w in ("direct", "unread")}
+            part = {w: sum(v) / tot if tot else 0.0 for w, v in got.items()}
+            both = len(got["direct"]) + len(got["unread"]) >= self.FG_MIN_PACKETS and sum(part.values()) >= self.FG_BACKSTOP_BOTH
             for which, name in (("direct", "direct messages"), ("unread", "channel messages it can't read")):
-                got = [ms for ts, ms, k in self.air_kind if k == which and ts <= now]
-                if tot and len(got) >= self.FG_MIN_PACKETS and sum(got) >= self.FG_BACKSTOP_SHARE * tot:
+                # most of the flood by itself, or a real part of a flood split between the two
+                if (len(got[which]) >= self.FG_MIN_PACKETS and part[which] >= self.FG_BACKSTOP_SHARE) \
+                        or (both and part[which] >= self.FG_BACKSTOP_PART):
                     if not self._fg_guard_on(which, now):
-                        self.note(f"FloodGuard: {name} are {round(100 * sum(got) / tot)}% of this flood, so the hop limit applies to them too until it eases.")
+                        self.note(f"FloodGuard: {name} are {round(100 * part[which])}% of this flood, so the hop limit applies to them too until it eases.")
                     f["guard_" + which] = now
         f["guards"] = [w for w in ("direct", "unread") if self._fg_guard_on(w, now)]
         return f["guards"] != was

@@ -19,6 +19,7 @@ class Srv:
     delay = 0
     paths = []
     redirect = None
+    lie = 0
 S = Srv()
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -30,6 +31,7 @@ class H(BaseHTTPRequestHandler):
         if S.delay: time.sleep(S.delay)
         self.send_response(S.code)
         if S.enc: self.send_header("Content-Encoding", S.enc)
+        if S.lie: self.send_header("Content-Length", str(len(S.body) + S.lie))
         self.end_headers()
         if S.code == 200: self.wfile.write(S.body)
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -89,6 +91,18 @@ chk(lg2.refresh() is False and "elsewhere" in lg2.last_error and len(S.paths) ==
 S.redirect = None
 chk(FAKE_KEY not in lg2.last_error and FAKE_KEY not in json.dumps(lg2.status() if hasattr(lg2, "status") else {}), "D10 the key is not in the error text")
 chk(sg.LinkGuard(os.path.join(D, "old"), FAKE_KEY, "https://urlhaus.abuse.ch/downloads/text_online/", download=False).url == sg.LINKGUARD_URL, "D11 the retired address is moved to the new one")
+class Cut(sg.LinkGuard):
+    how = None
+    def fetch(self):
+        if self.how: raise self.how
+        return super().fetch()
+import http.client
+lgc = Cut(os.path.join(D, "cut"), FAKE_KEY, URL.replace("/list", "/v2/{key}/x.txt"), download=False)
+chk(lgc.refresh() is True, "D13a a good list first"); kept = set(lgc.keys); disk = open(os.path.join(D, "cut", "list.json")).read()
+lgc.how = http.client.IncompleteRead(b"http://half"); chk(lgc.refresh() is False and lgc.keys == kept, "D13b a broken answer keeps the old list and does not raise")
+lgc.how = ValueError(f"bad address https://x/{FAKE_KEY}/y"); chk(lgc.refresh() is False and FAKE_KEY not in lgc.last_error and "(key)" in lgc.last_error, "D13c no error text carries the key")
+lgc.how = None; S.lie = 5000; chk(lgc.refresh() is False and "cut short" in lgc.last_error and lgc.keys == kept, f"D13d half a list is refused ({lgc.last_error})"); S.lie = 0
+chk(open(os.path.join(D, "cut", "list.json")).read() == disk and FAKE_KEY not in disk and set(json.loads(disk)) == {"fetched", "keys"}, "D13e the stored list is untouched and holds only the list")
 lg3 = sg.LinkGuard(os.path.join(D, "plain"), FAKE_KEY, "http://list.example.test/x", download=False)
 chk(lg3.refresh() is False and "https" in lg3.last_error, "D12 only https is used for a real list server")
 big = "".join(f"http://h{i}.example.test/p\n" for i in range(200)).encode()
