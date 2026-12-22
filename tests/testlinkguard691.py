@@ -17,14 +17,21 @@ class Srv:
     seen_keys = []
     enc = None
     delay = 0
+    paths = []
+    redirect = None
+    lie = 0
 S = Srv()
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
         S.seen_keys.append(self.headers.get("Auth-Key"))
+        S.paths.append(self.path)
+        if S.redirect:
+            self.send_response(302); self.send_header("Location", S.redirect); self.end_headers(); return
         if S.delay: time.sleep(S.delay)
         self.send_response(S.code)
         if S.enc: self.send_header("Content-Encoding", S.enc)
+        if S.lie: self.send_header("Content-Length", str(len(S.body) + S.lie))
         self.end_headers()
         if S.code == 200: self.wfile.write(S.body)
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -38,6 +45,7 @@ N = sg.lg_normalise
 chk(N("http://Bad.Example.Test/a.sh") == ("bad.example.test", "bad.example.test/a.sh"), "N1 host lower-cased")
 chk(N("https://bad.example.test:443/a.sh")[1] == N("http://bad.example.test:80/a.sh")[1] == "bad.example.test/a.sh", "N2 default ports and scheme ignored")
 chk(N("http://x.example.test:8080/p#frag")[1] == "x.example.test:8080/p", "N3 other ports kept, fragment dropped")
+chk(N("http://x.example.test:443/p")[1] == "x.example.test:443/p" and N("https://x.example.test:80/p")[1] == "x.example.test:80/p", "N3b a port is only dropped when it is its own scheme's default")
 chk(N("http://x.example.test/%7Efoo%2fbar")[1] == "x.example.test/~foo%2Fbar", "N4 percent rules")
 chk(N("http://x.example.test/a).") == ("x.example.test", "x.example.test/a"), "N5 trailing punctuation trimmed")
 chk(N("www.example.test/q") == ("www.example.test", "www.example.test/q"), "N6 www form read")
@@ -63,7 +71,7 @@ chk(sg.LinkGuard.parse_list(b"# only comments\n", 10) == set(), "L3 comments onl
 # ---------- 3. download, validity, failures ----------
 lg = new("dl")
 chk(lg.list_state() == "none" and lg.refresh() is True and lg.list_state() == "current" and len(lg.keys) == 3, "D1 first download")
-chk(S.seen_keys[-1] == FAKE_KEY, "D2 the key goes in the Auth-Key header only")
+chk(S.seen_keys[-1] == FAKE_KEY, "D2 an address without {key} sends it in the Auth-Key header")
 good = set(lg.keys)
 S.code = 403; chk(lg.refresh() is False and lg.keys == good and "refused" in lg.last_error, f"D3 refused key keeps the old list ({lg.last_error})")
 S.code = 500; chk(lg.refresh() is False and lg.keys == good, "D4 server error keeps the old list")
@@ -73,6 +81,30 @@ lg.refresh(); good = set(lg.keys)
 S.body = b"<html>sorry</html>\n" * 20; chk(lg.refresh() is False and lg.keys == good, "D6 not a list is refused")
 S.body = Srv.body; S.enc = "gzip"; chk(lg.refresh() is False and lg.keys == good, "D7 compressed answer refused")
 S.enc = None
+# ---------- 3b. the key in the address (abuse.ch v2), redirects refused ----------
+S.paths.clear(); S.seen_keys.clear()
+lg2 = sg.LinkGuard(os.path.join(D, "v2"), FAKE_KEY, URL.replace("/list", "/v2/files/exports/{key}/urls_online.txt"), download=False)
+chk(lg2.refresh() is True and S.paths[-1] == f"/v2/files/exports/{FAKE_KEY}/urls_online.txt" and S.seen_keys[-1] is None, "D8 the key goes in the address and no header is sent")
+other = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=other.serve_forever, daemon=True).start()
+S.paths.clear(); S.redirect = f"http://127.0.0.1:{other.server_address[1]}/elsewhere"
+chk(lg2.refresh() is False and "elsewhere" in lg2.last_error and len(S.paths) == 1, f"D9 a redirect is refused and never followed ({lg2.last_error})")
+S.redirect = None
+chk(FAKE_KEY not in lg2.last_error and FAKE_KEY not in json.dumps(lg2.status() if hasattr(lg2, "status") else {}), "D10 the key is not in the error text")
+chk(sg.LinkGuard(os.path.join(D, "old"), FAKE_KEY, "https://urlhaus.abuse.ch/downloads/text_online/", download=False).url == sg.LINKGUARD_URL, "D11 the retired address is moved to the new one")
+class Cut(sg.LinkGuard):
+    how = None
+    def fetch(self):
+        if self.how: raise self.how
+        return super().fetch()
+import http.client
+lgc = Cut(os.path.join(D, "cut"), FAKE_KEY, URL.replace("/list", "/v2/{key}/x.txt"), download=False)
+chk(lgc.refresh() is True, "D13a a good list first"); kept = set(lgc.keys); disk = open(os.path.join(D, "cut", "list.json")).read()
+lgc.how = http.client.IncompleteRead(b"http://half"); chk(lgc.refresh() is False and lgc.keys == kept, "D13b a broken answer keeps the old list and does not raise")
+lgc.how = ValueError(f"bad address https://x/{FAKE_KEY}/y"); chk(lgc.refresh() is False and FAKE_KEY not in lgc.last_error and "(key)" in lgc.last_error, "D13c no error text carries the key")
+lgc.how = None; S.lie = 5000; chk(lgc.refresh() is False and "cut short" in lgc.last_error and lgc.keys == kept, f"D13d half a list is refused ({lgc.last_error})"); S.lie = 0
+chk(open(os.path.join(D, "cut", "list.json")).read() == disk and FAKE_KEY not in disk and set(json.loads(disk)) == {"fetched", "keys"}, "D13e the stored list is untouched and holds only the list")
+lg3 = sg.LinkGuard(os.path.join(D, "plain"), FAKE_KEY, "http://list.example.test/x", download=False)
+chk(lg3.refresh() is False and "https" in lg3.last_error, "D12 only https is used for a real list server")
 big = "".join(f"http://h{i}.example.test/p\n" for i in range(200)).encode()
 S.body = big; lg.refresh(); chk(len(lg.keys) == 200, "D8 big list taken")
 S.body = b"http://h1.example.test/p\n"; chk(lg.refresh() is False and len(lg.keys) == 200, "D9 a list that shrank by nine tenths is not used")

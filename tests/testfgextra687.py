@@ -21,6 +21,7 @@ def verdict(m, hops, ptype=5, route=1, ctx=None):
     return PolicyEngine(m.policy["policy_engine"]).evaluate(P(hops), c).action
 def sync(g): g.last_sync = 0; g.sync_pending = True; g.poll_once()
 def setup(**kw):
+    kw.setdefault("flood_spare_messages", False)
     m = mock(); g = guard(m, known_min_msgs=3, **kw); g.refresh_openhop_info = lambda *a, **k: None
     g.fg_can_act = lambda: True; g.fg["limit"] = 10
     return m, g

@@ -66,6 +66,7 @@ def build(out_dir: str) -> str:
                 "listen_port": 8091,
                 "hashtag_channels": [],
                 "listen_api_key": "",
+                "linkguard_key": "",
             }},
         }
         open(os.path.join(stage, "openhop-plugin.json"), "w").write(json.dumps(manifest, indent=2) + "\n")
