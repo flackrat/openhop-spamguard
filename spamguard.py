@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.91.0"
+VERSION = "6.92.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.8.1"
@@ -867,7 +867,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "replay_watch": False,
     "linkguard": False,
     "linkguard_key": "",                  # config file or environment only, never a page setting
-    "linkguard_url": "https://urlhaus.abuse.ch/downloads/text_online/",
+    "linkguard_url": "https://urlhaus-api.abuse.ch/v2/files/exports/{key}/urls_online.txt",
     "renew_holds": True,
     "idle_answer_holds": False,
     "newcomer_relief": False,
@@ -3026,7 +3026,14 @@ def finding_supported(f: dict, deleted_ids) -> bool:
 # INTELLIGENCE-END
 
 # --------------------------------------------------------------------------- LinkGuard (Experimental, advisory)
-LINKGUARD_URL = "https://urlhaus.abuse.ch/downloads/text_online/"
+LINKGUARD_URL = "https://urlhaus-api.abuse.ch/v2/files/exports/{key}/urls_online.txt"
+LINKGUARD_OLD_URLS = ("https://urlhaus.abuse.ch/downloads/text_online/",)   # retired by abuse.ch (410)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The list download never follows a redirect: the key must never reach another address."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirect refused", headers, fp)
 _LG_LINK = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>\"'`]+")
 _LG_TRIM = ".,;:!?)]}>'\u201d\u2019"
 _LG_REFUSED = ("\u00df", "\u03c2")   # characters whose spelling depends on the IDNA version: refuse, never guess
@@ -3059,7 +3066,7 @@ def lg_normalise(raw: str) -> Optional[tuple]:
             return None
     if not host or len(host) > 253 or not re.fullmatch(r"[a-z0-9._-]+|[0-9a-f:.]+", host) or ".." in host:
         return None
-    if port in (80, 443) or port is None:
+    if port is None or (u.scheme.lower(), port) in (("http", 80), ("https", 443)):
         hp = host
     else:
         hp = f"{host}:{port}"
@@ -3085,7 +3092,8 @@ class LinkGuard:
     RANK = {"flagged": 5, "listed": 4, "unable": 3, "trusted": 2, "clear": 1}
 
     def __init__(self, folder: str, key: str = "", url: str = LINKGUARD_URL, download: bool = True):
-        self.dir, self.key, self.url = folder, (key or "").strip(), url
+        url = (url or LINKGUARD_URL).strip()
+        self.dir, self.key, self.url = folder, (key or "").strip(), (LINKGUARD_URL if url in LINKGUARD_OLD_URLS else url)
         self.lock = threading.Lock()
         self.stop_ev = threading.Event()
         self.keys: set = set()
@@ -3191,9 +3199,18 @@ class LinkGuard:
         return keys
 
     def fetch(self) -> bytes:
-        req = urllib.request.Request(self.url, headers={"Auth-Key": self.key, "Accept-Encoding": "identity",
-                                                        "User-Agent": f"SpamGuard/{VERSION}"})
-        with urllib.request.urlopen(req, timeout=60) as r:
+        if not self.url.lower().startswith("https://") and \
+                urllib.parse.urlsplit(self.url).hostname not in ("127.0.0.1", "localhost"):   # a local test server only
+            raise ValueError("the list address must start with https://")
+        headers = {"Accept-Encoding": "identity", "User-Agent": f"SpamGuard/{VERSION}"}
+        if "{key}" in self.url:
+            url = self.url.replace("{key}", urllib.parse.quote(self.key, safe=""))
+        else:
+            url = self.url
+            headers["Auth-Key"] = self.key
+        req = urllib.request.Request(url, headers=headers)
+        opener = urllib.request.build_opener(_NoRedirect)
+        with opener.open(req, timeout=60) as r:
             if r.status != 200:
                 raise ValueError(f"the list server answered {r.status}")
             if (r.headers.get("Content-Encoding") or "identity").lower() != "identity":
@@ -3218,7 +3235,9 @@ class LinkGuard:
             if old >= 100 and len(keys) * 10 < old:
                 raise ValueError("the list shrank by more than nine tenths, so it was not used")
         except urllib.error.HTTPError as ex:
-            self.last_error = "the key was refused" if ex.code in (401, 403) else f"the list server answered {ex.code}"
+            self.last_error = ("the key was refused" if ex.code in (401, 403) else
+                               "the list server tried to send SpamGuard elsewhere, which it refuses" if 300 <= ex.code < 400 else
+                               f"the list server answered {ex.code}")
             return False
         except (urllib.error.URLError, OSError, ValueError, UnicodeError) as ex:
             self.last_error = (str(ex) if isinstance(ex, ValueError) else "the list server could not be reached")[:120]

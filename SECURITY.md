@@ -52,7 +52,10 @@ It helps to know what SpamGuard is allowed to touch, both for checking it and fo
    newest kind of log (an update recorded only there would be refused, not installed).
 5. **Outside contact** is limited to GitHub (only when checking for or installing an update, plus Sigstore's
    key list on the rare occasion Sigstore changes its keys) and, if you turn
-   it on, the public MeshCore map. Nothing about your repeater is ever sent. The one usage figure is a count:
+   it on, the public MeshCore map, and, if you turn on LinkGuard, abuse.ch for its daily list of malware links.
+   LinkGuard only downloads that list: it never sends message text or the links heard on the mesh. Your
+   abuse.ch key goes in the download address, over HTTPS only, and a redirect is refused so the key can't be
+   passed on anywhere else. LinkGuard has its own off switch. Nothing about your repeater is ever sent. The one usage figure is a count:
    once a day SpamGuard downloads a small release file, which GitHub counts, so the developer can see roughly
    how many repeaters run it. The request carries no identifier, the Updates page says it happens, and it has
    its own off switch. Automatic updates are off unless
