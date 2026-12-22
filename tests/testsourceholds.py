@@ -108,4 +108,20 @@ try:
     check(seen==[0.2,1.0,12.0,24.0],f"each time for longer: {seen}")
     check(not any(k.startswith("ptype:5") or k.endswith(":1A") for k in g.flood_repeats),"nothing else is counted")
 finally: sg.time.time=real
+# several holds at once with different ends: each ends when its own time is up, and each counts for itself
+g=setup(source_holds="on"); shift=[0.0]; sg.time.time=lambda: real()+shift[0]
+try:
+    t0=sg.time.time()
+    g._repeat_held("ptype:7:7D",600,600,t0-7200); g._repeat_held("ptype:7:7D",3600,600,t0-3600)   # 7D has done this twice before
+    n=[]
+    for hop in ("7D","8E"):
+        n+=[pkt(t0-280+i*0.9+(0.4 if hop=="8E" else 0),[hop,"2B"],7,length=120,payload=ME+key+"00"*10) for i in range(300)]
+    g.ingest(sorted(n,key=lambda p:p["timestamp"])); g.decide()
+    h={k:round((b["expires"]-b["created"])/3600,1) for k,b in g.blocks.items() if b.get("source")=="source-auto"}
+    check(h=={"ptype:7:7D":12.0,"ptype:7:8E":0.2},f"two at once, each for its own length: {h}")
+    shift[0]=660; g._expire_blocks(sg.time.time())
+    check("ptype:7:7D" in g.blocks and "ptype:7:8E" not in g.blocks,"the short one ends, the long one stays")
+    check(len(g.flood_repeats["ptype:7:7D"])==3 and len(g.flood_repeats["ptype:7:8E"])==1,"and neither changes the other's count")
+    shift[0]=12*3600+60; g._expire_blocks(sg.time.time()); check("ptype:7:7D" not in g.blocks,"then the long one ends too")
+finally: sg.time.time=real
 print(f"{ok} passed, {fail} failed"); sys.exit(1 if fail else 0)

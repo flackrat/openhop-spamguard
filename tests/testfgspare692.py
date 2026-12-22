@@ -92,6 +92,17 @@ for limit in (None, 30):
 TAG = bytes.fromhex(enc("Quarry Ann", "ordinary words here", key=sg.hashtag_secret("#quarrytalk")))
 m, g = unread_setup(10); q = Q(40, True); q.payload = bytearray(TAG)
 check(PolicyEngine(m.policy["policy_engine"]).evaluate(q, {"route_type": 1, "payload_type": 5, "hop_count": 40, "local_transmission": False}).action == "allow", "U4b nor do messages on any other channel you read")
+# several channels read at once, one with a private key, all judged by the same policy
+CH = {"Public": sg.PUBLIC_CHANNEL_KEY, "#quarrytalk": sg.hashtag_secret("#quarrytalk"), "#quarrynews": sg.hashtag_secret("#quarrynews"), "Quarry crew": "5a" * 16}
+m, g = unread_setup(10); g.cfg["channels"].update(CH); g.last_sync = 0; g.sync_pending = True; f_ = g.fg_decide; g.fg_decide = lambda *a, **k: False; g.poll_once(); g.fg_decide = f_
+def onair(payload, hops=40):
+    q = Q(hops, True); q.payload = bytearray(payload)
+    return PolicyEngine(m.policy["policy_engine"]).evaluate(q, {"route_type": 1, "payload_type": 5, "hop_count": hops, "local_transmission": False}).action
+got = {n: onair(bytes.fromhex(enc("Quarry Ann", "ordinary words here", key=k))) for n, k in CH.items()}
+check(set(got.values()) == {"allow"}, f"U4c four channels together: every readable message passes ({got})")
+bad = {n: onair(bytes([sg.channel_hash_byte(k)]) + os.urandom(34)) for n, k in CH.items()}
+check(set(bad.values()) == {"drop"}, f"U4d junk that borrows a readable channel's tag is still stopped ({bad})")
+check(onair(bytes.fromhex(enc("Quarry Ann", "ordinary words here", key="77" * 16))) == "drop", "U4e as is a channel you don't read")
 m, g = unread_setup(None, guard_unread=False); check(judge(m, 40, False) == "allow" and not g.fg_over(40, 5, 1, True), "U5 no such flood: unreadable packets are spared too")
 m, g = unread_setup(10, guard_direct=True); check(judge(m, 10, False) == "drop" and judge(m, 40, True) == "allow" and judge(m, 10, True, ptype=2) == "drop", "U6 both backstops together")
 m, g = unread_setup(None, mode="monitor"); rl = {r["name"].split()[0]: r["then"]["action"] for r in g._build_flood()}; check(set(rl.values()) == {"log_only"} and len(rl) >= 2, f"U7 Monitor only logs ({rl})")
@@ -129,4 +140,24 @@ def one(age, caught, **kw):
 check([one(86400 + d, "x") for d in (-60, 60)] == [1, 0], "Q6 held: a minute before a day it still asks, a minute after it doesn't")
 check([one(6 * 3600 + d, None) for d in (-60, 60)] == [1, 0], "Q7 sent anyway: the same at six hours")
 check(one(-3600, "x") == 1, "Q8 a message from the future (a clock change) still asks")
+# copies of one message with different ages, listed as one
+def copies(ages, group=True, answer=None, **kw):
+    r = [{"ts": time.time() - a, "packet": f"c{i}", "sender": f"Quarry {i}", "text": "quarry gravel for everyone tonight at the yard", "path": ["AB"], "channel": "Public",
+          "caught_by": "x", "caught_source": "campaign", "caught_kind": "hop", "campaign_senders": 1, "random": False} for i, a in enumerate(ages)]
+    g = guard(mock(), **kw); g._q_rows = lambda *a, **k: (r, "log")
+    if answer is not None: g.labels[f"c{answer}"] = "spam"
+    return g.quarantine({"status": "review", "days": 3, "group": group})
+H = 3600
+for grp in (True, False):
+    q = copies([30 * H, 2 * H], grp); check(q["counts"]["review"] == 1 and q["counts"]["settled"] == 1 and len(q["rows"]) == 1, f"G1 an old copy doesn't settle a new one (grouped {grp}: {q['counts']['review']} {len(q['rows'])})")
+    check(q["rows"][0]["packet"] == "c1", "G2 and the new one is what is asked about")
+    q = copies([40 * H, 30 * H], grp); check(q["counts"]["review"] == 0 and not q["rows"], "G3 all old: nothing is asked")
+    q = copies([30 * H, -2 * H], grp); check(q["counts"]["review"] == 1 and q["counts"]["settled"] == 1, "G4 a copy with a future time settles nothing early")
+    q = copies([30 * H, 2 * H], grp, answer=0); check(q["counts"]["review"] == 0 and q["counts"]["settled"] == 0, "G5 answering a settled copy also answers the new one")
+q = copies([30 * H, 25 * H, 23 * H]); check(q["counts"]["settled"] == 2 and q["counts"]["review"] == 1, "G6 a newer copy keeps only itself waiting")
+# many floods at once
+m, g = setup(); t = time.time()
+for i in range(260): g._repeat_held(f"ptype:0:{i:04X}", 600, 600, t + i)
+check(len(g.flood_repeats) == 200 and "ptype:0:0000" not in g.flood_repeats and "ptype:0:0103" in g.flood_repeats, "R8 at most 200 floods are remembered, the oldest forgotten first")
+check(g._repeat_ttl("ptype:0:0000", 0, 600, t + 300) == 600 and g._repeat_ttl("ptype:0:0103", 0, 600, t + 300) == 3600, "R9 a forgotten one starts again at its usual hold")
 print(f"{ok} passed, {fail} failed"); sys.exit(1 if fail else 0)

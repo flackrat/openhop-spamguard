@@ -132,6 +132,19 @@ for what, name, fn in (("making the file", "open", boom), ("writing it", "fdopen
     finally: setattr(os, name, keep)
     chk(r is False and "could not be saved" in lw.last_error and lw.keys == k0 and lw.meta == m0, f"R8 a failure {what} keeps the old list ({lw.last_error})")
     chk(not [f for f in os.listdir(lw.dir) if f.endswith(".tmp")], f"R9 and leaves nothing half-written ({what})")
+# what a restart finds after each kind of failure: the last good list, whole, with its date
+def reopened(): return sg.LinkGuard(lw.dir, FAKE_KEY, URL, download=False)
+r1 = reopened(); chk(r1.keys == k0 and r1.meta == m0, f"R11 after failed saves a restart finds the last good list and its date ({len(r1.keys)})")
+S.body = b"# only a note\n"; lw.refresh(); chk(lw.meta == m0 and reopened().keys == k0 and reopened().meta == m0, "R12 the same after an empty answer")
+whole_ = lw.keys.dump(time.time())
+with open(os.path.join(lw.dir, "list.bin.tmp"), "wb") as f: f.write(whole_[:len(whole_) // 2])
+chk(reopened().keys == k0, "R13 the power going off half way through a save leaves the last good list")
+good_ = open(os.path.join(lw.dir, "list.bin"), "rb").read()
+for cut in (0, 7, 39, 56, len(whole_) // 2, len(whole_) - 1):
+    with open(os.path.join(lw.dir, "list.bin"), "wb") as f: f.write(whole_[:cut])
+    chk(len(reopened().keys) == 0 and reopened().list_state() == "none", f"R14 a part-written list is never taken for a whole one ({cut} bytes)")
+with open(os.path.join(lw.dir, "list.bin"), "wb") as f: f.write(good_)
+S.body = huge(210)
 class W(sg.LinkGuard):
     RETRY_S = (0.05,); tries = 0
     def _write(self, name, data):
