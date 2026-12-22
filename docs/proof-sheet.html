@@ -62,20 +62,20 @@ svg text{fill:var(--ink2);font-family:var(--sans)}
 <body>
 <main>
   <header>
-    <div class="eyebrow">SpamGuard 6.44.0 · test results, 21 November 2026</div>
+    <div class="eyebrow">SpamGuard 6.91.0 · test results, 22 December 2026</div>
     <h1>Does SpamGuard hold back your mesh? We measured it.</h1>
-    <p class="lede">A made-up three-hour attack, ten different random runs, and six days of real traffic replayed. What got stopped, what got caught by mistake, and how to rerun it yourself.</p>
-    <p class="note"><strong>Earlier run (6.44.0), kept for history.</strong> The current figures are in the test scorecard in the same folder.</p>
+    <p class="lede">A made-up three-hour attack, ten different random runs, and real traffic replayed. What got stopped, what got caught by mistake, and how to rerun it yourself.</p>
+    <p class="note">These are the figures for 6.91.0. The full list of tests and their limits is in the test scorecard in the same folder.</p>
   </header>
 
   <section aria-label="Headline numbers">
     <div class="nums">
-      <div class="num good"><b>98.1%</b><span>of about 22,000 test spam messages stopped (every run between 97.6% and 98.4%)</span></div>
-      <div class="num warn"><b>4.8%</b><span>of ordinary messages held by mistake during the attack hours themselves (60 of 1,261 in three runs, new people included)</span></div>
-      <div class="num warn"><b>1.1%</b><span>of regulars' messages held across whole runs, which include six calm hours first (0.4% to 1.7% per run)</span></div>
-      <div class="num good"><b>3 of 136</b><span>messages marked fine held in six days of real traffic (Balanced), leaving out one news bot before it was trusted (17 more)</span></div>
+      <div class="num good"><b>99.9%</b><span>of about 21,800 test spam messages stopped (every run between 99.9% and 100.0%)</span></div>
+      <div class="num warn"><b>5.1%</b><span>of ordinary messages held by mistake during the attack hours themselves (63 of 1,246 in three runs, new people included)</span></div>
+      <div class="num warn"><b>1.4%</b><span>of regulars' messages held across whole runs, which include six calm hours first (0.6% to 2.2% per run)</span></div>
+      <div class="num good"><b>148 to 158</b><span>of 217 messages marked spam caught in real traffic, depending on the level (about 12,000 messages over 16 days)</span></div>
     </div>
-    <p class="note">The test is built to be harsher than a normal day: many kinds of spam at once, overlapping, while ordinary chat carries on. It is harsher than the last sheet (5 November), so the attack-hours figure is higher: lockdowns now come back while a flood lasts, and those hold new people too. Nothing in it comes from a real person.</p>
+    <p class="note">The test is built to be harsher than a normal day: many kinds of spam at once, overlapping, while ordinary chat carries on. It is harsher than the earlier sheets: more kinds of attack, newcomers greeting in many ways, and lockdowns that come back while a flood lasts, which hold new people too. Nothing in it comes from a real person.</p>
   </section>
 
   <section aria-labelledby="tl">
@@ -112,16 +112,16 @@ svg text{fill:var(--ink2);font-family:var(--sans)}
   <section aria-labelledby="runs">
     <h2 id="runs">Ten runs, no cherry-picking</h2>
     <p>Each dot is one complete run with a different random seed. The top row is spam stopped, the bottom row is regulars held by mistake. The test fails above 3%.</p>
-    <div class="card"><svg id="dots" viewBox="0 0 720 150" role="img" aria-label="Ten test runs: spam stopped between 97.6 and 98.4 percent, regulars held between 0.4 and 1.7 percent"></svg></div>
+    <div class="card"><svg id="dots" viewBox="0 0 720 230" role="img" aria-label="Ten test runs: spam stopped between 99.9 and 100.0 percent, regulars held between 0.6 and 2.2 percent"></svg></div>
   </section>
 
   <section aria-labelledby="real">
     <h2 id="real">And on real traffic</h2>
-    <p>Six days of logs from a live UK repeater (about 3,150 channel messages) were replayed on the same code, using messages the operator had marked as spam (69) or fine (153).</p>
+    <p>Three recent logs from a live UK repeater (about 12,000 channel messages over 16 days) were replayed on the same code, using the messages the operator had marked as spam (217) or fine.</p>
     <div class="cols">
-      <div class="card"><h3>3 of 136</h3><p>other messages marked fine were held at the Balanced setting. Automatic blocks expire, so even these clear on their own.</p></div>
-      <div class="card"><h3>One bot, 17</h3><p>A news bot posting in bursts was held before the operator trusted it. One tap of Trust lets it through from then on, on its own channel.</p></div>
-      <div class="card"><h3>55 of 69</h3><p>marked spam was caught, with no marks taught in advance. On a live install each mark you make sharpens what comes next.</p></div>
+      <div class="card"><h3>148 to 158 of 217</h3><p>marked spam was caught, depending on the level (relaxed, balanced or strict). On a live install each mark you make sharpens what comes next.</p></div>
+      <div class="card"><h3>Fine marks</h3><p>Most messages marked fine are ones SpamGuard held and the operator then released, so that count is not a false-positive rate. Automatic blocks expire on their own.</p></div>
+      <div class="card"><h3>Same as before</h3><p>Detection did not change in this release, and the smallest log gave the same result on the previous version.</p></div>
     </div>
   </section>
 
@@ -142,7 +142,7 @@ svg text{fill:var(--ink2);font-family:var(--sans)}
 
   <section aria-labelledby="rerun">
     <h2 id="rerun">Rerun it yourself</h2>
-    <p>The test ships with the code and uses openHop's own rule engine to judge every message. It takes under a minute.</p>
+    <p>The test ships with the code and uses openHop's own rule engine to judge every message. It takes a few minutes.</p>
     <pre>SEED=7 python3 tests/redteam.py</pre>
     <p class="note">Change the seed to get a different random run. It passes when at least 90% of spam is stopped and at most 3% of regulars are held.</p>
   </section>
@@ -150,13 +150,13 @@ svg text{fill:var(--ink2);font-family:var(--sans)}
 
 <script>
 const RUNS = {
-  "7":[[34,34,20,2],[32,32,16,0],[19,19,21,0],[29,29,39,2],[92,88,14,1],[83,83,20,1],[44,44,20,0],[36,36,24,1],[52,52,25,5],[113,113,21,0],[125,125,18,0],[317,317,20,1],[320,314,19,1],[232,232,34,0],[107,107,29,2],[48,48,13,1],[68,68,23,0],[467,442,34,6]],
-  "1":[[30,28,15,0],[32,32,20,1],[13,13,29,1],[32,31,24,0],[83,80,27,3],[77,77,15,0],[42,42,27,0],[41,41,19,1],[56,56,20,2],[110,110,21,0],[119,119,16,0],[320,320,21,0],[324,318,26,0],[227,227,15,0],[99,99,39,4],[38,38,14,0],[130,105,19,1],[411,411,44,1]],
-  "2":[[26,24,23,0],[28,28,20,1],[17,17,22,0],[29,29,34,0],[89,86,29,1],[83,83,25,4],[41,41,19,0],[40,40,21,1],[52,52,19,4],[107,107,24,1],[115,115,17,4],[316,316,20,1],[333,327,30,0],[212,212,34,1],[103,100,27,2],[48,46,30,1],[62,62,21,1],[466,441,25,1]]
+  "7":[[34,34,20,2],[32,32,16,0],[16,16,20,0],[25,25,38,1],[84,84,20,4],[86,86,17,0],[46,46,20,0],[31,31,26,3],[52,52,28,5],[116,116,21,0],[122,122,16,1],[324,324,22,0],[318,318,18,1],[225,225,31,0],[107,107,24,1],[45,45,17,1],[50,50,26,2],[480,480,29,1]],
+  "1":[[28,26,21,1],[26,26,16,0],[17,17,14,1],[33,33,33,1],[89,89,27,1],[72,72,22,0],[43,43,22,2],[42,42,22,2],[47,47,20,2],[101,101,23,1],[112,112,17,0],[321,321,19,1],[320,320,14,0],[239,239,24,0],[107,107,24,1],[47,47,20,0],[56,56,18,0],[475,475,35,3]],
+  "2":[[26,24,23,0],[28,28,20,1],[8,8,21,0],[28,28,35,1],[93,93,23,1],[71,71,28,2],[41,41,22,2],[47,47,19,2],[53,53,19,3],[107,107,24,1],[115,115,17,5],[316,316,20,1],[333,333,30,0],[212,212,34,1],[103,103,26,2],[48,48,30,1],[56,56,24,1],[472,472,31,1]]
 };
 /* each row: [spam sent, spam stopped, regular messages sent, regular messages held by mistake] */
-const SEEDS_SPAM=[98.3,98.1,98.4,98.3,97.6,97.9,98.4,98.3,97.6,98.3];
-const SEEDS_REG=[0.4,1.5,1.4,0.7,1.3,0.6,1.6,1.7,0.7,1.6];
+const SEEDS_SPAM=[99.9, 99.9, 99.9, 100.0, 99.9, 100.0, 100.0, 99.9, 99.9, 99.9];
+const SEEDS_REG=[0.6, 1.6, 1.3, 1.2, 1.2, 1.9, 1.4, 2.0, 0.7, 2.2];
 const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 function el(n,a,p){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e}
 function rows(){const k=$("run").value;if(k!=="all")return RUNS[k];
@@ -193,12 +193,12 @@ function draw(){
 }
 function dots(){
   const svg=$("dots"),L=190,W=720,R=24;
-  const rowsD=[["Spam stopped (%)",SEEDS_SPAM,96.5,99],["Regulars held, whole run (%)",SEEDS_REG,0,3]];
+  const rowsD=[["Spam stopped (%)",SEEDS_SPAM,99.7,100.1],["Regulars held, whole run (%)",SEEDS_REG,0,3]];
   rowsD.forEach(([name,vals,lo,hi],ri)=>{
-    const y=40+ri*68, x=v=>L+(v-lo)/(hi-lo)*(W-L-R);
+    const y=(ri===0?118:196), x=v=>L+(v-lo)/(hi-lo)*(W-L-R);
     const t=el("text",{x:0,y:y+4,"font-size":12},svg);t.textContent=name;
     el("line",{x1:L,x2:W-R,y1:y,y2:y,stroke:"var(--line)","stroke-width":2},svg);
-    const ticks=ri===0?[96.5,97,97.5,98,98.5,99]:[0,1,2,3];
+    const ticks=ri===0?[99.8,99.9,100]:[0,1,2,3];
     ticks.forEach(v=>{const tt=el("text",{x:x(v),y:y+30,"text-anchor":"middle","font-size":11},svg);tt.textContent=v;el("line",{x1:x(v),x2:x(v),y1:y-4,y2:y+4,stroke:"var(--ink2)"},svg)});
     const seen={};
     vals.forEach(v=>{const k=v.toFixed(1);seen[k]=(seen[k]||0)+1;

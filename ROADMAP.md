@@ -53,5 +53,6 @@ back someone who has done nothing wrong. [Our principles](docs/principles.md) sa
 7. **Interfere with the radio.** Any transmitting feature is optional, off by default, rare and at quiet
    times. It never jams, floods or pretends to be someone else.
 8. **Publish how its detection works in detail.** That would only help spammers get round it.
-9. **Rely on downloaded block lists.** It learns from your own mesh, so it keeps working offline and a list
-   can't be gamed or go stale.
+9. **Hold or block anything because of a downloaded list.** It learns from your own mesh, so it keeps working
+   offline and a list can't be gamed or go stale. The experimental LinkGuard page only reports when a link is on
+   a malware list, and changes nothing.

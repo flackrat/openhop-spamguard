@@ -40,7 +40,7 @@ check("Hilltop Hiker" in g.sender_history,"a regular first heard 30 hours ago bu
 check("Gone Quiet" not in g.sender_history,"a name not heard for 25 hours is forgotten")
 m.add("Hilltop Hiker","morning all",["4C"],ago=1); g.poll_once()
 check(g.sender_history["Hilltop Hiker"]["last"]>now-60,"hearing them again moves 'last' on")
-g._save_state(force=True)
+save_now(g)
 st=read_state(g.file_cfg.get("state_file"))
 check(len(st["senders"]["Hilltop Hiker"])==3,"the state file keeps first, count and last")
 g2=sg.SpamGuard(dict(g.file_cfg)); check("Hilltop Hiker" in g2.sender_history and g2.sender_history["Hilltop Hiker"]["count"]>=40,"reloads with last")

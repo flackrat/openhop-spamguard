@@ -1,5 +1,9 @@
 # openHop SpamGuard, with FloodGuard
 
+https://github.com/user-attachments/assets/91e6cbf5-1bb7-44b2-ad9d-c2fbecfc268b
+
+_SpamGuard in 57 seconds, with sound. Contains flashing patterns and fast colour changes. Names, messages and screens are made up; the attack figures are from simulated tests ([test scorecard](docs/test-scorecard.md))._
+
 ![version](https://img.shields.io/github/v/release/flackrat/openhop-spamguard)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15768/badge)](https://www.bestpractices.dev/projects/15768)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/flackrat/openhop-spamguard/badge)](https://scorecard.dev/viewer/?uri=github.com/flackrat/openhop-spamguard)
@@ -71,17 +75,15 @@ Most MeshCore spam tools either hide spam on your own phone, while the mesh stil
 - **Checked updates:** an update is only installed if Sigstore confirms it was built by this project's own release workflow.
 - **Your look:** over two dozen colour styles and text sizes, on the **Display** page.
 
-![SpamGuard's Overview: mode, protection level and the spam numbers, each of which opens the matching messages (example data)](docs/screenshot-overview.png)
+![SpamGuard's Overview: whether you are under attack, whether it is being handled, and what needs you (example data)](docs/screenshot-overview.png)
 
-![Messages: every channel message in one quarantine list, with what SpamGuard did and why (example data)](docs/screenshot-messages.png)
+![Messages: every channel message in one list like a mail quarantine, filtered here to what SpamGuard stopped (example data)](docs/screenshot-messages.png)
 
 ![People: everyone SpamGuard has heard, with a standing for each on a bar from cool (looks genuine) to hot (probably spam) (example data)](docs/screenshot-people.png)
 
 ![The protection level slider, with what each level would have held on this repeater's own traffic (example data)](docs/screenshot-level.png)
 
-![The Spam sources map: where spam entered the mesh, with a repeat spammer shown as one sender (example data)](docs/screenshot-sources.png)
-
-![FloodGuard's airtime charts: what used the last hour's airtime and which repeater it came in through (example data)](docs/screenshot-floodguard.png)
+![FloodGuard: its state, its limits and what it has stopped (example data)](docs/screenshot-floodguard.png)
 
 ![The eight colour styles, each with its own cool-to-warm protection slider](docs/screenshot-styles.png)
 

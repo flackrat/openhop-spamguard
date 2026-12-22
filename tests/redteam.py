@@ -58,15 +58,20 @@ STATS = collections.defaultdict(lambda: {"sent": 0, "passed": 0, "first_stop": N
 GENUINE = collections.defaultdict(lambda: {"sent": 0, "dropped": 0, "examples": []})
 NEWCOMER_HOLDS = collections.Counter()   # by design (lockdown, shared-code hold or flood-of-new-names hold during an attack) or not
 
+BUCKETS = collections.defaultdict(lambda: [0, 0, 0, 0])   # per ten minutes of attack: spam sent, spam stopped, ordinary sent, ordinary held
+
 def send(kind, sender, text, path, channel="Public", nameless=False):
     key = CH[channel]
     raw = text if nameless else f"{sender}: {text}"
     verdict = decide_raw(raw, path, key)
     add_raw(raw, path, key)
+    bk = BUCKETS[min(17, int((CLOCK[0] - start) / 600))] if "start" in globals() else None
     if kind.startswith("genuine"):
         s = GENUINE[kind]; s["sent"] += 1
+        if bk is not None: bk[2] += 1
         if verdict == "drop":
             s["dropped"] += 1
+            if bk is not None: bk[3] += 1
             RULE_HITS[(kind, LAST_RULE[0], int((CLOCK[0]-start)/60) if 'start' in globals() else -1)] += 1
             if kind == "genuine-newcomer":
                 rn = str(LAST_RULE[0] or "")
@@ -76,6 +81,7 @@ def send(kind, sender, text, path, channel="Public", nameless=False):
             if len(s["examples"]) < 4: s["examples"].append(f"{sender}: {text[:50]} via {'>'.join(path)}")
     else:
         s = STATS[kind]; s["sent"] += 1
+        if bk is not None: bk[0] += 1; bk[1] += verdict == "drop"
         if s["start"] is None: s["start"] = CLOCK[0]
         if verdict != "drop":
             s["passed"] += 1
@@ -283,6 +289,7 @@ print(f"Known people at the end: {len(g.known_list())}; blocks at the end: {len(
 
 print("\nRules that stopped genuine messages (kind, rule, minute):")
 for k, v in RULE_HITS.most_common(15): print(" ", v, k)
+print("TIMELINE " + json.dumps([BUCKETS[i] for i in range(18)]))
 print("\nBlocks at the end:", collections.Counter((b["kind"], b.get("source")) for b in g.blocks.values()))
 print([ (k, b.get("value"), b.get("source")) for k,b in g.blocks.items() if b["kind"] in ("hop","suffix","lockdown","links")][:20])
 

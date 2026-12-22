@@ -27,7 +27,7 @@ spam_key = [k for k in g.blocks]
 check(spam_key, "setup: the wave created blocks")
 before = (m.decide(rname(), "FREE PRIZE claim now https://spam.example/x1", ["6A", "4D", "2F"]),
           m.decide("Quarry Pete", "Back again", ["4C", "2F"]))
-g._save_state(force=True)
+save_now(g)
 g2 = sg.SpamGuard(dict(g.file_cfg))
 check(set(g2.blocks) == set(spam_key), "after a restart the blocks are all still there")
 check(g2.is_known("Quarry Pete"), "and so are the people it knows")
@@ -38,7 +38,7 @@ check(before == after == ("drop", "allow"), f"the written rules still hold spam 
 
 # a state file damaged mid-write: the last good copy is used, and a leftover temp file is ignored
 st = g.file_cfg["state_file"] + ".gz"
-g._save_state(force=True); g._save_state(force=True)       # now there is a .bak
+save_now(g); save_now(g)       # now there is a .bak
 with open(st, "w") as f: f.write('{"blocks": {"x": ')       # cut off mid-write
 with open(st + ".tmp", "w") as f: f.write("garbage")
 g3 = sg.SpamGuard(dict(g.file_cfg))
