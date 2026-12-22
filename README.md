@@ -79,8 +79,6 @@ Most MeshCore spam tools either hide spam on your own phone, while the mesh stil
 
 ![The protection level slider, with what each level would have held on this repeater's own traffic (example data)](docs/screenshot-level.png)
 
-![The Spam sources map: where spam entered the mesh, with a repeat spammer shown as one sender (example data)](docs/screenshot-sources.png)
-
 ![FloodGuard: its state, its limits and what it has stopped (example data)](docs/screenshot-floodguard.png)
 
 ![The eight colour styles, each with its own cool-to-warm protection slider](docs/screenshot-styles.png)
