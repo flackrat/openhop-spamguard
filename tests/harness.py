@@ -127,6 +127,15 @@ def read_state(path):
     raise FileNotFoundError(path)
 
 
+def save_now(g, wait=30):
+    """A forced save that is on the disk when this returns. SpamGuard puts a save off while the card is still busy
+    with the last one, so on a slow machine a plain forced save may not have been written yet."""
+    for again in (True, False):
+        th = getattr(g, "_save_thread", None)
+        if th is not None: th.join(wait)
+        if again: g._save_state(force=True)
+
+
 def write_state(path, st):
     """Put a state file where SpamGuard will read it first (compressed, as 6.51 writes it)."""
     import gzip as _gz
