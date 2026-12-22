@@ -1,6 +1,6 @@
 # 6.93.0: "Leave undecided" and "Clear review queue". They take the question away and change nothing else: no answer,
 # trust, block, setting or learning, and the messages stay listed. All names and messages are made up.
-import copy, json, logging, sys, time
+import copy, json, logging, os, sys, time
 from harness import *
 logging.disable(logging.WARNING)
 ok=fail=0
@@ -87,6 +87,90 @@ for bad in ({"verdict":"undecided"},{"verdict":"undecided","text":""},{"verdict"
     try: g.give_verdict(bad); check(False,f"refused: {bad}")
     except ValueError: check(True,"")
 check(ask(g,"undecided_all",until="soon")["ok"],"a bad time is treated as now")
+
+# --- the questions a review raised ---
+# the cutoff is the newest message the list was made from: one that arrived before the list but was read after it still waits
+g,rows=fresh(); q=lists(g); check(q["as_of"]==max(r["ts"] for r in rows),f"the list says how far it goes by its messages, not the clock ({T-q['as_of']:.0f} s)")
+rows.append(row("Quarry Max","Heard already but not read yet",20,**HOP)); g._q_cache={}
+ask(g,"undecided_all",until=q["as_of"],confirm=True); g._q_cache={}
+check([x["sender"] for x in lists(g)["rows"]]==["Quarry Max"],"a message read after the list was made is not cleared unseen")
+ask(g,"undecided_all",until=T+10**9,confirm=True); check(all(t<=time.time() for t in g.undecided.values()) and lists(g)["counts"]["review"]==0,"a time in the future means now")
+
+# leave, a copy is quiet, ask again, a new copy is asked about, leave again starts a new 30 days
+g,rows=fresh(); k=g._review_key("Public",rows[3]["text"]); ask(g,"undecided",rows[3]); g.undecided[k]=T-29*86400
+rows.append(row("Quarry Oz",rows[3]["text"],40,**HOP)); g._q_cache={}; quiet=lists(g)["counts"]["review"]
+ask(g,"reopen",rows[3]); rows.append(row("Quarry Pip",rows[3]["text"].upper()+"!",30,**HOP)); g._q_cache={}
+again=lists(g)["counts"]["review"]; ask(g,"undecided",rows[3])
+check((quiet,again)==(3,6),f"a copy is quiet until you ask again, then it and a new copy are asked about ({quiet}, {again})")
+check(g.undecided[k]>time.time()-60 and k not in g.review_again and len(g.undecided)==1,"leaving it again is one record with a fresh 30 days")
+g.undecided[k]=T-31*86400; g._review_trim(); check(not g.undecided,"and it ends after 30")
+
+# what counts as the same message
+K=lambda t,c="Public": g._review_key(c,t)
+check(K("Hello  there, all!")==K("hello there all") and K("Hello there all")!=K("Hello there all 2") and K("Hello there")!=K("Hello there","#trailchat"),"case, spacing and punctuation don't matter; words, numbers and channel do")
+check(K("\U0001F44D")!=K("\u2764") and K("?")!=K("!!"),"messages without words are not all taken as one")
+check(K("a "*59+"tail one")==K("a "*59+"tail one") and K("word "*20+"first end")!=K("word "*20+"other end"),"messages up to 120 characters are told apart by all of it")
+
+# the secret: the same after a restart; lost or not kept, you are only asked again
+g,rows=fresh(); ask(g,"undecided",rows[0]); save_now(g); f=dict(g.file_cfg)
+g2=sg.SpamGuard(dict(f)); check(g2._review_key("Public",rows[0]["text"]) in g2.undecided,"the same question is recognised after a restart")
+salt=os.path.splitext(f["state_file"])[0]+".undo-salt"; os.remove(salt)
+g3=sg.SpamGuard(dict(f)); g3._q_rows=lambda d:(rows,"memory"); c=lists(g3)["counts"]
+check(c["review"]==4 and c["undecided"]==0 and not g3.labels,"a lost secret: asked again, nothing answered for you")
+g3._undo_salt=""; a=g3._review_key("Public","x y z"); g2._undo_salt=""
+check(a==g3._review_key("Public","x y z") and a!=g2._review_key("Public","x y z"),"none can be kept: one for this run, never a guessable record")
+
+# a flood of different messages, more than can be remembered
+g,_=fresh(); g.UNDECIDED_KEEP=300; big=[row(f"Quarry N{i}",f"Flood words {i*7919} number {i}",60+i,**HOP) for i in range(400)]; g._q_rows=lambda d:(big,"memory")
+r=ask(g,"undecided_all",confirm=True); g._q_cache={}; q=lists(g,limit=500)
+check(len(g.undecided)==300 and q["counts"]["review"]==100 and "300" in r["message"] and "100" in r["message"],f"it keeps to its limit and says what still waits ({r['message']})")
+check(min(x["ts"] for x in lists(g,"undecided",limit=500)["rows"])>max(x["ts"] for x in q["rows"]),"the newest are the ones cleared")
+n=len(g.undecided); g._q_rows=lambda d:(big+[row(f"Quarry Z{i}",f"More {i} and {i*31}",1,**HOP) for i in range(300)],"memory"); g._q_cache={}; lists(g); g.to_review()
+check(len(g.undecided)==n,"messages arriving never touch the record; only your own presses do")
+
+# two at once, and a write that fails
+import threading
+g,rows=fresh(); errs=[]
+def press(v):
+    try: ask(g,v,rows[0] if v in ("undecided","reopen") else None,**({"confirm":True} if v=="undecided_all" else {}))
+    except Exception as e: errs.append(repr(e))
+def saver():
+    try:
+        for _ in range(40):
+            with g.lock: json.dumps(g.state_dict(),default=str)
+    except Exception as e: errs.append(repr(e))
+ths=[threading.Thread(target=press,args=(v,)) for v in ["undecided_all","undecided","reopen"]*6+["undecided_all"]*2]+[threading.Thread(target=saver)]
+[t.start() for t in ths]; [t.join() for t in ths]
+ask(g,"undecided_all",confirm=True); g._q_cache={}
+check(not errs and len(g.undecided)==3 and not set(g.undecided)&set(g.review_again) and lists(g)["counts"]["review"]==0,f"presses at the same moment leave one clean record each ({errs[:2]}, {len(g.undecided)})")
+g,rows=fresh(); save_now(g); before=sides(g)
+import tempfile
+blocked=os.path.join(tempfile.mkdtemp(prefix="sg-und-"),"notafolder"); open(blocked,"w").close()
+g.evidence=sg.EvidenceLog(os.path.join(blocked,"log")); r=ask(g,"undecided_all",confirm=True); g.evidence.flush(force=True); g.evidence=None
+check(r["ok"] and len(g.undecided)==3 and sides(g)==before,"an evidence log that can't be written doesn't stop it or half apply it")
+g4=sg.SpamGuard(dict(g.file_cfg)); check(not g4.undecided and not g4.labels,"not saved yet when the power goes: the whole press is lost, never half of it")
+
+# a restored backup of answers
+g,rows=fresh(); ask(g,"undecided",rows[2]); ask(g,"undecided",rows[3]); h,_=fresh(); ask(h,"spam",rows[2],confirm=True); b=h.export_backup()
+g.import_backup(b); g._q_cache={}; c=lists(g)["counts"]
+check(c["reviewed"]==1 and c["undecided"]==1 and "undecided" not in b,f"restoring answers keeps what is undecided here, an answer in it wins, and the backup holds none of these ({c})")
+
+# only well-formed questions
+for bad in ({"text":["x"]},{"text":"x"*1001},{"text":"   "},{"text":"ok","channel":{"a":1}},{"text":"ok","channel":"#"*201}):
+    n=len(g.undecided)
+    try: g.give_verdict(dict({"verdict":"undecided"},**bad)); check(False,f"refused: {str(bad)[:40]}")
+    except ValueError: check(len(g.undecided)==n,"")
+
+# and only with the access key
+import urllib.request, urllib.error
+g,rows=fresh(listen_api_key="MADEUP-PAGE-KEY-0005"); srv=sg.QuietServer(("127.0.0.1",0),sg.make_handler(g)); threading.Thread(target=srv.serve_forever,daemon=True).start()
+def web(v,**h):
+    rq=urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/verdict",data=json.dumps({"verdict":v,"confirm":True,"text":"x"}).encode(),method="POST",headers=dict({"Content-Type":"application/json"},**h))
+    try: return urllib.request.urlopen(rq,timeout=10).status
+    except urllib.error.HTTPError as e: return e.code
+codes=[web(v) for v in ("undecided","reopen","undecided_all","reopen_all")]
+check(codes==[401]*4 and not g.undecided,f"all four are refused without the access key ({codes})")
+check(web("undecided_all",**{"X-API-Key":"MADEUP-PAGE-KEY-0005"})==200 and len(g.undecided)==3,"and work with it"); srv.shutdown()
 
 # asked again after it had stopped waiting by itself
 old=row("Quarry Ned","An old one from two days ago",2*86400,**HOP)

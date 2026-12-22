@@ -3579,6 +3579,7 @@ class SpamGuard:
         self.sender_paths: dict[str, dict] = {}
         # Your one-tap labels (packet id, or "name|text") -> "spam" / "not_spam", for the replay tool
         self.labels: collections.OrderedDict = collections.OrderedDict()
+        self._review_secret = secrets.token_bytes(16)
         self.undecided: collections.OrderedDict = collections.OrderedDict()      # question -> when you left it undecided
         self.review_again: collections.OrderedDict = collections.OrderedDict()   # question -> when you asked for it back
         self.flood_repeats: dict[str, list] = {}   # telemetry flood key -> when it was held, for longer holds when it comes back
@@ -8059,15 +8060,18 @@ class SpamGuard:
         wait = {"oldest": min(wait_ts), "over_day": sum(1 for t in wait_ts if now - t > 86400)} if wait_ts else None
         return {"source": source, "days": days, "counts": counts, "groups": len({r["group"] for r in rows}), "messages": msgs, "total": sum(counts[k] for k in self.Q_STATUSES),
                 "shown": len(picked), "rows": rows, "mode": "paused" if self.cfg.get("paused") else self.cfg["mode"], "review_wait": wait,
-                "as_of": settle_now}
+                # up to where this list goes: the newest message it was made from, not the clock, because a message
+                # is read a moment after it arrives and must not count as seen when it was not in the list
+                "as_of": min(settle_now, max((float(m.get("ts") or 0) for m in raw), default=settle_now))}
 
     # ---- leaving a question undecided: "I can't tell, and don't ask me again" ----
-    UNDECIDED_KEEP, UNDECIDED_DAYS = 2000, 30
+    UNDECIDED_KEEP, UNDECIDED_DAYS = 5000, 30
 
     def _review_key(self, channel, text) -> str:
         """One question: a message and its copies on a channel, from any name. A keyed hash, so no text is kept."""
         t = normalise(str(text or ""))[:120] or str(text or "").strip()[:120]
-        return "q" + hmac.new(self.undo_salt or b"-", f"{channel or 'Public'}\0{t}".encode("utf-8", "replace"), hashlib.sha256).hexdigest()[:20]
+        secret = self.undo_salt or self._review_secret   # no secret can be kept: one for this run, so nothing guessable is saved
+        return "q" + hmac.new(secret, f"{channel or 'Public'}\0{t}".encode("utf-8", "replace"), hashlib.sha256).hexdigest()[:20]
 
     def _review_trim(self) -> None:
         cut = time.time() - self.UNDECIDED_DAYS * 86400
@@ -8104,16 +8108,19 @@ class SpamGuard:
             if not n:
                 return {"ok": True, "message": "Nothing is waiting for your answer"}
             if not body.get("confirm"):
-                return {"ok": False, "confirm": f"Leave {n} message{'' if n == 1 else 's'} undecided and empty the review queue? Nothing is marked, "
+                return {"ok": False, "confirm": f"Leave {n} message{'' if n == 1 else 's'} from the last 7 days undecided? Nothing is marked, "
                                                 "trusted, blocked or deleted. They stay in Messages under Undecided, where you can answer them later."}
-            keys = list(waiting)
-            msg = f"Review queue cleared: {n} message{'' if n == 1 else 's'} left undecided"
+            # More different messages than can be remembered (a flood): the newest are taken, and it says what still waits
+            keys = list(waiting)[:self.UNDECIDED_KEEP][::-1]
+            done = sum(waiting[k] for k in keys)
+            msg = (f"Review queue cleared: {n} message{'' if n == 1 else 's'} left undecided" if done == n else
+                   f"{done} messages left undecided. {n - done} older ones are more than SpamGuard can keep track of, so they still wait")
         elif v == "reopen_all":
             n, keys = len(self.undecided), list(self.undecided)
             msg = "Asking you again about everything you left undecided" if n else "Nothing is undecided"
         else:
-            text = str(body.get("text") or "")
-            if not text:
+            text, ch = body.get("text"), body.get("channel")
+            if not isinstance(text, str) or not text.strip() or len(text) > 1000 or not isinstance(ch, (str, type(None))) or len(ch or "") > 200:
                 raise ValueError("Say which message")
             keys = [self._review_key(body.get("channel"), text)]
             if v == "undecided" and (self.labels.get(str(body.get("packet") or "")) or self.labels.get(f"{body.get('sender')}|{text}")):
