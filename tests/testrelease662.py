@@ -70,7 +70,7 @@ if ev:
     check(r.get("stopped_in_freed_hours")==10,"busy-limit stops add up: %s"%r.get("stopped_in_freed_hours"))
     check(r.get("stopped_in_freed_hours_other_limits")==5,"other-limit stops add up: %s"%r.get("stopped_in_freed_hours_other_limits"))
     check(r.get("stopped_in_freed_hours_unknown")==9,"the unsplit remainder is called unknown (3 + 6): %s"%r.get("stopped_in_freed_hours_unknown"))
-check(sg.FLOODGUARD_VERSION=="1.8.1","FloodGuard version %s"%sg.FLOODGUARD_VERSION)
+check(sg.FLOODGUARD_VERSION=="1.9.0","FloodGuard version %s"%sg.FLOODGUARD_VERSION)
 
 
 # --- Taking answers back: the whole round trip across restarts, a take-back that only half works, and the per-install salt
