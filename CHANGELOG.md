@@ -15,6 +15,14 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.93.0
+
+You no longer have to guess.
+
+- **Leave undecided:** a third choice under To review, for when you can't tell. It takes the message and its copies off the list and changes nothing else: nobody is trusted or blocked, and nothing is learnt from it.
+- **Clear review queue:** does the same for everything waiting, after asking you to confirm.
+- **Nothing is deleted:** those messages stay in Messages, marked Undecided. You can answer them later, or press Ask me again. The Overview counts them apart from your answers.
+
 ## v6.92.1
 
 - **LinkGuard list:** abuse.ch's list has grown past what LinkGuard would hold, so it was downloaded and then turned away. It now takes the full list and keeps it in a few megabytes, which suits a small computer.

@@ -86,7 +86,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.92.1"
+VERSION = "6.93.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.9.1"
@@ -3579,6 +3579,8 @@ class SpamGuard:
         self.sender_paths: dict[str, dict] = {}
         # Your one-tap labels (packet id, or "name|text") -> "spam" / "not_spam", for the replay tool
         self.labels: collections.OrderedDict = collections.OrderedDict()
+        self.undecided: collections.OrderedDict = collections.OrderedDict()      # question -> when you left it undecided
+        self.review_again: collections.OrderedDict = collections.OrderedDict()   # question -> when you asked for it back
         self.flood_repeats: dict[str, list] = {}   # telemetry flood key -> when it was held, for longer holds when it comes back
         self.spam_marked: dict[str, list] = {}   # name -> when you marked one of their messages as spam
         self.near: dict[str, list] = {}   # name family -> hop counts of its recent messages from its usual ways in
@@ -4648,6 +4650,11 @@ class SpamGuard:
                      if isinstance(dv, list) and len(dv) == 2 and float(dk) > day8}
                 if d:
                     self.held_names[str(k)] = d
+        for name in ("undecided", "review_again"):
+            got = st.get(name)
+            for k, t in list(got.items())[-self.UNDECIDED_KEEP:] if isinstance(got, dict) else ():
+                if isinstance(t, (int, float)) and not isinstance(t, bool):
+                    getattr(self, name)[str(k)[:40]] = float(t)
         for k, v in (st.get("labels") or {}).items():
             if v in ("spam", "not_spam"):
                 self.labels[str(k)] = v
@@ -4905,6 +4912,8 @@ class SpamGuard:
                     "held_names": dict(list(self.held_names.items())[-3000:]),
                     "sender_paths": dict(list(self.sender_paths.items())[-self.SENDER_PATHS_MAX:]),
                     "labels": dict(list(self.labels.items())[-1000:]),
+                    "undecided": {k: round(t, 1) for k, t in list(self.undecided.items())[-self.UNDECIDED_KEEP:]},
+                    "review_again": {k: round(t, 1) for k, t in list(self.review_again.items())[-self.UNDECIDED_KEEP:]},
                     "near": {k: v[-30:] for k, v in list(self.near.items())[-3000:] if v},
                     "fam_names": {k: sorted(v)[:8] for k, v in list(self.fam_names.items())[-3000:] if v},
                     "dev_names": {k: v for k, v in list(self.dev_names.items())[-4000:]},
@@ -4953,6 +4962,8 @@ class SpamGuard:
         self.reviewed_names.clear()
         self.trust_on.clear()
         self.mark_counts.clear()
+        self.undecided.clear()
+        self.review_again.clear()
         self.verdict_done.clear()
         self.spam_texts.clear()
         self.trust_review.clear()
@@ -5146,6 +5157,7 @@ class SpamGuard:
                "own_catches_after_trust": sum(1 for x in led if x["k"] == "own_catch")}
         out["first_time_marks"] = len(fine) - repeats
         out["review_volume"] = self._hist_sum("rv", since)
+        out["left_undecided"] = sum(1 for t in self.undecided.values() if t >= since)
         try:
             out["waiting_for_review"] = int(self.to_review())
         except Exception:
@@ -7865,7 +7877,7 @@ class SpamGuard:
         """One list of channel messages, like a mail quarantine. Filters: status, words, route codes (where
         it entered the mesh), names (a repeat spammer), 1 or 7 days, and copies of one message grouped."""
         status = body.get("status") or "all"
-        if status not in ("all", "review", "reviewed", "matched", "unlisted") + self.Q_STATUSES:
+        if status not in ("all", "review", "reviewed", "matched", "unlisted", "undecided") + self.Q_STATUSES:
             raise ValueError("Unknown filter")
         packets = {str(x) for x in (body.get("packets") or [])[:500] if x}
         days = 7 if int(body.get("days") or 1) >= 7 else 1
@@ -7877,7 +7889,7 @@ class SpamGuard:
         raw, source = self._q_rows(days)
         counts = {k: 0 for k in self.Q_STATUSES}
         counts["review"] = counts["reviewed"] = counts["matched"] = 0
-        counts["unlisted_new"] = counts["unlisted_botsafe"] = counts["settled"] = 0
+        counts["unlisted_new"] = counts["unlisted_botsafe"] = counts["settled"] = counts["undecided"] = 0
         settle, settle_now = bool(self.cfg.get("review_settle", True)), time.time()
         ask_missed = bool(self.cfg.get("review_missed"))
         picked = []
@@ -7938,7 +7950,14 @@ class SpamGuard:
             todo = not done and not like and (st == "held" or (st == "letthrough" and
                                                                bool(ask_missed or m.get("garbage") or m.get("obfuscated")
                                                                     or URL.search(str(m.get("text") or "")))))
-            if todo and settle and m.get("ts") and settle_now - float(m["ts"]) > (self.SETTLE_HELD if st == "held" else self.SETTLE_SENT):
+            # Left undecided by you: not asked about again, and nothing is concluded from it. It stays in every other list.
+            rk = self._review_key(m.get("channel"), m.get("text")) if (self.undecided or self.review_again) and st in ("held", "letthrough") else None
+            und = 0.0 if rk is None or done or like else float(self.undecided.get(rk) or 0)
+            if und:
+                todo = False
+                counts["undecided"] += 1
+            if todo and settle and m.get("ts") and settle_now - max(float(m["ts"]), float(self.review_again.get(rk) or 0)) \
+                    > (self.SETTLE_HELD if st == "held" else self.SETTLE_SENT):
                 todo = False   # it had its chance: nothing is marked, and it stays in its own list if you want to answer it
                 counts["settled"] += 1
             counts["reviewed"] += done
@@ -7953,11 +7972,16 @@ class SpamGuard:
             elif status == "matched":
                 if not like:
                     continue
+            elif status == "undecided":
+                if not und:
+                    continue
             elif status == "unlisted":
                 pass
             elif done or like or (status == "review" and not todo) or (status not in ("all", "review") and st != status):
                 continue
-            picked.append((m, st, why, like))
+            picked.append((m, st, why, like, todo, und))
+        if isinstance(body.get("_all"), list):   # SpamGuard's own use, never from the page: see _review_waiting
+            body["_all"].extend(t[0] for t in picked)
         picked.sort(key=lambda t: -(t[0].get("ts") or 0))
         rows, index = [], {}
         groups: list = []   # (channel, shingles, group number): similar messages in this list share a number
@@ -7972,12 +7996,13 @@ class SpamGuard:
             return len(groups) - 1
         over: list = []   # what did not fit under the row limit, so an incident can say how much of it is not shown
         over_capped = False   # more than the list below could hold: counts of what is not shown are then "at least"
-        for m, st, why, like in picked:
+        for m, st, why, like, todo, und in picked:
             text = str(m.get("text") or "")
             key = (st, m.get("channel"), normalise(text)[:120]) if grouped else id(m)
             if key in index:
                 r = index[key]
                 r["copies"] += 1
+                r["asks"] = r["asks"] or todo
                 if m.get("sender") not in r["_names"]:
                     r["_names"].add(m.get("sender"))
                 continue
@@ -7992,7 +8017,7 @@ class SpamGuard:
                               "path": ">".join(path) or "direct", "first_hop": path[0] if path else None,
                               "status": st, "why": why, "matched": m.get("caught_by"), "packet": m.get("packet"),
                               "route": None,
-                              "copies": 1, "_names": {m.get("sender")}, "group": group_of(m),
+                              "copies": 1, "_names": {m.get("sender")}, "group": group_of(m), "asks": todo, "undecided": round(und) or None,
                               "known": bool(m.get("known")), "spammer": self.repeat_spammer(m.get("sender") or ""),
                               "cant_learn": bool(m.get("sender")) and self._cannot_learn_name(str(m.get("sender")), m.get("channel")),
                               "marks": self._marks_of(str(m.get("sender") or "")) if m.get("sender") and m.get("sender") != "?" else None,
@@ -8033,7 +8058,81 @@ class SpamGuard:
         # how long answers have been waiting: the oldest one, and how many have waited more than a day
         wait = {"oldest": min(wait_ts), "over_day": sum(1 for t in wait_ts if now - t > 86400)} if wait_ts else None
         return {"source": source, "days": days, "counts": counts, "groups": len({r["group"] for r in rows}), "messages": msgs, "total": sum(counts[k] for k in self.Q_STATUSES),
-                "shown": len(picked), "rows": rows, "mode": "paused" if self.cfg.get("paused") else self.cfg["mode"], "review_wait": wait}
+                "shown": len(picked), "rows": rows, "mode": "paused" if self.cfg.get("paused") else self.cfg["mode"], "review_wait": wait,
+                "as_of": settle_now}
+
+    # ---- leaving a question undecided: "I can't tell, and don't ask me again" ----
+    UNDECIDED_KEEP, UNDECIDED_DAYS = 2000, 30
+
+    def _review_key(self, channel, text) -> str:
+        """One question: a message and its copies on a channel, from any name. A keyed hash, so no text is kept."""
+        t = normalise(str(text or ""))[:120] or str(text or "").strip()[:120]
+        return "q" + hmac.new(self.undo_salt or b"-", f"{channel or 'Public'}\0{t}".encode("utf-8", "replace"), hashlib.sha256).hexdigest()[:20]
+
+    def _review_trim(self) -> None:
+        cut = time.time() - self.UNDECIDED_DAYS * 86400
+        for d in (self.undecided, self.review_again):
+            for k in [k for k, t in d.items() if t < cut]:
+                del d[k]
+            while len(d) > self.UNDECIDED_KEEP:
+                d.popitem(last=False)
+
+    def _review_waiting(self, until: float) -> dict:
+        """Every question waiting now for messages heard up to 'until': key -> how many messages."""
+        out: dict = {}
+        seen: list = []
+        self.quarantine({"status": "review", "days": 7, "limit": 20, "group": True, "_all": seen})
+        pairs = [(m.get("channel"), m.get("text"), m.get("ts")) for m in seen]
+        for ch, text, ts in pairs:
+            if float(ts or 0) <= until:
+                k = self._review_key(ch, text)
+                out[k] = out.get(k, 0) + 1
+        return out
+
+    def _leave_undecided(self, body: dict) -> dict:
+        """You can't tell, or don't want to be asked again. Only the question goes: no label, no trust, no block, no
+        learning, nothing counted for or against the name or the message. It can be asked again at any time."""
+        v, now = body["verdict"], time.time()
+        self._review_count = (0, 0)
+        if v == "undecided_all":
+            try:
+                until = min(now, float(body.get("until") or now))
+            except (TypeError, ValueError):
+                until = now
+            waiting = self._review_waiting(until)
+            n = sum(waiting.values())
+            if not n:
+                return {"ok": True, "message": "Nothing is waiting for your answer"}
+            if not body.get("confirm"):
+                return {"ok": False, "confirm": f"Leave {n} message{'' if n == 1 else 's'} undecided and empty the review queue? Nothing is marked, "
+                                                "trusted, blocked or deleted. They stay in Messages under Undecided, where you can answer them later."}
+            keys = list(waiting)
+            msg = f"Review queue cleared: {n} message{'' if n == 1 else 's'} left undecided"
+        elif v == "reopen_all":
+            n, keys = len(self.undecided), list(self.undecided)
+            msg = "Asking you again about everything you left undecided" if n else "Nothing is undecided"
+        else:
+            text = str(body.get("text") or "")
+            if not text:
+                raise ValueError("Say which message")
+            keys = [self._review_key(body.get("channel"), text)]
+            if v == "undecided" and (self.labels.get(str(body.get("packet") or "")) or self.labels.get(f"{body.get('sender')}|{text}")):
+                raise ValueError("You have already answered this one. Take the answer back first")
+            msg = "Left undecided. Nothing was marked or learnt from it" if v == "undecided" else "SpamGuard will ask you about it again"
+        with self.lock:
+            for k in keys:
+                if v in ("undecided", "undecided_all"):
+                    self.review_again.pop(k, None)
+                    self.undecided.pop(k, None)
+                    self.undecided[k] = now
+                elif self.undecided.pop(k, None) is not None:
+                    self.review_again.pop(k, None)
+                    self.review_again[k] = now
+            self._review_trim()
+            self._important = True
+        if keys:
+            self.ev({"type": "review", "ts": round(now, 2), "did": "undecided" if v.startswith("undecided") else "asked_again", "n": len(keys)})
+        return {"ok": True, "message": msg}
 
     UNDO_KEEP, UNDO_DAYS = 200, 14
 
@@ -8325,6 +8424,8 @@ class SpamGuard:
     def give_verdict(self, body: dict) -> dict:
         """Your answer on one message: spam, not spam, or take the answer back. You give the answer and SpamGuard
         chooses what to do about it, and says what it did."""
+        if isinstance(body, dict) and body.get("verdict") in ("undecided", "reopen", "undecided_all", "reopen_all"):
+            return self._leave_undecided(body)   # before anything an answer would do
         if not isinstance(body, dict) or body.get("verdict") not in ("spam", "not_spam", "spoofed", "bot", "none"):
             raise ValueError("Say whether the message is spam or not")
         if body.get("verdict") == "not_spam" and body.get("trust") not in (None, "none", "channel", "everywhere"):
@@ -8343,6 +8444,9 @@ class SpamGuard:
         key = self._undo_key(body.get("packet"), sender, text)
         legacy = self._undo_key_legacy(body.get("packet"), sender, text)
         self._review_count = (0, 0)
+        if v != "none" and text and self.undecided:   # you have decided after all
+            with self.lock:
+                self.undecided.pop(self._review_key(body.get("channel"), text), None)
         did = dict(self._undo_did(key, legacy))
         # Taking an answer back is two steps (lift the block, stop trusting the name), and it is not all-or-nothing:
         # each step is tried on its own, and whatever could not be done stays on record for the next try.
