@@ -128,7 +128,7 @@ check(g2.auto_chan["#zzedge"]["state"] == "on" and "#zzedge" not in g2.watch_cha
 g3 = restart(g2)
 check(g3.auto_chan["#zzedge"]["state"] == "on" and "#zzedge" not in g3.watch_channels and g3.auto_chan["#zzedge"]["on_at"], "restart just after it switched on: still on, with when")
 g4 = fresh_watch("#zzedge2"); tick(g4, 71.9); g4._save_failures = 2
-tick(g4, 0.2)
+tick(g4, 0.3)
 check(g4.auto_chan["#zzedge2"]["state"] == "watch" and "#zzedge2" in g4.watch_channels, "at the threshold with failing saves it stays counting only")
 g5 = restart(g4)
 check("#zzedge2" in g5.watch_channels and g5.auto_chan["#zzedge2"]["state"] == "watch", "and a restart then keeps it counting only")

@@ -13,7 +13,7 @@ _SpamGuard in 57 seconds, with sound. Contains flashing patterns and fast colour
 
 > **Spam on your mesh, stopped at the door.** SpamGuard spots spam as it happens and your repeater stops passing it on. No block lists to keep up; regulars carry on chatting.
 >
-> **FloodGuard** (inside SpamGuard, with its own version number) holds back far-travelled flood packets of any kind when your radio gets too busy. Direct messages are never touched.
+> **FloodGuard** (inside SpamGuard, with its own version number) holds back far-travelled telemetry, adverts and other flood packets when your radio gets too busy. People's messages get through.
 
 SpamGuard runs inside [openHop](https://docs.openhop.dev/) as a plugin. It watches the channel messages and airtime your repeater hears and tells openHop not to pass spam and floods on. What it blocks is spam *behaviour*, never people or opinions.
 

@@ -273,9 +273,13 @@ SETTINGS_META: list[dict] = [
      "label": "Never limit flood packets to fewer hops than",
      "help": "FloodGuard starts just above the longest routes it normally hears and tightens two hops at a time while the radio stays busy, but never below this."},
     {"key": "flood_spare_messages", "group": "FloodGuard", "type": "bool",
-     "risk": "On, channel messages are never held back for coming from far away while the radio is busy; floods of other kinds are still held, and spam is still caught by SpamGuard. Off, far-away channel messages are cut off along with the flood.",
-     "label": "Never hold back channel messages while the radio is busy",
-     "help": "While the busy limit is on, FloodGuard holds back far-travelled flood packets. With this on, channel messages are left out of that, so people far away still get through. Spam on channels is still caught by SpamGuard's own checks."},
+     "risk": "Off, channel and direct messages from far away are cut off along with the flood. On, they always get through, unless packets SpamGuard can't read are themselves the flood.",
+     "label": "Never hold back people's messages while the radio is busy",
+     "help": "Channel messages, direct messages and their delivery receipts are left out of the busy limit and the no-region hop limit. Telemetry, requests, group data and adverts are still held. Spam on channels is still caught by SpamGuard."},
+    {"key": "flood_repeat_longer", "group": "FloodGuard", "type": "bool",
+     "risk": "On, requests or group data coming in through a repeater that keeps flooding can be held for up to a day. Messages are never held by this.",
+     "label": "Hold repeat telemetry floods for longer",
+     "help": "When the same kind of packet keeps flooding in through the same repeater, each new hold lasts longer: an hour at least the second time in two days, then half a day, then a day. Only requests, group data and anonymous requests."},
     {"key": "flood_message_extra_hops", "group": "FloodGuard", "type": "int", "unit": "hops", "min": 0, "max": 16,
      "risk": "More hops lets more far-away channel messages reach this repeater, using a little more airtime. Other flood packets keep the plain limit and your own blocks still apply. 0 = off.",
      "label": "Extra hops for channel messages while the busy limit is on (0 = off)",
@@ -360,6 +364,10 @@ SETTINGS_META: list[dict] = [
      "risk": "Uses a little spare computer time. It only names a #hashtag channel when messages on it have been decrypted cleanly, and never holds or blocks anything.",
      "label": "Try to find the names of busy unnamed channels (experimental)",
      "help": "When a channel you haven't added is surging and SpamGuard has no name for it, this tries short #hashtag names in the background, a few seconds at a time, and names the channel once two of its messages decrypt cleanly. It shows the name and offers to add it. Nothing is held because of it, and message text is not kept."},
+    {"key": "review_settle", "group": "Evidence log", "type": "bool",
+     "risk": "On, an unanswered question leaves To review by itself. Nothing is marked or trusted, and you can still answer it from its own list. Off, questions wait until you answer.",
+     "label": "Let old questions leave To review by themselves",
+     "help": "A held message you haven't answered leaves To review after a day, and one that went out anyway after six hours. They stay in their own lists under Messages."},
     {"key": "review_missed", "group": "Evidence log", "type": "bool",
      "risk": "On: more to answer, most of it ordinary chat. Off: those messages are still listed under Missed spam.",
      "label": "Ask me about messages that looked like spam but went out",
@@ -662,7 +670,7 @@ SETTINGS_META: list[dict] = [
      "choices": [["off", "Off"], ["watch", "Watch only: say what it would hold"], ["on", "On: hold it for ten minutes"]],
      "risk": "A genuine app polling through that repeater during a flood waits until the hold ends. Channel messages, direct messages and control traffic are never held.",
      "label": "Hold the kind of packet one repeater floods in while the radio is congested (experimental)",
-     "help": "While the radio is congested, a repeater sending far more than its share of one kind of packet (requests, anonymous requests or group data) has that kind held for ten minutes, at most three at a time. Each hold ends by itself and is explained under Blocks. Watch only notes what it would hold."},
+     "help": "While the radio is congested, a repeater sending far more than its share of one kind of packet (requests, anonymous requests or group data) has that kind held for ten minutes or more, at most three at a time. Each hold ends by itself and is explained under Blocks. Watch only notes what it would hold."},
     {"key": "bot_broadcasts", "group": "Experimental", "type": "choice",
      "choices": [["off", "Off"], ["watch", "Watch only: tag them as bots"], ["hold", "Keep their posts off Public"]],
      "risk": "A person who often posts the same long message to Public and another channel counts as a bot. Their other channels are never touched, and trusting the name lets them through.",
@@ -812,7 +820,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "floodguard": True,                   # on, but only counts until it has learnt this mesh (FG_LEARN_DAYS)
     "flood_busy_percent": 15,
     "flood_hop_floor": 8,
-    "flood_spare_messages": True,         # the busy limit never applies to channel messages
+    "flood_spare_messages": True,         # channel and direct messages are left out of the busy and no-region limits
+    "flood_repeat_longer": True,          # the same telemetry flood through the same repeater is held longer each time
     "flood_message_extra_hops": 0,        # 0 = off: channel messages get the same busy limit as other flood packets
     "flood_calm_minutes": 10,
     "flood_max_unscoped": 32,             # recommended; a value you saved yourself (including 0) is kept
@@ -829,6 +838,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "drop_damaged": False,
     "evidence_log": False,
     "review_missed": False,
+    "review_settle": True,                # unanswered questions leave To review by themselves
     "mark_trusts": True,
     "greeting_calm": True,
     "history_days": 3,
@@ -3439,6 +3449,7 @@ class SpamGuard:
         self.sender_paths: dict[str, dict] = {}
         # Your one-tap labels (packet id, or "name|text") -> "spam" / "not_spam", for the replay tool
         self.labels: collections.OrderedDict = collections.OrderedDict()
+        self.flood_repeats: dict[str, list] = {}   # telemetry flood key -> when it was held, for longer holds when it comes back
         self.spam_marked: dict[str, list] = {}   # name -> when you marked one of their messages as spam
         self.near: dict[str, list] = {}   # name family -> hop counts of its recent messages from its usual ways in
         self.dev_names: collections.OrderedDict = collections.OrderedDict()   # companion key -> [[name, first, last]]
@@ -3605,6 +3616,7 @@ class SpamGuard:
         self.rw_flags: collections.deque = collections.deque(maxlen=300)
         self._rw_saved = 0.0
         self._rw_loaded = False
+        self.air_kind: collections.deque = collections.deque(maxlen=20000)   # (ts, airtime, "direct" | "unread" | "") flood packets only
         self.air: collections.deque = collections.deque()
         self._dmg_share = 0.0   # damaged copies' share of the airtime in the last five minutes
         self._pulses: collections.deque = collections.deque()
@@ -4331,7 +4343,7 @@ class SpamGuard:
         self.hist_mark = float(st.get("hist_mark") or 0)
         fg = st.get("floodguard") or {}
         if isinstance(fg, dict):
-            self.fg.update({k: v for k, v in fg.items() if k in ("limit", "since", "last_step", "mark", "peak", "episodes", "learn_start", "ready", "learnt", "learnt_at", "welcomed", "relearn", "v61", "busy_site", "long_watch", "long_last")})
+            self.fg.update({k: v for k, v in fg.items() if k in ("limit", "since", "last_step", "mark", "peak", "episodes", "learn_start", "ready", "learnt", "learnt_at", "welcomed", "relearn", "v61", "busy_site", "long_watch", "long_last", "guard_direct", "guard_unread")})
             if not isinstance(self.fg.get("learnt"), dict):
                 self.fg["learnt"] = {}
             self.fg_hops = {k: {int(h): int(n) for h, n in v.items()} for k, v in (fg.get("hops") or {}).items()
@@ -4471,6 +4483,10 @@ class SpamGuard:
                 d = [int(x) for x in v if isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= 64][-30:]
                 if d:
                     self.near[str(k)] = d
+        fr = st.get("flood_repeats")
+        for k, v in list(fr.items())[-200:] if isinstance(fr, dict) else ():
+            if isinstance(v, list):
+                self.flood_repeats[str(k)] = [float(t) for t in v[-10:] if isinstance(t, (int, float)) and not isinstance(t, bool)]
         for k, v in (st.get("spam_marked") or {}).items():
             if isinstance(v, list):
                 ts = [float(t) for t in v if isinstance(t, (int, float)) and math.isfinite(t) and 0 < t <= now + 60][-20:]
@@ -4751,6 +4767,7 @@ class SpamGuard:
                     "dev_names": {k: v for k, v in list(self.dev_names.items())[-4000:]},
                     "clocks": {k: v[-20:] for k, v in list(self.clocks.items())[-3000:] if v},
                     "dirs": dict(list(self.dirs.items())[-3000:]),
+                    "flood_repeats": {k: [round(t, 1) for t in v] for k, v in list(self.flood_repeats.items())},
                     "spam_marked": {k: [round(t, 1) for t in v[-20:]] for k, v in list(self.spam_marked.items())[-2000:]
                                     if v and v[-1] > time.time() - 30 * 86400},
                     "label_at": {k: round(self.label_at[k], 1) for k in list(self.labels)[-1000:] if k in self.label_at},
@@ -5241,7 +5258,7 @@ class SpamGuard:
     FG_RULE_RE = re.compile(r"^Policy blocked packet \(rule (\d+)")
 
     def fg_rule_ids(self) -> set:
-        return {self.rule_ids[k] for k in ("flood:limit", "flood:limit-msg", "flood:unscoped", "flood:advert") if k in self.rule_ids}
+        return {self.rule_ids[k] for k in ("flood:limit", "flood:limit-msg", "flood:limit-unread", "flood:unscoped", "flood:advert") if k in self.rule_ids}
 
     def _note_retired(self, keys) -> None:
         """One page note for a retired Experimental setting an install had switched on (saved state or config file)."""
@@ -5259,15 +5276,49 @@ class SpamGuard:
         except (TypeError, ValueError):
             return 0
 
+    FG_PEOPLE_KINDS = (5, 2, 3, 8)     # channel messages, direct messages, and the receipts and paths that deliver them
+    FG_BACKSTOP_SHARE = 0.5            # a kind SpamGuard can't check is only spared while it isn't most of the traffic itself
+    FG_BACKSTOP_SECONDS = 1800
+
+    def _fg_guard_on(self, which: str, now: Optional[float] = None) -> bool:
+        return float(self.fg.get("guard_" + which) or 0) > (now or time.time()) - self.FG_BACKSTOP_SECONDS
+
+    def fg_spared(self) -> tuple:
+        """Packet kinds the busy limit and the no-region limit leave alone. Direct messages can't be read, so if they are
+        themselves most of a flood they stop being spared for half an hour."""
+        if not self.cfg.get("flood_spare_messages", True):
+            return ()
+        return (PAYLOAD_TYPE_GRP_TXT,) if self._fg_guard_on("direct") else self.FG_PEOPLE_KINDS
+
+    def _fg_backstop(self, now: float, flooding: bool) -> bool:
+        """Watches the two kinds of message SpamGuard has no other check for: direct messages, and channel messages it can't
+        read. True when what is spared has changed."""
+        f = self.fg
+        while self.air_kind and self.air_kind[0][0] < now - self.FG_WINDOW:
+            self.air_kind.popleft()
+        was = f.get("guards") or []
+        if flooding and self.cfg.get("flood_spare_messages", True):
+            tot = sum(ms for ts, ms, _k in self.air_kind if ts <= now)
+            for which, name in (("direct", "direct messages"), ("unread", "channel messages it can't read")):
+                got = [ms for ts, ms, k in self.air_kind if k == which and ts <= now]
+                if tot and len(got) >= self.FG_MIN_PACKETS and sum(got) >= self.FG_BACKSTOP_SHARE * tot:
+                    if not self._fg_guard_on(which, now):
+                        self.note(f"FloodGuard: {name} are {round(100 * sum(got) / tot)}% of this flood, so the hop limit applies to them too until it eases.")
+                    f["guard_" + which] = now
+        f["guards"] = [w for w in ("direct", "unread") if self._fg_guard_on(w, now)]
+        return f["guards"] != was
+
     def fg_over(self, hops: int, ptype: int, route: int) -> bool:
         """Whether one of FloodGuard's rules, as they stand now, covers a flood packet."""
         c = self.cfg
         if not c.get("floodguard"):
             return False
         lim = self.fg.get("limit")
-        if lim and ptype == PAYLOAD_TYPE_GRP_TXT:
-            lim = None if c.get("flood_spare_messages", True) else lim + self.fg_msg_extra()
         u, a = int(c.get("flood_max_unscoped") or 0), int(c.get("flood_max_advert") or 0)
+        if ptype in self.fg_spared():
+            lim = u = 0
+        elif lim and ptype == PAYLOAD_TYPE_GRP_TXT:
+            lim += self.fg_msg_extra()
         return bool((lim and hops >= lim) or (u and route == ROUTE_FLOOD and hops >= u)
                     or (a and ptype == PAYLOAD_TYPE_ADVERT and hops >= a))
 
@@ -5321,6 +5372,9 @@ class SpamGuard:
                 state = "other"
             keyed, damaged = state != "other", state == "bad"
         self.air.append((ts, on_air, flood, route in (2, 3), damaged))
+        if flood:
+            self.air_kind.append((ts, on_air, "direct" if ptype in (2, 3, 8) else
+                                  "unread" if ptype == PAYLOAD_TYPE_GRP_TXT and (damaged or not keyed) else ""))
         while self.air and (self.air[0][0] < time.time() - 900 or len(self.air) > 20000):
             self.air.popleft()
         if counted:
@@ -5354,7 +5408,7 @@ class SpamGuard:
             h["fs"] = round(h.get("fs", 0) + ms)
             hp = h.setdefault("fhp", {})   # how far the stopped packets had come, kept so a later version can replay the limit
             hp[str(min(hops, 15))] = hp.get(str(min(hops, 15)), 0) + 1
-            why = {self.rule_ids.get(f"flood:{k}"): n for k, n in (("limit", "fcl"), ("limit-msg", "fcl"), ("unscoped", "fcu"), ("advert", "fca"))}.get(int(m.group(1)))
+            why = {self.rule_ids.get(f"flood:{k}"): n for k, n in (("limit", "fcl"), ("limit-msg", "fcl"), ("limit-unread", "fcl"), ("unscoped", "fcu"), ("advert", "fca"))}.get(int(m.group(1)))
             if why:   # hours counted before 6.19 only have the total
                 h[why] = h.get(why, 0) + 1
             if why == "fcl":   # the busy limit alone, kept apart: a what-if about the busy level must not count other stops
@@ -5514,7 +5568,7 @@ class SpamGuard:
         reach = self.fg_reach()
         start = max(floor, (reach if reach is not None else self.FG_DEFAULT_REACH) + 1)
         target = max(floor, start - 2 * int((busy - level) // 5)) if flooding else None
-        changed = learnt
+        changed = self._fg_backstop(now, flooding) or learnt
         can = self.fg_can_act()
         if "can_act" in f and can != f["can_act"]:   # started or stopped being able to hold packets back: rules change between log-only and drop
             changed = True
@@ -5532,7 +5586,7 @@ class SpamGuard:
                     acting = c["mode"] == "protect" and not c.get("paused") and self.fg_can_act()
                     self.note(f"FloodGuard: the radio is {busy:.0f}% busy, {share:.0%} of it flood traffic. "
                               + (f"Flood packets that have already come {start} or more hops are not passed on until it calms down"
-                                    + (" (channel messages still are)." if c.get("flood_spare_messages", True) else ".")
+                                    + (" (people's messages still are)." if c.get("flood_spare_messages", True) else ".")
                                  if acting else
                                  f"Flood packets from {start} or more hops would be held back, but "
                                  + ("FloodGuard is still learning" if not f.get("ready") else
@@ -6066,6 +6120,7 @@ class SpamGuard:
                 "limit": f.get("limit") if c.get("floodguard") else None, "since": f.get("since") if f.get("limit") else None,
                 "peak": f.get("peak") if f.get("limit") else None, "episodes": int(f.get("episodes") or 0),
                 "reach": reach, "floor": c.get("flood_hop_floor"), "damaged": self.damaged_stats(), "coding_rate": self.coding_rate(),
+                "spares": bool(c.get("flood_spare_messages", True)),
                 "unscoped": int(c.get("flood_max_unscoped") or 0) if c.get("floodguard") else 0,
                 "advert": int(c.get("flood_max_advert") or 0) if c.get("floodguard") else 0,
                 "rules": sorted(self.fg_rule_ids()) if c.get("floodguard") and (f.get("limit") or c.get("flood_max_unscoped") or c.get("flood_max_advert")) else [],
@@ -7667,7 +7722,8 @@ class SpamGuard:
         raw, source = self._q_rows(days)
         counts = {k: 0 for k in self.Q_STATUSES}
         counts["review"] = counts["reviewed"] = counts["matched"] = 0
-        counts["unlisted_new"] = counts["unlisted_botsafe"] = 0
+        counts["unlisted_new"] = counts["unlisted_botsafe"] = counts["settled"] = 0
+        settle, settle_now = bool(self.cfg.get("review_settle", True)), time.time()
         ask_missed = bool(self.cfg.get("review_missed"))
         picked = []
         wait_ts: list = []   # when each message still waiting for your answer was heard
@@ -7727,6 +7783,9 @@ class SpamGuard:
             todo = not done and not like and (st == "held" or (st == "letthrough" and
                                                                bool(ask_missed or m.get("garbage") or m.get("obfuscated")
                                                                     or URL.search(str(m.get("text") or "")))))
+            if todo and settle and m.get("ts") and settle_now - float(m["ts"]) > (self.SETTLE_HELD if st == "held" else self.SETTLE_SENT):
+                todo = False   # it had its chance: nothing is marked, and it stays in its own list if you want to answer it
+                counts["settled"] += 1
             counts["reviewed"] += done
             counts["matched"] += like
             counts["review"] += todo
@@ -8090,6 +8149,9 @@ class SpamGuard:
                 return False
             return who in tnames or who in marked or normalise(str(m.get("text") or "")) in multi
         return agrees
+
+    SETTLE_HELD = 86400          # a held question leaves To review after a day...
+    SETTLE_SENT = 6 * 3600       # ...and one about a message that went out anyway after six hours
 
     def to_review(self) -> int:
         """How many messages are waiting for your answer (worked out at most once a minute)."""
@@ -12498,6 +12560,26 @@ class SpamGuard:
     SOURCE_HOLD_MAX = 3
     SOURCE_HOLD_KINDS = (0, 6, 7)   # requests, group data, anonymous requests; never channel text, direct or control
 
+    REPEAT_HOLD_DAYS = 2
+    REPEAT_HOLDS = (3600, 12 * 3600, 86400)   # the second, third and later hold of the same flood in two days
+
+    def _repeat_ttl(self, key: str, ptype: int, ttl: int, now: float) -> int:
+        """How long to hold this kind of packet through this repeater: longer each time it comes back. Never adverts or messages."""
+        if not self.cfg.get("flood_repeat_longer", True) or ptype not in self.SOURCE_HOLD_KINDS:
+            return ttl
+        n = len([t for t in self.flood_repeats.get(key, []) if t > now - self.REPEAT_HOLD_DAYS * 86400])
+        return ttl if not n else max(ttl, self.REPEAT_HOLDS[min(n, len(self.REPEAT_HOLDS)) - 1])
+
+    def _repeat_held(self, key: str, ttl: int, usual: int, now: float) -> None:
+        cut = now - self.REPEAT_HOLD_DAYS * 86400
+        self.flood_repeats[key] = [t for t in self.flood_repeats.get(key, []) if t > cut][-9:] + [now]
+        for k in [k for k, v in self.flood_repeats.items() if not v or v[-1] <= cut]:
+            del self.flood_repeats[k]
+        while len(self.flood_repeats) > 200:
+            del self.flood_repeats[min(self.flood_repeats, key=lambda k: self.flood_repeats[k][-1])]
+        if ttl > usual:
+            self.note(f"This flood keeps coming back through repeater {key.rsplit(':', 1)[-1]}, so this time it is held for {round(ttl / 3600)} hour{'s' if ttl > 5400 else ''}.")
+
     def source_over_budget(self, now: float) -> dict:
         """While the radio is congested: repeaters using more than their share of airtime for one kind of packet."""
         busy, share, n = self.fg_load(now)
@@ -13286,9 +13368,11 @@ class SpamGuard:
             auto = sum(1 for b in self.blocks.values() if b.get("source") == "type-auto")
             for key, d in list(found.items()):
                 if auto < TYPE_AUTO_MAX and (c.get("advert_auto") if d["ptype"] in TYPE_SUGGEST_ONLY else c.get("type_auto")):
-                    want(key, "ptype", {"ptype": d["ptype"], "hop": d["hop"]},
-                         f"{d['packets']} flooded {d['label']} ({d['share']}% of those heard) came through this repeater in {d['minutes']} minutes",
-                         "type-auto", ttl=ttl)
+                    longer = self._repeat_ttl(key, d["ptype"], ttl, now)
+                    if want(key, "ptype", {"ptype": d["ptype"], "hop": d["hop"]},
+                            f"{d['packets']} flooded {d['label']} ({d['share']}% of those heard) came through this repeater in {d['minutes']} minutes",
+                            "type-auto", ttl=longer):
+                        self._repeat_held(key, longer, ttl, now)
                     if d["ptype"] in TYPE_SUGGEST_ONLY:
                         self._exp("advert_auto", "held an advert flood from one repeater", ref=f"{key}|{int(now // 600)}")
                     auto += 1
@@ -13334,16 +13418,18 @@ class SpamGuard:
                     and self.suppressed.get(key, 0) <= now
                 if w is None or now - w["last"] > 3600:
                     self.note(f"FloodGuard: repeater {d['hop']} used {d['share']}% of the airtime on {d['label']} while the radio was "
-                              f"{d['busy']}% busy. " + ("Held for ten minutes." if act else "Watch only, so nothing was held."
+                              f"{d['busy']}% busy. " + ("Held for a while." if act else "Watch only, so nothing was held."
                                                         if mode == "watch" else "Not held: three such holds are already on."))
                     self.source_watch[key] = dict(d, first=now, last=now, times=1 + int((w or {}).get("times", 0)), watch=mode == "watch")
                 else:
                     w.update(d, last=now, watch=mode == "watch")
                 self._exp("source_holds", "held a repeater over its airtime share" if act else "saw a repeater over its airtime share (watch)", ref=f"{key}|{int(now // 600)}")
                 if act:
-                    want(key, "ptype", {"ptype": d["ptype"], "hop": d["hop"]},
-                         f"{d['share']}% of the airtime on {d['label']} through this repeater while the radio was {d['busy']}% busy",
-                         "source-auto", ttl=self.SOURCE_HOLD_SECONDS)
+                    longer = self._repeat_ttl(key, d["ptype"], self.SOURCE_HOLD_SECONDS, now)
+                    if want(key, "ptype", {"ptype": d["ptype"], "hop": d["hop"]},
+                            f"{d['share']}% of the airtime on {d['label']} through this repeater while the radio was {d['busy']}% busy",
+                            "source-auto", ttl=longer):
+                        self._repeat_held(key, longer, self.SOURCE_HOLD_SECONDS, now)
             while len(self.source_watch) > 50:
                 self.source_watch.pop(min(self.source_watch, key=lambda k: self.source_watch[k]["last"]))
 
@@ -14093,13 +14179,19 @@ class SpamGuard:
             return max(v, FG_AUTO_KEYS[key][1]), prot
         lim = self.fg.get("limit")
         extra = self.fg_msg_extra()
-        if lim and c.get("flood_spare_messages", True):
-            # Channel messages are left out of the busy limit altogether: spam on them is SpamGuard's job. A packet
-            # with a missing or unknown type still matches "not a channel message" and stops at the limit.
-            rules.append({"id": self._rid("flood:limit"), "name": f"{RULE_PREFIX}flood-limit (floodguard, {lim}+ hops, not channel messages)",
-                          "enabled": True, "if": {"all": [flood, {"field": "payload_type", "op": "not_equals", "value": PAYLOAD_TYPE_GRP_TXT},
-                                                          {"field": "hop_count", "op": "gte", "value": int(lim)}]},
+        spare = [{"field": "payload_type", "op": "not_equals", "value": k} for k in self.fg_spared()]
+        if lim and spare:
+            # People's messages are left out altogether: spam on channels is SpamGuard's job. A packet with a missing
+            # or unknown type still matches "none of these" and stops at the limit.
+            rules.append({"id": self._rid("flood:limit"), "name": f"{RULE_PREFIX}flood-limit (floodguard, {lim}+ hops, not messages)",
+                          "enabled": True, "if": {"all": [flood, *spare, {"field": "hop_count", "op": "gte", "value": int(lim)}]},
                           "then": {"action": act}})
+            if self._fg_guard_on("unread"):
+                rules.append({"id": self._rid("flood:limit-unread"), "name": f"{RULE_PREFIX}flood-limit-unreadable (floodguard, {lim}+ hops)",
+                              "enabled": True, "if": {"all": [flood, {"field": "payload_type", "op": "equals", "value": PAYLOAD_TYPE_GRP_TXT},
+                                                              {"field": "channel_decryptable", "op": "equals", "value": False},
+                                                              {"field": "hop_count", "op": "gte", "value": int(lim)}]},
+                              "then": {"action": act}})
         elif lim and extra:
             # Channel messages get their own, longer limit; every other kind of flood packet keeps the busy limit.
             rules.append({"id": self._rid("flood:limit"), "name": f"{RULE_PREFIX}flood-limit (floodguard, {lim}+ hops, not channel messages)",
@@ -14120,7 +14212,7 @@ class SpamGuard:
         if u:
             rules.append({"id": self._rid("flood:unscoped"),
                           "name": f"{RULE_PREFIX}flood-max-unscoped (floodguard, {u}+ hops)", "enabled": True,
-                          "if": {"all": [{"field": "route_type", "op": "equals", "value": ROUTE_FLOOD},
+                          "if": {"all": [{"field": "route_type", "op": "equals", "value": ROUTE_FLOOD}, *spare,
                                          {"field": "hop_count", "op": "gte", "value": u}]},
                           "then": {"action": u_act}})
         a, a_act = cap("flood_max_advert")
@@ -16529,7 +16621,14 @@ class SpamGuard:
             return None
         rows = [r for r in self.lbt if r[0] > now - secs]
         waited = [r for r in rows if r[1] or r[2]]
-        return {"sends": len(rows), "waited": len(waited), "share": round(100 * len(waited) / len(rows)) if rows else 0,
+        # The radio hears every repeated copy, so how full the channel was comes from the busy count, not from the
+        # breakdown, which counts each packet once. The hour so far, or the last whole hour when this one has just begun.
+        start = int(now // 3600 * 3600)
+        part = now - start
+        at, span = (start, part) if part >= 1200 else (start - 3600, 3600)
+        ar = (self.hist.get(str(at)) or {}).get("ar")
+        return {"heard": min(100, round(ar / span / 10)) if ar is not None else None,
+                "sends": len(rows), "waited": len(waited), "share": round(100 * len(waited) / len(rows)) if rows else 0,
                 "most_tries": max((r[1] for r in rows), default=0) + 1 if rows else 0,
                 "flood_waited": sum(1 for r in waited if r[3])}
 

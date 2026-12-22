@@ -17,13 +17,17 @@ The detail is below, newest first. In short:
 
 ## v6.92.0
 
-FloodGuard leaves channel messages alone, and LinkGuard fixes. FloodGuard 1.9.0.
+FloodGuard leaves people's messages alone, less for you to do, and LinkGuard fixes. FloodGuard 1.9.0.
 
-- **FloodGuard:** while the radio is busy, channel messages are no longer held back for coming from far away. Other flood traffic still is, and spam on channels is still caught by SpamGuard. One setting turns the old behaviour back on.
+- **FloodGuard:** people's messages, on channels and direct, are no longer held back for coming from far away while the radio is busy, or by the no-region hop limit. Telemetry, requests and adverts still are. One setting turns the old behaviour back on.
+- **Less to do:** a telemetry flood that keeps coming back is held for longer each time, and questions you haven't answered leave To review by themselves. Nothing is marked for you.
+- **FloodGuard page:** the note about waiting for a clear channel now counts repeated copies, so it no longer blames interference for a channel that is simply busy.
 - **LinkGuard download:** abuse.ch retired the old list address, so downloads failed with "410". LinkGuard now uses abuse.ch's current address, and an old address in your config is moved across by itself. Your key is sent over HTTPS only, and a redirect is refused so it can't go anywhere else.
+- **LinkGuard key:** new plugin installs have a place for it in openHop's plugin config.
 - **LinkGuard links:** a link that names a port is matched more carefully.
 - **Wording:** the security notes now cover LinkGuard's download. To be precise about the key: LinkGuard never copies it into its findings, its own files, the pages or the diagnostics.
 
+## v6.91.0
 
 - **LinkGuard (experimental, off by default):** a new page under Activity that shows whether a link in a message is on abuse.ch's daily list of malware links, or on hosts you flag or trust yourself. It only reports: nothing is held, blocked or changed, and no link is opened. It needs your own free abuse.ch key in the config file or environment; the Help page shows how.
 - **FloodGuard 1.8.1:** the FloodGuard breakdown also shows how much was heard straight from the sender with no route. Display only; nothing is decided from it. Help now says plainly what FloodGuard does not slow.

@@ -83,7 +83,7 @@ check(verdict(m,1,3)=="allow","a flood packet from 3 hops away still is")
 check(verdict(m,2,30)=="allow","direct (routed) packets are never touched")
 check(verdict(m,3,30)=="allow","nor transport-direct packets")
 check(verdict(m,1,30,5,"Quarry Pete","Hello from far away tonight")=="allow","a known person's channel message from far away gets through")
-check(verdict(m,1,30,5,rname(),"Hello from far away tonight")=="drop","an unknown name's from that far doesn't, while the flood lasts")
+check(verdict(m,1,30,5,rname(),"Hello from far away tonight")=="allow","an unknown name's message from that far gets through too")
 names=[r["name"] for r in m.policy["policy_engine"]["rules"]]
 fi=[i for i,n in enumerate(names) if "flood-limit" in n]; ki=[i for i,n in enumerate(names) if "known-people" in n]
 check(fi and ki and ki[0]<fi[0], "known-people rule comes before the flood limit")
