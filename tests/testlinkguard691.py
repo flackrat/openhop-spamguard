@@ -58,32 +58,51 @@ chk(len(sg.lg_links("a http://a.example.test b http://b.example.test c http://c.
 chk(sg.lg_links("no links here, just 1.2.3 and a.b") == [], "N13 plain text has none")
 
 # ---------- 2. list parsing ----------
-ks = sg.LinkGuard.parse_list(S.body, 100)
+ks = set(sg.LinkGuard.parse_list([S.body], 100))
 chk(ks == {"bad.example.test/a.sh", "other.example.test:8080/x?y=1", "198.51.100.7/bin"}, f"L1 parse ({ks})")
 for bad, why in ((b"\xff\xfe", "not text"), (b"nonsense\n" * 5, "no links"), (b"http://a.test/1\nhttp://a.test/2\nhttp://a.test/3\n", "too many")):
     try:
-        sg.LinkGuard.parse_list(bad, 2 if why == "too many" else 100)
+        sg.LinkGuard.parse_list([bad], 2 if why == "too many" else 100)
         chk(False, "L2 refused " + why)
     except (ValueError, UnicodeError):
         chk(True, "L2 refused " + why)
-chk(sg.LinkGuard.parse_list(b"# only comments\n", 10) == set(), "L3 comments only is an empty list")
+chk(sg.LinkGuard.parse_list([b"# only comments\n"], 10) == [], "L3 comments only is an empty list")
 
 # ---------- 3. download, validity, failures ----------
 lg = new("dl")
 chk(lg.list_state() == "none" and lg.refresh() is True and lg.list_state() == "current" and len(lg.keys) == 3, "D1 first download")
 chk(S.seen_keys[-1] == FAKE_KEY, "D2 an address without {key} sends it in the Auth-Key header")
-good = set(lg.keys)
+good = lg.keys
 S.code = 403; chk(lg.refresh() is False and lg.keys == good and "refused" in lg.last_error, f"D3 refused key keeps the old list ({lg.last_error})")
 S.code = 500; chk(lg.refresh() is False and lg.keys == good, "D4 server error keeps the old list")
 S.code = 200; S.body = b""; chk(lg.refresh() is True and not lg.keys or lg.keys == good, "D5 empty body handled")
 S.body = Srv.body
-lg.refresh(); good = set(lg.keys)
+lg.refresh(); good = lg.keys
 S.body = b"<html>sorry</html>\n" * 20; chk(lg.refresh() is False and lg.keys == good, "D6 not a list is refused")
-S.body = Srv.body; S.enc = "gzip"; chk(lg.refresh() is False and lg.keys == good, "D7 compressed answer refused")
+S.body = Srv.body; S.enc = "gzip"; chk(lg.refresh() is False and lg.keys == good, "D7 an answer that only claims to be packed is refused")
 S.enc = None
+# ---------- the real list's size: more links than 6.92 would hold ----------
+import gzip as _gz
+def huge(n): return b"".join(b"http://h%d.example.test:8080/some/path/file%d.sh\r\n" % (i % 9000, i) for i in range(n))
+lh = new("huge"); S.body = huge(281000)
+chk(lh.refresh() is True and len(lh.keys) == 281000, f"H1 a list of 281,000 links is taken ({lh.last_error} {len(lh.keys)})")
+chk("h7.example.test:8080/some/path/file7.sh" in lh.keys and "h7.example.test:8080/some/path/file8.sh" not in lh.keys, "H2 and looked up exactly")
+sz = os.path.getsize(os.path.join(D, "huge", "list.bin")); chk(sz < 2_400_000, f"H3 kept small ({sz} bytes)")
+lh2 = sg.LinkGuard(os.path.join(D, "huge"), FAKE_KEY, URL, download=False)
+chk(lh2.keys == lh.keys and lh2.list_state() == "current" and lh2.judge(sg.lg_normalise("http://h7.example.test:8080/some/path/file7.sh")) == "listed", "H4 the same after a restart")
+S.body = _gz.compress(huge(3000)); S.enc = "gzip"; lz = new("gz"); chk(lz.refresh() is True and len(lz.keys) == 3000, f"H5 a packed answer is unpacked ({lz.last_error})")
+whole = S.body; S.body = whole[:len(whole) // 2]; chk(lz.refresh() is False and "cut short" in lz.last_error and len(lz.keys) == 3000, f"H6 half a packed answer is refused ({lz.last_error})")
+lz.MAX_BYTES = 50_000; S.body = whole; chk(lz.refresh() is False and "bigger" in lz.last_error, "H7 a packed answer that unpacks too big is refused")
+S.enc = None; lz.MAX_BYTES = 10**8; lz.MAX_ENTRIES = 2000; S.body = huge(3000); chk(lz.refresh() is False and "more than 2,000" in lz.last_error, "H8 the limit still exists")
+S.body = b"http://ok.example.test/1\n" * 300 + b"http://\xff\xfe/x\n"; lb = new("one-bad"); chk(lb.refresh() is True and len(lb.keys) == 1, f"H9 one odd line doesn't spoil the list ({lb.last_error})")
+lb.busy.acquire(); chk(lb.refresh() is False and lb.view()["busy"], "H10 only one download at a time"); lb.busy.release()
+raw = open(os.path.join(D, "huge", "list.bin"), "rb").read(); open(os.path.join(D, "huge", "list.bin"), "wb").write(raw[:-9] + b"\0" + raw[-8:])
+chk(len(sg.LinkGuard(os.path.join(D, "huge"), FAKE_KEY, URL, download=False).keys) == 0, "H11 a damaged file is ignored")
+S.body = Srv.body
 # ---------- 3a. the button answers about this try, not the last one ----------
 gb = guard(mock(), floodguard=False, linkguard=True, linkguard_key=FAKE_KEY, linkguard_url=URL)
-gb._lg().stop(); S.body = Srv.body; S.code = 200; S.delay = 1
+S.body = Srv.body; S.code = 200; gb._lg().stop(); gb.linkguard.thread.join(20)   # its own first download is over
+S.delay = 1
 r = gb.linkguard_change({"refresh": True}); chk("3 links" in r["message"] and r["entries"] == 3, f"B1 waits, then says how many ({r.get('message')})")
 S.delay = 0; S.code = 403
 try: gb.linkguard_change({"refresh": True}); chk(False, "B2 a failure is reported")
@@ -91,6 +110,11 @@ except ValueError as ex: chk("refused" in str(ex), f"B2 a failure is reported ({
 S.code = 200; r = gb.linkguard_change({"refresh": True}); chk("3 links" in r["message"] and not r["error"], "B3 the next good try does not repeat the old problem")
 def nosave(*a): raise PermissionError("no")
 gb.linkguard._write = nosave
+S.delay = 2; gb.LG_WAIT = 0.3
+r = gb.linkguard_change({"refresh": True}); chk("Downloading" in r["message"] and r["busy"], "B3b a slow download says it is still going")
+chk("Already" in gb.linkguard_change({"refresh": True})["message"], "B3c pressing again doesn't start a second one")
+while gb.linkguard.busy.locked(): time.sleep(0.1)
+S.delay = 0; gb.LG_WAIT = 10
 try: gb.linkguard_change({"refresh": True}); chk(False, "B4 a list that can't be saved is reported")
 except ValueError as ex: chk("could not be saved" in str(ex), f"B4 a list that can't be saved is reported ({ex})")
 gb.linkguard_change({"forget": True})   # leave nothing behind for the checks below
@@ -118,11 +142,11 @@ class Cut(sg.LinkGuard):
         return super().fetch()
 import http.client
 lgc = Cut(os.path.join(D, "cut"), FAKE_KEY, URL.replace("/list", "/v2/{key}/x.txt"), download=False)
-chk(lgc.refresh() is True, "D13a a good list first"); kept = set(lgc.keys); disk = open(os.path.join(D, "cut", "list.json")).read()
+chk(lgc.refresh() is True, "D13a a good list first"); kept = lgc.keys; disk = open(os.path.join(D, "cut", "list.bin"), "rb").read()
 lgc.how = http.client.IncompleteRead(b"http://half"); chk(lgc.refresh() is False and lgc.keys == kept, "D13b a broken answer keeps the old list and does not raise")
 lgc.how = ValueError(f"bad address https://x/{FAKE_KEY}/y"); chk(lgc.refresh() is False and FAKE_KEY not in lgc.last_error and "(key)" in lgc.last_error, "D13c no error text carries the key")
 lgc.how = None; S.lie = 5000; chk(lgc.refresh() is False and "cut short" in lgc.last_error and lgc.keys == kept, f"D13d half a list is refused ({lgc.last_error})"); S.lie = 0
-chk(open(os.path.join(D, "cut", "list.json")).read() == disk and FAKE_KEY not in disk and set(json.loads(disk)) == {"fetched", "keys"}, "D13e the stored list is untouched and holds only the list")
+chk(open(os.path.join(D, "cut", "list.bin"), "rb").read() == disk and FAKE_KEY.encode() not in disk and len(disk) == 56 + 8 * len(kept), "D13e the stored list is untouched and holds only the list")
 lg3 = sg.LinkGuard(os.path.join(D, "plain"), FAKE_KEY, "http://list.example.test/x", download=False)
 chk(lg3.refresh() is False and "https" in lg3.last_error, "D12 only https is used for a real list server")
 big = "".join(f"http://h{i}.example.test/p\n" for i in range(200)).encode()
@@ -133,9 +157,9 @@ nokey = new("nokey", key="")
 chk(nokey.refresh() is False and nokey.last_error == "no key", "D10 no key, no download")
 lg2 = new("dl")   # reopened: the stored list is read back
 chk(lg2.keys == lg.keys or len(lg2.keys) > 0, "D11 restart reads the stored list")
-open(os.path.join(D, "dl", "list.json"), "w").write("{not json")
+open(os.path.join(D, "dl", "list.bin"), "wb").write(b"SGLINKS1not a list")
 lg3 = new("dl")
-chk(lg3.keys == set() and lg3.list_state() == "none", "D12 a damaged stored list is ignored")
+chk(len(lg3.keys) == 0 and lg3.list_state() == "none", "D12 a damaged stored list is ignored")
 unreachable = sg.LinkGuard(os.path.join(D, "un"), FAKE_KEY, "http://127.0.0.1:9/none", download=False)
 chk(unreachable.refresh() is False and "could not be reached" in unreachable.last_error, "D13 unreachable host")
 

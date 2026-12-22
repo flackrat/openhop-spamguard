@@ -17,7 +17,8 @@ The detail is below, newest first. In short:
 
 ## v6.92.1
 
-- **LinkGuard:** "Download the list now" waits for the download and says how many links it got, or what went wrong. Before, it answered before the download had finished. A list that can't be saved is now reported too.
+- **LinkGuard list:** abuse.ch's list has grown past what LinkGuard would hold, so it was downloaded and then turned away. It now takes the full list and keeps it in a few megabytes, which suits a small computer.
+- **LinkGuard button:** "Download the list now" shows the download while it runs, then how many links it got or what went wrong. Before, it answered before the download had finished.
 - **Preview:** the daily preview no longer leaves small folders behind in the temporary folder.
 
 ## v6.92.0

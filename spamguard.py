@@ -25,7 +25,9 @@ from __future__ import annotations
 
 import warnings
 import argparse
+import array
 import base64
+import bisect
 import collections
 import itertools
 import statistics
@@ -3095,12 +3097,58 @@ def lg_links(text: str, limit: int = 5) -> list:
     return [lg_normalise(m.group(0)) for m in itertools.islice(_LG_LINK.finditer(text or ""), limit)]
 
 
+class LinkList:
+    """The downloaded list, kept as one 8-byte keyed code per link: a few megabytes at most, where the text itself (some
+    thirty megabytes and hundreds of thousands of links) would be too much for a small computer."""
+    HEAD = b"SGLINKS1"
+
+    def __init__(self, salt: bytes, codes=()):
+        self.salt = salt
+        self.codes = array.array("Q")
+        self.codes.extend(k for k, _ in itertools.groupby(sorted(codes)))
+
+    @staticmethod
+    def code(salt: bytes, link: str) -> int:
+        return int.from_bytes(hashlib.blake2b(link.encode("utf-8", "replace"), digest_size=8, key=salt).digest(), "little")
+
+    def __len__(self) -> int:
+        return len(self.codes)
+
+    def __contains__(self, link: str) -> bool:
+        c = self.code(self.salt, link)
+        i = bisect.bisect_left(self.codes, c)
+        return i < len(self.codes) and self.codes[i] == c
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, LinkList) and self.salt == other.salt and self.codes == other.codes
+
+    __hash__ = None   # type: ignore[assignment]
+
+    def dump(self, fetched: float) -> bytes:
+        body = struct.pack("<dQ", fetched, len(self.codes)) + self.codes.tobytes()
+        return self.HEAD + hashlib.sha256(body).digest() + body
+
+    @classmethod
+    def load(cls, salt: bytes, raw: bytes) -> tuple:
+        """(list, when it was fetched), or ValueError when the file is damaged."""
+        body = raw[40:]
+        if raw[:8] != cls.HEAD or len(body) < 16 or hashlib.sha256(body).digest() != raw[8:40]:
+            raise ValueError("damaged list")
+        fetched, n = struct.unpack("<dQ", body[:16])
+        out = cls(salt)
+        out.codes.frombytes(body[16:])
+        if len(out.codes) != n:
+            raise ValueError("damaged list")
+        return out, fetched
+
+
 class LinkGuard:
     """Advisory only. Shows whether a link in a message is on the daily URLhaus 'online' list or on the operator's own
     flagged or trusted lists. It is handed text and returns nothing the rest of SpamGuard uses: it never holds, blocks
     or changes rules, trust, levels or settings. Everything it keeps is in one private folder."""
-    MAX_BYTES = 30_000_000
-    MAX_ENTRIES = 200_000
+    MAX_BYTES = 150_000_000      # read a piece at a time and never held whole; the real list is about 30 MB
+    MAX_ENTRIES = 1_000_000      # 8 bytes each
+    RETRY_S = (3600, 4 * 3600, 12 * 3600, 24 * 3600)   # after a failure: the list is big, so don't keep fetching it
     CURRENT_S, STALE_S = 48 * 3600, 30 * 86400
     KEEP_S, KEEP_N = 7 * 86400, 500
     MAX_INDICATORS = 200
@@ -3111,8 +3159,8 @@ class LinkGuard:
         self.dir, self.key, self.url = folder, (key or "").strip(), (LINKGUARD_URL if url in LINKGUARD_OLD_URLS else url)
         self.lock = threading.Lock()
         self.stop_ev = threading.Event()
-        self.keys: set = set()
         self.meta: dict = {}
+        self.busy = threading.Lock()   # one download at a time
         self.ind = {"flag_hosts": [], "trust_hosts": [], "flag_links": [], "trust_links": []}
         self.findings: list = []
         self.last_error = ""
@@ -3123,6 +3171,7 @@ class LinkGuard:
         except OSError:
             pass
         self.salt = self._load_salt()
+        self.keys = LinkList(self.salt)
         self._load()
         if download:
             self.thread = threading.Thread(target=self._loop, name="linkguard", daemon=True)
@@ -3132,11 +3181,11 @@ class LinkGuard:
     def _path(self, name: str) -> str:
         return os.path.join(self.dir, name)
 
-    def _write(self, name: str, data: str):
+    def _write(self, name: str, data):
         tmp = self._path(name + ".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(data)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data if isinstance(data, bytes) else data.encode("utf-8"))
         os.replace(tmp, self._path(name))
 
     def _load_salt(self) -> bytes:
@@ -3156,14 +3205,16 @@ class LinkGuard:
 
     def _load(self):
         try:
-            with open(self._path("list.json"), encoding="utf-8") as f:
-                d = json.load(f)
-            ks = d.get("keys")
-            if isinstance(ks, list) and len(ks) <= self.MAX_ENTRIES and all(isinstance(k, str) for k in ks):
-                self.keys = set(ks)
-                self.meta = {"fetched": float(d.get("fetched") or 0), "entries": len(self.keys)}
-        except (OSError, ValueError, TypeError):
-            self.keys, self.meta = set(), {}   # a damaged file is ignored; the next download replaces it
+            os.unlink(self._path("list.json"))   # how 6.91 and 6.92 kept it, as text
+        except OSError:
+            pass
+        try:
+            if os.path.getsize(self._path("list.bin")) <= 8 * self.MAX_ENTRIES + 56:
+                with open(self._path("list.bin"), "rb") as f:
+                    self.keys, at = LinkList.load(self.salt, f.read())
+                self.meta = {"fetched": at, "entries": len(self.keys)}
+        except (OSError, ValueError, struct.error):
+            self.keys, self.meta = LinkList(self.salt), {}   # a damaged file is ignored; the next download replaces it
         try:
             with open(self._path("indicators.json"), encoding="utf-8") as f:
                 d = json.load(f)
@@ -3193,25 +3244,44 @@ class LinkGuard:
         return "current" if a < self.CURRENT_S else "stale" if a < self.STALE_S else "too old"
 
     @staticmethod
-    def parse_list(body: bytes, max_entries: int) -> set:
-        """The set of link keys in a downloaded list, or ValueError when it doesn't look like one."""
-        text = body.decode("utf-8")
-        keys, bad, total = set(), 0, 0
-        for line in text.splitlines():
-            line = line.strip()
-            if not line or line.startswith("#"):
+    def lines(pieces):
+        """The lines of a download, a piece at a time."""
+        tail = b""
+        for piece in pieces:
+            got = (tail + piece).split(b"\n")
+            tail = got.pop()
+            if len(tail) > 100_000:
+                raise ValueError("that is not a list of links")
+            yield from got
+        yield tail
+
+    @classmethod
+    def parse_list(cls, pieces, max_entries: int, code=None) -> list:
+        """The link keys in a downloaded list (as code(key), when given), or ValueError when it doesn't look like one."""
+        out: Any = array.array("Q") if code else []
+        bad = total = 0
+        for raw in cls.lines(pieces):
+            raw = raw.strip()
+            if not raw or raw.startswith(b"#"):
                 continue
             total += 1
-            n = lg_normalise(line) if line[:4].lower() == "http" else None
+            if not total % 500:
+                time.sleep(0.002)   # the radio's work comes first on a small computer
+            try:
+                n = lg_normalise(raw.decode("utf-8")) if raw[:4].lower() == b"http" else None
+            except UnicodeError:
+                n = None
             if n is None:
                 bad += 1
+                if bad >= 100 and bad * 100 > total:
+                    break
                 continue
-            keys.add(n[1])
-            if len(keys) > max_entries:
-                raise ValueError("the list has more entries than SpamGuard will hold")
+            out.append(code(n[1]) if code else n[1])
+            if len(out) > max_entries:
+                raise ValueError(f"the list has more than {max_entries:,} links, which is more than SpamGuard will hold")
         if total and bad * 100 > total:
             raise ValueError("more than 1 in 100 lines were not links")
-        return keys
+        return out
 
     def _no_key(self, text: str) -> str:
         """The key travels in the address, so no error text may carry it."""
@@ -3219,11 +3289,12 @@ class LinkGuard:
             text = text.replace(k, "(key)")
         return text
 
-    def fetch(self) -> bytes:
+    def fetch(self):
+        """The download, a piece at a time (unpacked, if the server sent it packed)."""
         if not self.url.lower().startswith("https://") and \
                 urllib.parse.urlsplit(self.url).hostname not in ("127.0.0.1", "localhost"):   # a local test server only
             raise ValueError("the list address must start with https://")
-        headers = {"Accept-Encoding": "identity", "User-Agent": f"SpamGuard/{VERSION}"}
+        headers = {"Accept-Encoding": "gzip", "User-Agent": f"SpamGuard/{VERSION}"}
         if "{key}" in self.url:
             url = self.url.replace("{key}", urllib.parse.quote(self.key, safe=""))
         else:
@@ -3234,25 +3305,49 @@ class LinkGuard:
         with opener.open(req, timeout=60) as r:
             if r.status != 200:
                 raise ValueError(f"the list server answered {r.status}")
-            if (r.headers.get("Content-Encoding") or "identity").lower() != "identity":
-                raise ValueError("the list came compressed")
-            body = r.read(self.MAX_BYTES + 1)
+            how = (r.headers.get("Content-Encoding") or "identity").lower()
+            if how not in ("identity", "gzip"):
+                raise ValueError("the list came packed in a way SpamGuard can't read")
             want = r.headers.get("Content-Length") or ""
-        if want.isdigit() and len(body) < min(int(want), self.MAX_BYTES + 1):
-            raise ValueError("the download was cut short")
-        if len(body) > self.MAX_BYTES:
-            raise ValueError("the list is bigger than SpamGuard will take")
-        return body
+            un = zlib.decompressobj(31) if how == "gzip" else None
+            got = size = 0
+            while True:
+                piece = r.read(65536)
+                if not piece:
+                    break
+                got += len(piece)
+                while piece:
+                    if un:
+                        try:
+                            out = un.decompress(piece, 262144)
+                        except zlib.error:
+                            raise ValueError("the list could not be unpacked") from None
+                        piece = un.unconsumed_tail
+                    else:
+                        out, piece = piece, b""
+                    size += len(out)
+                    if size > self.MAX_BYTES:
+                        raise ValueError("the list is bigger than SpamGuard will take")
+                    if out:
+                        yield out
+            if (want.isdigit() and got < int(want)) or (un and not un.eof):
+                raise ValueError("the download was cut short")
 
     def refresh(self, now: Optional[float] = None) -> bool:
         """One download. The old list stays in use on any failure. Returns True when a new list is in place."""
-        now = now or time.time()
+        if not self.busy.acquire(blocking=False):
+            return False   # one is already running
+        try:
+            return self._refresh(now or time.time())
+        finally:
+            self.busy.release()
+
+    def _refresh(self, now: float) -> bool:
         if not self.key:
             self.last_error = "no key"
             return False
         try:
-            body = self.fetch()
-            keys = self.parse_list(body, self.MAX_ENTRIES)
+            keys = LinkList(self.salt, self.parse_list(self.fetch(), self.MAX_ENTRIES, lambda k: LinkList.code(self.salt, k)))
             old = len(self.keys)
             if not keys and not self.keys:
                 raise ValueError("the list was empty")
@@ -3263,7 +3358,7 @@ class LinkGuard:
                                "the list server tried to send SpamGuard elsewhere, which it refuses" if 300 <= ex.code < 400 else
                                f"the list server answered {ex.code}")
             return False
-        except (urllib.error.URLError, OSError, ValueError, UnicodeError) as ex:
+        except (urllib.error.URLError, OSError, ValueError) as ex:
             self.last_error = self._no_key(str(ex) if isinstance(ex, ValueError) else "the list server could not be reached")[:120]
             return False
         except Exception as ex:   # a broken answer must never end the daily download
@@ -3271,7 +3366,7 @@ class LinkGuard:
             return False
         with self.lock:
             try:
-                self._write("list.json", json.dumps({"fetched": now, "keys": sorted(keys)}))
+                self._write("list.bin", keys.dump(now))
             except OSError as ex:
                 self.last_error = f"the list was downloaded but could not be saved ({type(ex).__name__})"
                 return False
@@ -3281,11 +3376,15 @@ class LinkGuard:
         return True
 
     def _loop(self):
-        wait = 0.0
+        wait, fails = 0.0, 0
         while not self.stop_ev.wait(wait):
             a = self.age()
             if self.key and (a is None or a >= 20 * 3600):
-                wait = 24 * 3600 if self.refresh() else 3600.0
+                if self.refresh():
+                    wait, fails = 24 * 3600, 0
+                else:
+                    wait = float(self.RETRY_S[min(fails, len(self.RETRY_S) - 1)])
+                    fails += 1
             else:
                 wait = 3600.0 if not self.key else max(60.0, 24 * 3600 - (a or 0))
 
@@ -3370,7 +3469,7 @@ class LinkGuard:
         a = self.age(now)
         return {"enabled": True, "key_set": bool(self.key), "list": self.list_state(now),
                 "age_hours": None if a is None else round(a / 3600, 1), "entries": len(self.keys),
-                "error": self.last_error, "indicators": ind,
+                "error": self.last_error, "busy": self.busy.locked(), "indicators": ind,
                 "findings": [{"ts": f["ts"], "host": f["host"], "status": f["status"], "links": f.get("links", 1),
                               "list": f.get("list", "")} for f in fl]}
 
@@ -3378,7 +3477,7 @@ class LinkGuard:
         """Deletes everything LinkGuard has kept."""
         self.stop_ev.set()
         with self.lock:
-            self.keys, self.meta, self.findings = set(), {}, []
+            self.keys, self.meta, self.findings = LinkList(self.salt), {}, []
             self.ind = {k: [] for k in self.ind}
             for n in os.listdir(self.dir):
                 try:
@@ -3941,6 +4040,8 @@ class SpamGuard:
         lg = self._lg()
         return lg.view() if lg is not None else {"enabled": False}
 
+    LG_WAIT = 10   # seconds
+
     def linkguard_change(self, body: dict) -> dict:
         lg = self._lg()
         if lg is None:
@@ -3950,12 +4051,15 @@ class SpamGuard:
             self.linkguard = None
             return {"enabled": True, "forgotten": True}
         if body.get("refresh"):
-            # Wait for the download, so the answer is about this try and not the one before it.
+            # Wait a little, so a quick failure is answered here. The list is big, so on a slow line the rest is
+            # shown on the page as it happens. Never repeats the problem of an earlier try.
+            if lg.busy.locked():
+                return dict(lg.view(), message="Already downloading")
             t = threading.Thread(target=lg.refresh, daemon=True)
             t.start()
-            t.join(90)
+            t.join(self.LG_WAIT)
             if t.is_alive():
-                raise ValueError("The download is still running. Look again in a minute")
+                return dict(lg.view(), message="Downloading. This can take a few minutes")
             if lg.last_error:
                 raise ValueError(lg.last_error[:1].upper() + lg.last_error[1:])
             return dict(lg.view(), message=f"List downloaded: {len(lg.keys):,} links")

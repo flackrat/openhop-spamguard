@@ -1526,7 +1526,8 @@ async function lgLoad(){
   let d={}; try{ const r=await fetch("/linkguard",{cache:"no-store",headers:{"X-API-Key":store.get("sgkey")||""}}); d=await r.json(); }catch(e){ $("#lgStatus").textContent="Could not load LinkGuard."; return; }
   if(!d.enabled){ $("#lgStatus").textContent="LinkGuard is off. Turn it on in Settings, under Experimental."; return; }
   const ls=d.list==="none"?"No list downloaded yet.":d.list==="current"?`List is current: ${fmtN(d.entries)} links, updated ${d.age_hours} hours ago.`:d.list==="stale"?`The list is out of date (${Math.round(d.age_hours/24)} days old), so a match is shown as old.`:"The list is too old to use, so only your own lists are checked.";
-  $("#lgStatus").textContent=(d.key_set?"Key set. ":"No key set, so no list is downloaded (the Help page says how to add one). ")+ls+(d.error?` Last problem: ${d.error}.`:"");
+  $("#lgStatus").textContent=(d.key_set?"Key set. ":"No key set, so no list is downloaded (the Help page says how to add one). ")+(d.busy?"Downloading the list now; this can take a few minutes. ":"")+ls+(d.error&&!d.busy?` Last problem: ${d.error}.`:"");
+  { const b=$("#lgRefresh"); b.disabled=!!d.busy; b.textContent=d.busy?"Downloading…":"Download the list now"; clearTimeout(lgLoad.t); if(d.busy&&PAGE==="linkguard") lgLoad.t=setTimeout(lgLoad,5000); }
   $("#lgNone").hidden=d.findings.length>0;
   $("#lgFindings").innerHTML=d.findings.length?`<tr><th>When</th><th>Host</th><th>Result</th></tr>`+d.findings.map(f=>`<tr><td>${esc(chdWhen(f.ts))}</td><td>${esc(f.host||"unreadable link")}</td><td>${esc(LGWORD[f.status]||f.status)}${f.status==="listed"&&f.list==="stale"?" (old list)":""}</td></tr>`).join(""):"";
   const NM={flag_hosts:["flag_host","Flagged host"],trust_hosts:["trust_host","Trusted host"],flag_links:["flag_link","Flagged link"],trust_links:["trust_link","Trusted link"]};
@@ -1535,7 +1536,7 @@ async function lgLoad(){
   document.querySelectorAll("[data-lg]").forEach(b=>b.onclick=async()=>{ await post("/linkguard",JSON.parse(b.dataset.lg)); lgLoad(); });
 }
 $("#lgAdd").onclick=async()=>{ const v=$("#lgVal").value.trim(); if(!v) return; await post("/linkguard",{action:"add",kind:$("#lgKind").value,value:v}); $("#lgVal").value=""; lgLoad(); };
-$("#lgRefresh").onclick=async()=>{ const b=$("#lgRefresh"), t=b.textContent; b.disabled=true; b.textContent="Downloading…"; try{ await post("/linkguard",{refresh:true}); }finally{ b.disabled=false; b.textContent=t; lgLoad(); } };
+$("#lgRefresh").onclick=async()=>{ const b=$("#lgRefresh"); b.disabled=true; b.textContent="Downloading…"; try{ await post("/linkguard",{refresh:true}); }finally{ lgLoad(); } };
 $("#lgForget").onclick=async()=>{ await post("/linkguard",{forget:true}); load(true); route(); };
 
 /* ---------- top: hero, banners, mode, protection level ---------- */
