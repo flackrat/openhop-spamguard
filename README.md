@@ -1,5 +1,9 @@
 # openHop SpamGuard, with FloodGuard
 
+https://github.com/user-attachments/assets/91e6cbf5-1bb7-44b2-ad9d-c2fbecfc268b
+
+_SpamGuard in 57 seconds, with sound. Contains flashing patterns and fast colour changes. Names, messages and screens are made up; the attack figures are from simulated tests ([test scorecard](docs/test-scorecard.md))._
+
 ![version](https://img.shields.io/github/v/release/flackrat/openhop-spamguard)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15768/badge)](https://www.bestpractices.dev/projects/15768)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/flackrat/openhop-spamguard/badge)](https://scorecard.dev/viewer/?uri=github.com/flackrat/openhop-spamguard)
