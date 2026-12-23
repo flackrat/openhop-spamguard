@@ -4047,7 +4047,11 @@ class SpamGuard:
                 self.linkguard.stop()
                 self.linkguard = None
             return None
-        if self.linkguard is None:
+        if self.linkguard is not None:
+            return self.linkguard   # the usual case, without waiting for anything
+        with self.lock:   # made once: two requests at the same moment must not each start one, with its own download
+            if self.linkguard is not None:
+                return self.linkguard
             base = os.path.dirname(os.path.abspath(self.cfg.get("state_file") or "state.json"))
             try:
                 self.linkguard = LinkGuard(os.path.join(base, "linkguard"), str(self.cfg.get("linkguard_key") or ""),
@@ -4284,6 +4288,13 @@ class SpamGuard:
                     # Trust saved by an earlier version has no events: carry it over as it was (same time, no new expiry) and say the reason is unknown.
                     self.trust_events.append({"sender": n, "channel": c, "ts": t, "how": "channel", "packet": "",
                                               "revoked": None, "why": None, "carried": True, "reason": "unknown"})
+        if isinstance(st.get("allow_senders"), list) and isinstance(st.get("trust_on"), dict):
+            # What was in force when it was saved is the truth. A record still open for a trust that wasn't in force
+            # was ended by a version that forgot to close it (6.94.0): it is closed now, never brought back.
+            for ev in self.trust_events:
+                if not ev.get("revoked") and (ev["sender"] not in self.allow_senders if ev.get("how") == "everywhere"
+                                              else ev.get("channel") not in (self.trust_on.get(ev["sender"]) or {})):
+                    ev["revoked"], ev["why"] = now, "it had already ended"
         self._rebuild_trust()
         self.mark_counts = {str(n): [int(v[0]), int(v[1]), float(v[2])] for n, v in (st.get("mark_counts") or {}).items()
                             if isinstance(v, list) and len(v) == 3 and all(isinstance(x, (int, float)) for x in v)}
@@ -4296,11 +4307,7 @@ class SpamGuard:
             t = v.get("t")
             if not isinstance(t, (int, float)) or t < now - self.UNDO_DAYS * 86400:
                 continue
-            rec = {"t": float(t)}
-            if isinstance(v.get("block"), str) and len(v["block"]) <= 120:
-                rec["block"] = v["block"]
-            if isinstance(v.get("let_in"), str) and len(v["let_in"]) <= 200:
-                rec["let_in"] = v["let_in"]
+            rec = {"t": float(t), **self._undo_clean(v)}
             if len(rec) > 1:
                 self.verdict_done[k] = rec
         sid = st.get("undo_salt_id")
@@ -4701,6 +4708,21 @@ class SpamGuard:
         if not final and now - getattr(self, "_save_failed_at", 0) < 30:
             return   # failed a moment ago (card full or read-only?): try again shortly rather than on every check
         path = (self.cfg.get("state_file") or self.file_cfg.get("state_file", DEFAULT_CONFIG["state_file"])) + ".gz"
+        # The copy is made while nothing else can change what is being copied: a change half way through would fail the
+        # save, and the last save before a restart has no second try. Always this lock first, then the request lock
+        # (an answer on the page holds it already). It never waits for ever: if the checking loop is stuck holding
+        # it, the watchdog must still get past here to restart SpamGuard, so after a while it saves regardless.
+        got = self.lock.acquire(timeout=self.SAVE_LOCK_WAIT)
+        try:
+            job = self._save_build(path, now, force, final)
+        finally:
+            if got:
+                self.lock.release()
+        if job is not None:   # forced and final saves are written by the caller, outside the request lock
+            self._write_state(*job, wait=60 if final else 5)
+
+    def _save_build(self, path: str, now: float, force: bool, final: bool) -> Optional[tuple]:
+        """Makes the copy to be saved. Returns what the caller has to write, or None when there is nothing more to do."""
         job = None
         with self._save_req_lock:   # two callers at the same moment can never take the same save number or start two writers
             important = self._important
@@ -4711,7 +4733,7 @@ class SpamGuard:
                 self._important = self._important or force
                 self.saves_deferred = getattr(self, "saves_deferred", 0) + 1
                 self._audit("deferred", 0, "card busy")
-                return
+                return None
             t_save = time.monotonic()
             try:
                 self._chan_who_prune(now)
@@ -4726,7 +4748,7 @@ class SpamGuard:
                     self._last_save = now
                     self.saves_skipped = getattr(self, "saves_skipped", 0) + 1
                     self.save_parts = {"build_ms": round((t_built - t_save) * 1000), "dump_ms": round((t_dumped - t_built) * 1000), "skipped": True}
-                    return
+                    return None
                 self.save_seq = self.__dict__.get("save_seq", 0) + 1   # which save is newest, whatever the file dates say
                 d["save_seq"] = self.save_seq
                 raw = json.dumps(d, separators=(",", ":")).encode("utf-8") if self.save_seq else raw0
@@ -4737,7 +4759,7 @@ class SpamGuard:
                 self._save_failed_at, self._save_error = now, str(e)[:200]
                 self._save_failures = getattr(self, "_save_failures", 0) + 1
                 self._audit("failed", 0, "could not build the copy")
-                return
+                return None
             prev_last = self._last_save
             self._last_save = now
             self._important = False
@@ -4748,8 +4770,7 @@ class SpamGuard:
                 self._save_thread = threading.Thread(target=self._write_state, args=job, daemon=True, name="sg-save")
                 self._save_thread.start()
                 job = None
-        if job is not None:   # forced and final saves are written by the caller, outside the request lock
-            self._write_state(*job, wait=60 if final else 5)
+        return job
 
     def _audit(self, step: str, seq: int, outcome: str) -> None:
         """One line of the save story, for Health and the diagnostics file: when, what, which save, how it went.
@@ -4760,6 +4781,7 @@ class SpamGuard:
             pass
 
     SAVE_ASYNC = True
+    SAVE_LOCK_WAIT = 20      # seconds a save waits for the checking loop before it goes ahead without it
     SAVE_LEVEL = 3
 
     def _save_join(self) -> None:
@@ -7826,8 +7848,9 @@ class SpamGuard:
     def _q_rows(self, days: int) -> tuple:
         """The messages of the last `days` days, newest last: from the evidence log when it is on (kept
         parsed per day file until the file changes), otherwise what is still in memory."""
+        ev_log = self.evidence   # the same log throughout, even if it is switched off meanwhile
         cut = time.time() - days * 86400
-        if self.evidence is None:
+        if ev_log is None:
             rows = []
             with self.lock:
                 for e in list(self.events):
@@ -7848,7 +7871,7 @@ class SpamGuard:
                                  "openhop_forwarded": (self.verdict.get(e.packet) or [None])[0],
                                  "openhop_rule": (list(self.verdict.get(e.packet) or []) + [None] * 4)[3]})
             return rows, "memory"
-        self.evidence.flush(force=True)
+        ev_log.flush(force=True)
         cache = self.__dict__.setdefault("_q_cache", {})
         first = time.strftime("%Y-%m-%d", time.localtime(cut))
         keep = ("ts", "packet", "sender", "text", "path", "channel", "random", "obfuscated", "known", "campaign_senders",
@@ -7856,7 +7879,7 @@ class SpamGuard:
                 "way_known", "new_via", "replay_watch", "openhop_policy_dropped", "openhop_dropped_by", "openhop_forwarded",
                 "openhop_rule")
         rows = []
-        files = [f for f in self.evidence.files() if os.path.basename(f)[:10] >= first]
+        files = [f for f in ev_log.files() if os.path.basename(f)[:10] >= first]
         for f in files:
             try:
                 stt = os.stat(f)
@@ -8158,7 +8181,7 @@ class SpamGuard:
             self.ev({"type": "review", "ts": round(now, 2), "did": "undecided" if v.startswith("undecided") else "asked_again", "n": len(keys)})
         return {"ok": True, "message": msg}
 
-    UNDO_KEEP, UNDO_DAYS = 200, 14
+    UNDO_KEEP, UNDO_DAYS = 1000, 14
 
     @property
     def undo_salt(self) -> Optional[bytes]:
@@ -8249,6 +8272,117 @@ class SpamGuard:
             if b.get("answer") in (key, legacy) and b.get("answer") and b.get("source") in ("manual", "botmark"):
                 return {"block": bk}
         return {}
+
+    MARK_WATCH_WHY = "You said one of their messages was spam"
+    MARK_TRUST_WHY = "you marked one of its messages as spam"
+    BOT_TRUST_WHY = "you marked it as a bot"
+
+    @staticmethod
+    def _undo_clean(v: dict, here: bool = True) -> dict:
+        """A saved record of what an answer did, with anything unexpected left out. here: saved by this SpamGuard.
+        From a backup only the parts that mean the same anywhere are taken."""
+        rec: dict = {}
+        for k, n in (("block", 120), ("let_in", 200), ("reviewed", 200)):
+            if isinstance(v.get(k), str) and 0 < len(v[k]) <= n:
+                rec[k] = v[k]
+        if not here:
+            return rec
+        def num(x):
+            return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+        if v.get("mark") in ("spam", "not_spam") and num(v.get("at")):
+            rec["mark"], rec["at"] = v["mark"], float(v["at"])
+            if isinstance(v.get("print"), str) and len(v["print"]) <= 40:
+                rec["print"] = v["print"]
+        for k in ("route", "way"):
+            if isinstance(v.get(k), list) and len(v[k]) == 2 and all(isinstance(x, str) and len(x) <= 200 for x in v[k]):
+                rec[k] = list(v[k])
+        if v.get("was_reviewed") is True:
+            rec["was_reviewed"] = True
+        w = v.get("watch")
+        if isinstance(w, dict) and (not w or (num(w.get("since")) and num(w.get("clean_from")))):
+            rec["watch"] = dict(w)
+        if isinstance(v.get("lost"), dict):
+            lost = {str(c)[:80]: float(t) for c, t in list(v["lost"].items())[:60] if num(t)}
+            if lost:
+                rec["lost"] = lost
+        return rec
+
+    def _undo_marks(self, did: dict, sender: str, text: str, lkey: str) -> list:
+        """Takes back what an answer noted against (or for) a name, so a slip of the finger leaves nothing behind:
+        the mark, being put on watch, the trust it ended, and the remembered words. What happened since stays.
+        Answers from before this was recorded are matched by the moment they were given."""
+        lab, at = did.get("mark") or self.labels.get(lkey), did.get("at") or self.label_at.get(lkey)
+        back: list = []
+        if at:
+            def near(t) -> bool:
+                return isinstance(t, (int, float)) and abs(t - at) < 2.0
+            if sender and lab == "spam":
+                ts = self.spam_marked.get(sender) or []
+                hit = next((t for t in ts if near(t)), None)
+                if hit is not None:
+                    ts.remove(hit)
+                    if not ts:
+                        self.spam_marked.pop(sender, None)
+                if did.get("mark") or hit is not None:
+                    self._mark_less(sender, 0)
+                w = self.on_watch.get(sender)
+                if w and w.get("why") == self.MARK_WATCH_WHY and near(w.get("last_hold")) \
+                        and ("watch" in did if did.get("mark") else w.get("times") == 1):
+                    if did.get("watch"):
+                        self.on_watch[sender] = dict(did["watch"])   # it was on watch before: back to how that stood
+                    else:
+                        self.on_watch.pop(sender, None)
+                        back.append("no longer on watch")
+                pr = did.get("print") or self._text_print(text)
+                if text and (did.get("print") or near(self.spam_texts.get(pr))) \
+                        and not any(x.get("print") == pr and x is not did and x.get("at") != at for x in self.verdict_done.values()):
+                    self.spam_texts.pop(pr, None)
+            elif sender and lab == "not_spam":
+                hit = next((t for t in self.genuine_marks if near(t)), None)
+                if hit is not None:
+                    self.genuine_marks.remove(hit)
+                if did.get("mark") or near((self.mark_counts.get(sender) or [0, 0, 0])[2]):
+                    self._mark_less(sender, 1)
+            for x in reversed(self.evidence_notes[-600:]):
+                if x.get("k") in ("spam_mark", "fine_mark") and x.get("who") == sender[:60] and near(x.get("t")):
+                    x["neg"], x["why"] = False, "you marked a message, then took it back"
+                    break
+        lost = dict(did.get("lost") or {})
+        if at and sender and lab == "spam" and not lost:
+            lost = {str(ev.get("channel") or "*"): float(ev.get("ts") or at) for ev in self.trust_events
+                    if ev.get("sender") == sender and ev.get("why") == self.MARK_TRUST_WHY and near(ev.get("revoked"))}
+        if sender and lost:
+            for ch, t in lost.items():
+                if ch == "*":
+                    self.allow_senders.add(sender)
+                else:
+                    self.trust_on.setdefault(sender, {}).setdefault(ch, t)
+                for ev in self.trust_events:
+                    if ev.get("sender") == sender and str(ev.get("channel") or "*") == ch and ev.get("why") in (self.MARK_TRUST_WHY, self.BOT_TRUST_WHY) \
+                            and at and near(ev.get("revoked")):
+                        ev["revoked"], ev["why"] = None, None
+            back.append("trusted again" if "*" in lost else "trusted again on " + ", ".join(sorted(lost)))
+        others = [x for x in self.verdict_done.values() if x is not did and x != did]
+        if did.get("route") and not any(x.get("route") == did["route"] for x in others):
+            rk, who = did["route"]
+            r = self.route_log.get(rk) or {}
+            (r.get("spoof") or {}).pop(who, None)
+            if r and not (r["spam"] or r["spoof"] or r["known"]):
+                self.route_log.pop(rk, None)
+        if did.get("way") and not any(x.get("way") == did["way"] for x in others):
+            d = self.dirs.get(did["way"][0])
+            if d:
+                d["bad"] = [h for h in d["bad"] if h != did["way"][1]]
+        if sender and did.get("was_reviewed"):
+            self.reviewed_names.setdefault(sender, time.time())
+        return back
+
+    def _mark_less(self, sender: str, which: int) -> None:
+        mc = self.mark_counts.get(sender)
+        if mc:
+            mc[which] = max(0, mc[which] - 1)
+            if not mc[0] and not mc[1]:
+                self.mark_counts.pop(sender, None)
 
     def _undo_remember(self, key: str, did: dict, block: Optional[str] = None):
         if block and block in self.blocks:
@@ -8457,6 +8591,10 @@ class SpamGuard:
         chooses what to do about it, and says what it did."""
         if isinstance(body, dict) and body.get("verdict") in ("undecided", "reopen", "undecided_all", "reopen_all"):
             return self._leave_undecided(body)   # before anything an answer would do
+        with self.lock:   # one step: nothing else reads or changes the blocks and names half way through an answer
+            return self._answer(body)
+
+    def _answer(self, body: dict) -> dict:
         if not isinstance(body, dict) or body.get("verdict") not in ("spam", "not_spam", "spoofed", "bot", "none"):
             raise ValueError("Say whether the message is spam or not")
         if body.get("verdict") == "not_spam" and body.get("trust") not in (None, "none", "channel", "everywhere"):
@@ -8468,10 +8606,6 @@ class SpamGuard:
         if doubt:
             # The answer goes against strong evidence: ask once before acting on it (a slip of the finger is easy).
             return {"ok": False, "confirm": doubt}
-        if v == "spam" and text:
-            self.spam_texts[self._text_print(text)] = time.time()
-            while len(self.spam_texts) > 3000:
-                self.spam_texts.pop(next(iter(self.spam_texts)))
         key = self._undo_key(body.get("packet"), sender, text)
         legacy = self._undo_key_legacy(body.get("packet"), sender, text)
         self._review_count = (0, 0)
@@ -8500,6 +8634,11 @@ class SpamGuard:
                 left.pop("let_in", None)
             except Exception:
                 failed.append("the trust")
+        lkey = str(body.get("packet") or "") or f"{sender}|{text}"
+        with self.lock:
+            back = self._undo_marks(did, sender, text, lkey)
+        for k in ("mark", "at", "print", "watch", "lost", "was_reviewed", "route", "way"):
+            left.pop(k, None)
         for k in (key, legacy):
             self.verdict_done.pop(k, None)
         if failed:
@@ -8508,15 +8647,29 @@ class SpamGuard:
                     "message": "Part of that could not be taken back (" + " and ".join(failed) + "). Nothing else was changed: try again to finish it."}
         if v == "none":
             self.action("label", dict(item, label="none"))
-            return {"ok": True, "message": "Answer taken back" + (", and what it did was undone." if did else ".")}
+            self._important = True
+            if back:
+                self.note(f"Answer on a message from '{sender[:24]}' taken back: {' and '.join(back)}")
+            return {"ok": True, "message": "Answer taken back" + (", and what it did was undone" if did or back else "")
+                    + (f". '{sender}' is {' and '.join(back)}" if back else "") + "."}
+        if v == "spam" and text:
+            self.spam_texts[self._text_print(text)] = time.time()
+            while len(self.spam_texts) > 3000:
+                self.spam_texts.pop(next(iter(self.spam_texts)))
+        # How the name stood before this answer, so taking it back can put it right again
+        stood = {"watch": copy.deepcopy(self.on_watch.get(sender)), "all": sender in self.allow_senders,
+                 "on": dict(self.trust_on.get(sender) or {}), "rev": sender in self.reviewed_names, "blocks": set(self.blocks)}
         if v == "bot":
             return self._bot_verdict(item, key)
         if v == "spoofed":
             b2 = dict(item)
             msg = self.action("spoofed", b2).get("message", "")
             did = {"block": b2["_held"]} if b2.get("_held") else {}
+            for k in ("route", "way"):
+                if b2.get("_" + k):
+                    did[k] = b2["_" + k]
             if did:
-                self._undo_remember(key, did, did["block"])
+                self._undo_remember(key, did, did.get("block"))
             return {"ok": True, "message": msg.rstrip(".") + ".", "undo": True}
         msg = self.action("label", dict(item, label=v)).get("message", "").split(". Labels are kept")[0].split(". Turn on the evidence")[0]
         msg = msg.replace("Labelled as spam", "Marked as spam").replace("Labelled as fine", "Marked as not spam")
@@ -8535,7 +8688,7 @@ class SpamGuard:
             # stops; People still shows them, and marking one of their messages not spam trusts them again.
             self.allow_senders.discard(sender)
             self.trust_on.pop(sender, None)
-            self._revoke_trust(sender, "you marked one of its messages as spam")
+            self._revoke_trust(sender, self.MARK_TRUST_WHY)
             self.note(f"'{sender}' is no longer trusted: you marked one of their messages as spam")
             msg += f". '{sender}' is no longer trusted"
         if v == "spam" and status in ("letthrough", "genuine") and sender not in self.allow_senders and not self.is_known(sender):
@@ -8590,6 +8743,24 @@ class SpamGuard:
             # trust: the checks still apply, and trust stays per channel. A Spam answer, Stop trusting or Undo ends it.
             self.reviewed_names[sender] = time.time()
             did["reviewed"] = sender
+        if sender and v in ("spam", "not_spam"):
+            did["mark"], did["at"] = v, float(self.label_at.get(lkey) or time.time())
+        if v == "spam" and sender:
+            if text:
+                did["print"] = self._text_print(text)
+            if self.on_watch.get(sender) != stood["watch"]:
+                did["watch"] = stood["watch"] or {}   # this answer put it on watch: how it stood before, if it was already
+            lost = {c: t for c, t in stood["on"].items() if c not in (self.trust_on.get(sender) or {})}
+            if stood["all"] and sender not in self.allow_senders:
+                lost["*"] = did["at"]
+            if lost:
+                did["lost"] = lost
+            if stood["rev"] and sender not in self.reviewed_names:
+                did["was_reviewed"] = True
+            if not did.get("block"):   # held only where a copy of the name came in
+                new = [k for k, b in self.blocks.items() if k not in stood["blocks"] and b.get("kind") == "imposter" and b.get("who") == sender]
+                if new:
+                    did["block"] = new[0]
         if did:
             self._undo_remember(key, did, did.get("block"))
         out = {"ok": True, "message": msg.rstrip(".") + ".", "undo": True}
@@ -8619,6 +8790,8 @@ class SpamGuard:
             self.allow_senders.add(sender)
             self._trust_event(sender, None, "everywhere", packet)
             return f"'{sender}' is now trusted everywhere."
+        if sender in self.allow_senders:
+            return f"'{sender}' is already trusted everywhere."
         self.trust_on.setdefault(sender, {})[ch] = time.time()
         self._trust_event(sender, ch, "channel", packet)
         return f"'{sender}' is now trusted on {ch}."
@@ -8650,6 +8823,14 @@ class SpamGuard:
             if ev.get("sender") == sender and not ev.get("revoked") and (channel is None or ev.get("channel") == channel):
                 ev["revoked"], ev["why"] = now, why
                 self._obs("you" if "you" in why else "spamguard", "trust_end", sender, ev.get("channel") or "everywhere", why)
+
+    def _end_trust(self, name: str, why: str) -> bool:
+        """Ends every trust you gave a name, with its records, so a restart can't bring it back."""
+        had = name in self.allow_senders or name in self.trust_on
+        self.allow_senders.discard(name)
+        self.trust_on.pop(name, None)
+        self._revoke_trust(name, why)
+        return had
 
     def _rebuild_trust(self) -> None:
         """After a restart, make sure every trust that was granted and not ended is still in force."""
@@ -8699,13 +8880,16 @@ class SpamGuard:
         if ch in self.watch_channels or ch in self.botsafe_channels:
             how = "Count only" if ch in self.watch_channels else "bot-safe"
             return {"ok": True, "undo": True, "message": f"Marked '{sender}' as a bot. {ch} is {how}, so bots are left alone there."}
-        if (self.trust_on.get(sender) or {}).pop(ch, None) is not None and not self.trust_on.get(sender):
-            self.trust_on.pop(sender, None)
+        had = (self.trust_on.get(sender) or {}).pop(ch, None)
+        if had is not None:
+            self._revoke_trust(sender, self.BOT_TRUST_WHY, channel=ch)
+            if not self.trust_on.get(sender):
+                self.trust_on.pop(sender, None)
         bk = "botmark:" + hashlib.sha1(f"{sender}|{ch}".encode(), usedforsecurity=False).hexdigest()[:10]
         self.suppressed.pop(bk, None)
         self._add_block(bk, "burst", sender, "You marked this name as a bot", "botmark", channel=ch,
                         ttl=self.BOT_MARK_DAYS * 86400, from_ts=time.time())
-        self._undo_remember(key, {"block": bk}, bk)
+        self._undo_remember(key, {"block": bk, **({"lost": {ch: had}} if had is not None else {})}, bk)
         self._important = self.sync_pending = self._urgent_sync = True
         self.note(f"'{sender[:24]}' marked as a bot: held on {ch} for a week")
         return {"ok": True, "undo": True,
@@ -9446,7 +9630,7 @@ class SpamGuard:
                 and not any(h == hop or hops_related(hop, h) for h in hm):
             self.hold_copy(sender, hop, channel, f"Marked by you: copies of {sender} through repeater {hop}")
             return "copy"
-        self.put_on_watch(sender, "You said one of their messages was spam", now)
+        self.put_on_watch(sender, self.MARK_WATCH_WHY, now)
         return "known"
 
     # ---- on watch: a name that sent spam is treated as a stranger, and comes off by itself ----
@@ -10017,7 +10201,7 @@ class SpamGuard:
         measured, and can be hidden; a newer change shows again."""
         out: dict = {}
         day = now - 86400
-        recent: collections.Counter = collections.Counter(e.sender for e in self.events if e.ts > day)
+        recent: collections.Counter = collections.Counter(e.sender for e in list(self.events) if e.ts > day)
         for n, c in recent.items():
             v = self.known.get(n)
             if not v or not self.is_known(n) or c < 10:
@@ -12183,11 +12367,7 @@ class SpamGuard:
                 t = v.get("t")
                 if not isinstance(t, (int, float)) or isinstance(t, bool) or t < now - self.UNDO_DAYS * 86400 or t > now:
                     continue
-                rec = {"t": float(t)}
-                if isinstance(v.get("block"), str) and len(v["block"]) <= 120:
-                    rec["block"] = v["block"]
-                if isinstance(v.get("let_in"), str) and len(v["let_in"]) <= 200:
-                    rec["let_in"] = v["let_in"]
+                rec = {"t": float(t), **self._undo_clean(v, here=False)}
                 if len(rec) > 1:
                     self.verdict_done[k] = rec
                     recs += 1
@@ -18102,7 +18282,7 @@ class SpamGuard:
     def openhop_lag(self) -> Optional[float]:
         """Median delay over the last 10 minutes between a packet arriving and openHop listing it."""
         now = time.time()
-        recent = sorted(v for t, v in self.lag_samples if t > now - 600)
+        recent = sorted(v for t, v in list(self.lag_samples) if t > now - 600)
         return recent[len(recent) // 2] if len(recent) >= 3 else None
 
     @staticmethod
@@ -18781,7 +18961,7 @@ class SpamGuard:
                         self.spam_marked.setdefault(sender, []).append(now)
                         self.spam_marked[sender] = self.spam_marked[sender][-20:]
                         if self.trust_on.pop(sender, None) is not None:
-                            self._revoke_trust(sender, "you marked one of its messages as spam")
+                            self._revoke_trust(sender, self.MARK_TRUST_WHY)
                             # Trust from an earlier Not spam tap ends: the name itself sent spam. Trust you gave it
                             # everywhere, from People, is yours to take back.
                             acted = acted or "untrusted"
@@ -18823,6 +19003,7 @@ class SpamGuard:
                 rk = self.route_key(hops)
                 if rk:
                     self._route_add(rk, "spoof", sender, now)
+                    body["_route"] = [rk, sender]
                 held, usual = "", False
                 dr = self.dirs.get(self.name_family(sender))
                 if re.fullmatch(r"[0-9A-F]{2,6}", hop) and dr and dr["n"] >= self.DIR_MIN \
@@ -18833,6 +19014,9 @@ class SpamGuard:
                 if re.fullmatch(r"[0-9A-F]{2,6}", hop) and dr is not None and hop not in dr["bad"] \
                         and not self._hop_in(hop, dr["all"]):
                     dr["bad"] = (dr["bad"] + [hop])[-8:]   # later messages by that way are shown as probable copies
+                    body["_way"] = [self.name_family(sender), hop]
+                elif dr is not None and any(x.get("way") == [self.name_family(sender), hop] for x in self.verdict_done.values()):
+                    body["_way"] = [self.name_family(sender), hop]   # noted by an earlier answer: it goes when the last of them does
                 if re.fullmatch(r"[0-9A-F]{2,6}", hop) and (self.is_known(sender) or sender in self.allow_senders
                                                             or sum((self.homes.get(sender) or {}).values()) >= 1):
                     usual = any(hop == h or hops_related(hop, h) for h in self.usual_ways(sender))
@@ -18994,7 +19178,7 @@ class SpamGuard:
                 if not name or name in ("?", "Unknown"):
                     raise ValueError("Which name?")
                 if body.get("on"):
-                    self.allow_senders.discard(name)
+                    self._end_trust(name, "you put it on watch")
                     self.put_on_watch(name, "Put on watch by you", now)
                     msg = (f"'{name}' is on watch. They are treated as a stranger, so the ordinary checks apply to them, "
                            "and they come off watch by themselves once their messages have looked normal for a while.")
@@ -19012,7 +19196,7 @@ class SpamGuard:
                 if not names:
                     raise ValueError("Which names?")
                 for name in names:
-                    self.allow_senders.discard(name)
+                    self._end_trust(name, "you put it on watch")
                     self.put_on_watch(name, "Put on watch by you (looks like a name you watched)", now)
                 msg = f"{len(names)} lookalike name{'s are' if len(names) != 1 else ' is'} on watch."
             elif op == "not_bot":
@@ -19036,8 +19220,7 @@ class SpamGuard:
                 was = self.known.pop(name, None) is not None or self.on_watch.pop(name, None) is not None
                 was = (self.bot_marks.pop(name, None) is not None) | (self.bot_auto.pop(name, None) is not None) | was
                 self.on_watch.pop(name, None)
-                trusted = name in self.allow_senders
-                self.allow_senders.discard(name)
+                trusted = self._end_trust(name, "you forgot the name")
                 if not was and not trusted:
                     raise ValueError("SpamGuard doesn't know that name")
                 self.note(f"Forgot '{name}' as a known person (by hand)")
@@ -19073,9 +19256,7 @@ class SpamGuard:
                     else:
                         msg = f"'{name}' is no longer trusted"
             elif op == "unallow_sender":
-                self.allow_senders.discard(str(body.get("sender", "")))
-                self.trust_on.pop(str(body.get("sender", "")), None)
-                self._revoke_trust(str(body.get("sender", "")), "you took the trust back")
+                self._end_trust(str(body.get("sender", "")), "you took the trust back")
             elif op == "allow_text":
                 t = str(body.get("text", "")).strip()
                 if len(t) < 3:
@@ -19527,6 +19708,19 @@ PAGE_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg
             "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
 
 
+def steady(guard, fn, *args):
+    """A page's reading of what SpamGuard knows. If a message arrives and changes it half way through, it is simply
+    read again; the last try waits its turn, so the page never fails for that."""
+    for _ in range(3):
+        try:
+            return fn(*args)
+        except RuntimeError as ex:
+            if "during iteration" not in str(ex):
+                raise
+    with guard.lock:
+        return fn(*args)
+
+
 def make_handler(guard: SpamGuard):
     page = load_page()
 
@@ -19609,7 +19803,7 @@ def make_handler(guard: SpamGuard):
                 return self._send(401, {"error": "This SpamGuard needs its access key"})
             if path == "/status":
                 t0 = time.monotonic()
-                out = guard.status_now()
+                out = steady(guard, guard.status_now)
                 guard.status_ms = round((time.monotonic() - t0) * 1000)
                 if out is None:
                     return self._send(503, {"error": "starting", "starting": True})
@@ -19623,7 +19817,7 @@ def make_handler(guard: SpamGuard):
                     return self._send(401, {"error": "This SpamGuard needs its access key"})
                 return self._send(200, guard.linkguard_view())
             if path == "/diagnostics":
-                return self._send(200, guard.diagnostics())
+                return self._send(200, steady(guard, guard.diagnostics))
             if path == "/rules":
                 with guard.lock:
                     rules = guard.build_rules()
@@ -19633,7 +19827,7 @@ def make_handler(guard: SpamGuard):
                 st = guard.handover_state((parse_qs(urlparse(self.path).query).get("key") or [""])[0])
                 return self._send(200, st) if st is not None else self._send(403, {"error": "no handover under way"})
             if path == "/health":
-                h = guard.health()
+                h = steady(guard, guard.health)
                 return self._send(503 if h["state"] == "bad" else 200,
                                   {k: h[k] for k in ("state", "problems", "warnings", "uptime", "last_check", "checks",
                                                      "openhop_ok", "rules_expected", "rules_seen", "restarts",
@@ -19699,19 +19893,19 @@ def make_handler(guard: SpamGuard):
                 if path == "openhop_fix":
                     return self._send(200, guard.request_openhop_fix("asked for on the page"))
                 if path == "messages_for":
-                    return self._send(200, guard.messages_for(body))
+                    return self._send(200, steady(guard, guard.messages_for, body))
                 if path == "quarantine":
-                    return self._send(200, guard.quarantine(body))
+                    return self._send(200, steady(guard, guard.quarantine, body))
                 if path == "verdict":
                     return self._send(200, guard.give_verdict(body))
                 if path == "people":
-                    return self._send(200, guard.people(body))
+                    return self._send(200, steady(guard, guard.people, body))
                 if path == "ledger":
-                    return self._send(200, guard.timed("ledger", guard.ledger_view, body))
+                    return self._send(200, steady(guard, guard.timed, "ledger", guard.ledger_view, body))
                 if path == "metrics":
-                    return self._send(200, guard.timed("metrics", guard.workload_metrics, body))
+                    return self._send(200, steady(guard, guard.timed, "metrics", guard.workload_metrics, body))
                 if path == "chan_detail":
-                    return self._send(200, guard.chan_detail(body))
+                    return self._send(200, steady(guard, guard.chan_detail, body))
                 if path == "decisions_export":
                     return self._send(200, guard.export_decisions())
                 if path == "backup_export":
