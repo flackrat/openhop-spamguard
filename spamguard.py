@@ -86,7 +86,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.94.0"
+VERSION = "6.94.1"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.9.1"
@@ -8293,6 +8293,8 @@ class SpamGuard:
             rec["mark"], rec["at"] = v["mark"], float(v["at"])
             if isinstance(v.get("print"), str) and len(v["print"]) <= 40:
                 rec["print"] = v["print"]
+        if isinstance(v.get("freed"), str) and re.fullmatch(r"timeout:[0-9a-f]{10}", v["freed"]):
+            rec["freed"] = v["freed"]
         for k in ("route", "way"):
             if isinstance(v.get(k), list) and len(v[k]) == 2 and all(isinstance(x, str) and len(x) <= 200 for x in v[k]):
                 rec[k] = list(v[k])
@@ -8373,6 +8375,18 @@ class SpamGuard:
                 if x.get("k") in ("spam_mark", "fine_mark") and x.get("who") == sender[:60] and near(x.get("t")):
                     x["neg"], x["why"] = False, "you marked a message, then took it back"
                     break
+        if at and sender and lab == "spam":
+            for k, b in list(self.blocks.items()):   # held since for reading like what you marked: that was this answer
+                made = float(b.get("created") or 0)
+                if b.get("source") == "sense" and b.get("who") == sender and made >= at - 2 and next_spam is None \
+                        and not self.spam_marked.get(sender):
+                    self.blocks.pop(k)
+                    self._unhold(sender, made)
+                    self.offences[sender] = [t for t in self.offences.get(sender, ()) if abs(t - made) > 5]
+                    if not self.offences[sender]:
+                        del self.offences[sender]
+                    self.sync_pending = True
+                    back.append("no longer held")
         lost = dict(did.get("lost") or {})
         if at and sender and lab == "spam" and not known and not self.spam_marked.get(sender):
             lost = {str(ev.get("channel") or "*"): float(ev.get("ts") or at) for ev in self.trust_events
@@ -8707,7 +8721,18 @@ class SpamGuard:
                 failed.append("the trust")
         lkey = str(body.get("packet") or "") or f"{sender}|{text}"
         back = self._undo_marks(did, sender, text, lkey, others, later)
-        for k in ("mark", "at", "print", "watch", "watch_at", "lost", "was_reviewed", "route", "way", "bot", "noted"):
+        if did.get("freed"):   # this answer ended a time-out: judged afresh, unless another Not spam answer says the same
+            same = next((x for x in reversed(before + later) if x.get("mark") == "not_spam"), None)
+            if same is not None:
+                same["freed"] = did["freed"]
+            else:
+                self.suppressed.pop(did["freed"], None)
+        free = self._timeouts_check(time.time())
+        if sender in free:
+            back.append("no longer timed out")
+        if free:
+            self._urgent_sync = True
+        for k in ("mark", "at", "print", "watch", "watch_at", "lost", "was_reviewed", "route", "way", "bot", "noted", "freed"):
             left.pop(k, None)
         for k in (key, legacy):
             self.verdict_done.pop(k, None)
@@ -8813,6 +8838,12 @@ class SpamGuard:
             # trust: the checks still apply, and trust stays per channel. A Spam answer, Stop trusting or Undo ends it.
             self.reviewed_names[sender] = time.time()
             did["reviewed"] = sender
+        if v == "not_spam" and sender and self._timeouts_check(time.time(), sender):
+            self._urgent_sync = True
+        if v == "not_spam" and sender:
+            freed = [k for k in (self._timeout_key(sender, ch) for ch in self.cfg["channels"]) if k in stood["blocks"] and k not in self.blocks]
+            if freed:
+                did["freed"] = freed[0]
         if sender and v in ("spam", "not_spam"):
             did["who"], did["mark"], did["at"] = sender, v, float(self.label_at.get(lkey) or time.time())
             if (len(self.spam_marked.get(sender) or ()), len(self.genuine_marks)) != stood["noted"]:
@@ -13231,8 +13262,12 @@ class SpamGuard:
     def timeout_candidates(self, now: float) -> dict:
         """Names to time out, with the channel and the reason: marked as spam by you in the last day, or stopped
         repeatedly; and new names that sent the very same message as one of those in the last six hours."""
-        bad = {n for n, ts in self.spam_marked.items() if any(t > now - 86400 for t in ts)}
-        bad |= {n for n in self.offences if self.repeat_offender(n, now)}
+        marked = {n for n, ts in self.spam_marked.items() if any(t > now - 86400 for t in ts)}
+        stopped = {n for n in self.offences if self.repeat_offender(n, now)}
+        bad = marked | stopped
+
+        def root(names) -> Optional[list]:   # the marked names it rests on; None when it rests on more than your answers
+            return None if names & stopped else sorted(names & marked)
         out: dict = {}
         texts: dict = {}
         where: dict = {}
@@ -13241,19 +13276,63 @@ class SpamGuard:
                 continue
             t = normalise(e.text or "")
             where[e.sender] = e.channel or "Public"
-            if len(t) >= self.TIMEOUT_SAME_MIN:
+            if len(t) >= self.TIMEOUT_SAME_MIN and self.labels.get(e.packet or f"{e.sender}|{e.text}") != "not_spam":
                 texts.setdefault(t, set()).add(e.sender)
         for n in sorted(bad):
             ch = where.get(n)
             if ch and not self._timeout_exempt(n, ch):
-                out[n] = (ch, "You marked this name as spam, or it kept being stopped")
+                out[n] = (ch, "You marked this name as spam, or it kept being stopped", root({n}))
         for names in texts.values():
             if names & bad and not any(self.is_known(n) for n in names):   # words known people also use are ordinary
                 for n in sorted(names - bad):
                     ch = where[n]
                     if n not in out and not self._timeout_exempt(n, ch):
-                        out[n] = (ch, "Sent the same message as a name already timed out")
+                        out[n] = (ch, "Sent the same message as a name already timed out", root(names & bad))
         return out
+
+    @staticmethod
+    def _timeout_key(name: str, ch: str) -> str:
+        return "timeout:" + hashlib.sha1(f"{name}|{ch}".encode(), usedforsecurity=False).hexdigest()[:10]
+
+    def _timeouts_check(self, now: float, again: Optional[str] = None) -> list:
+        """Ends time-outs that have lost their reason: the Spam answer behind one was taken back, or it is on someone
+        SpamGuard knows or you trust, who are never timed out. One with another reason by now stays, and rests on that
+        from here on. again: a name you just said Not spam about, looked at afresh. Returns the names let go."""
+        gone, current = [], None
+        for k, b in list(self.blocks.items()):
+            if b.get("source") != "timeout":
+                continue
+            name, ch = str(b.get("value") or ""), str(b.get("channel") or "Public")
+            since = float(b.get("created") or now)
+            ours = self._timeout_exempt(name, ch)
+            roots = b.get("for")
+            if not ours:
+                if name != again and not (isinstance(roots, list) and roots and not any(
+                        self.repeat_offender(n, now) or any(t > since - 86400 for t in self.spam_marked.get(n, ())) for n in roots)):
+                    continue
+                if current is None:
+                    current = self.timeout_candidates(now)
+                if name in current:
+                    b["reason"], b["for"] = current[name][1], (current[name][2] or [])[:5]
+                    continue
+            self.blocks.pop(k)
+            self._unhold(name, since)
+            self.sync_pending = self._important = True
+            gone.append(name)
+            self.note(f"Ended the time-out on '{name[:24]}': " + ("SpamGuard knows this name, or you trust it" if ours
+                                                               else "the Spam answer behind it was taken back"))
+        return gone
+
+    def _timeout_again(self, name: str) -> None:
+        """An earlier "let them through" no longer keeps a time-out off this name."""
+        for ch in {*self.cfg["channels"], "Public"}:
+            self.suppressed.pop(self._timeout_key(name, ch), None)
+
+    def _unhold(self, name: str, since: float) -> None:
+        """Copies held by a hold that was a mistake don't count against the name on the People page."""
+        for h, v in (self.held_names.get(name) or {}).items():
+            if float(h) >= since - 3600:
+                v[1] = 0
 
     PRIVATE_BURST_MIN = 30     # packets in ten minutes on one unreadable channel
     PRIVATE_NEW_DAYS = 3       # a channel first heard this recently counts as new
@@ -14006,10 +14085,13 @@ class SpamGuard:
 
         # 3c3. Time-outs (experimental): names you marked as spam, or keep being stopped, and new names sending
         # the same message as them, are held for a few hours.
+        self._timeouts_check(now)
         if c.get("auto_timeout"):
-            for name, (ch, why) in list(self.timeout_candidates(now).items())[:self.TIMEOUT_MAX]:
-                bk = "timeout:" + hashlib.sha1(f"{name}|{ch}".encode(), usedforsecurity=False).hexdigest()[:10]
+            for name, (ch, why, roots) in list(self.timeout_candidates(now).items())[:self.TIMEOUT_MAX]:
+                bk = self._timeout_key(name, ch)
                 if bk not in self.blocks and want(bk, "burst", name, why, "timeout", channel=ch, ttl=self.TIMEOUT_SECONDS, from_ts=now):
+                    if bk in self.blocks and roots:
+                        self.blocks[bk]["for"] = roots[:5]
                     self._exp("auto_timeout", "timed out a spammer or one of their other names", ref=f"{bk}|{int(now // 3600)}")
 
         # 3d. Congestion (experimental): one entry repeater over its airtime budget for one kind of packet.
@@ -15298,6 +15380,8 @@ class SpamGuard:
             self.sync_ms = round((time.monotonic() - t0) * 1000)   # for Health: how long a rule write takes
             if self.__dict__.get("_sync_seq", 0) == seq:
                 self.sync_pending = False
+            else:   # something changed while this was on its way, and a newer write may have landed first: look again
+                self.sync_pending = self._urgent_sync = True
         log.info("Policy synced: %d SpamGuard rule(s), %d of your own rule(s), mode=%s%s",
                  n_ours, n_user, self.cfg["mode"], " (PAUSED)" if self.cfg.get("paused") else "")
         return True
@@ -19041,6 +19125,7 @@ class SpamGuard:
                     if acted != "copy":
                         self.spam_marked.setdefault(sender, []).append(now)
                         self.spam_marked[sender] = self.spam_marked[sender][-20:]
+                        self._timeout_again(sender)
                         if self.trust_on.pop(sender, None) is not None:
                             self._revoke_trust(sender, self.MARK_TRUST_WHY)
                             # Trust from an earlier Not spam tap ends: the name itself sent spam. Trust you gave it
@@ -19148,6 +19233,13 @@ class SpamGuard:
                         d["bad"] = [h for h in d["bad"] if h != b["value"]]
                         d["auto"] = [h for h in d["auto"] if h != b["value"]]
                     msg += f" The hold on that name through repeater {b['value']} was removed."
+                elif b and sender and ((b.get("source") in ("timeout", "pubbot") and b.get("value") == sender)
+                                       or (b.get("source") == "sense" and b.get("who") == sender)):
+                    # An automatic hold on this one name, and you say its message was fine
+                    self.blocks.pop(key)
+                    self.suppressed[key] = now + 86400
+                    self._unhold(sender, float(b.get("created") or now))
+                    msg += " The automatic hold on the name has ended."
                 elif b and b["kind"] == "burst" and b.get("source") in ("machine", "botmark"):
                     self.blocks.pop(key)
                     self.suppressed[key] = now + 86400
