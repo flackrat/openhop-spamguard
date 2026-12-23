@@ -86,7 +86,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.93.0"
+VERSION = "6.94.0"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.9.1"
@@ -3580,6 +3580,8 @@ class SpamGuard:
         # Your one-tap labels (packet id, or "name|text") -> "spam" / "not_spam", for the replay tool
         self.labels: collections.OrderedDict = collections.OrderedDict()
         self._review_secret = secrets.token_bytes(16)
+        self.bot_marks: dict = {}   # name -> {"t": when you last marked it a bot, "k": the messages you did it on}
+        self.bot_auto: dict = {}    # name -> when SpamGuard last saw it behave like a bot
         self.undecided: collections.OrderedDict = collections.OrderedDict()      # question -> when you left it undecided
         self.review_again: collections.OrderedDict = collections.OrderedDict()   # question -> when you asked for it back
         self.flood_repeats: dict[str, list] = {}   # telemetry flood key -> when it was held, for longer holds when it comes back
@@ -4335,6 +4337,17 @@ class SpamGuard:
         if isinstance(wn, dict):
             self.way_names = {str(k): {str(n): float(t) for n, t in v.items() if isinstance(t, (int, float))}
                               for k, v in wn.items() if isinstance(v, dict)}
+        bm = st.get("bot_marks")
+        if isinstance(bm, dict):
+            self.bot_marks = {str(n): {"t": float(r["t"]), "k": [str(k) for k in (r.get("k") or [])][-self.BOT_MARK_KEYS:]}
+                              for n, r in list(bm.items())[-self.BOT_MARKS_KEEP:]
+                              if isinstance(r, dict) and isinstance(r.get("t"), (int, float)) and isinstance(r.get("k") or [], list)}
+        else:   # marked before names were kept: those still held are known from their holds
+            self.bot_marks = {str(b["value"]): {"t": float(b.get("created") or time.time()), "k": []}
+                              for b in self.blocks.values() if b.get("source") == "botmark" and isinstance(b.get("value"), str)}
+        ba = st.get("bot_auto")
+        if isinstance(ba, dict):
+            self.bot_auto = {str(n): float(t) for n, t in list(ba.items())[-200:] if isinstance(t, (int, float))}
         bc = st.get("bot_casts")
         if isinstance(bc, dict):
             self.bot_casts = {str(n): {"ts": [float(t) for t in (r.get("ts") or []) if isinstance(t, (int, float))][-20:],
@@ -4657,7 +4670,7 @@ class SpamGuard:
                 if isinstance(t, (int, float)) and not isinstance(t, bool):
                     getattr(self, name)[str(k)[:40]] = float(t)
         for k, v in (st.get("labels") or {}).items():
-            if v in ("spam", "not_spam"):
+            if v in ("spam", "not_spam", "bot"):
                 self.labels[str(k)] = v
         self.label_at = {str(k): float(t) for k, t in (st.get("label_at") or {}).items() if str(k) in self.labels}
         if isinstance(st.get("level_preview"), dict):
@@ -4913,6 +4926,8 @@ class SpamGuard:
                     "held_names": dict(list(self.held_names.items())[-3000:]),
                     "sender_paths": dict(list(self.sender_paths.items())[-self.SENDER_PATHS_MAX:]),
                     "labels": dict(list(self.labels.items())[-1000:]),
+                    "bot_marks": dict(list(self.bot_marks.items())[-self.BOT_MARKS_KEEP:]),
+                    "bot_auto": {n: round(t) for n, t in list(self.bot_auto.items())[-200:]},
                     "undecided": {k: round(t, 1) for k, t in list(self.undecided.items())[-self.UNDECIDED_KEEP:]},
                     "review_again": {k: round(t, 1) for k, t in list(self.review_again.items())[-self.UNDECIDED_KEEP:]},
                     "near": {k: v[-30:] for k, v in list(self.near.items())[-3000:] if v},
@@ -4964,6 +4979,8 @@ class SpamGuard:
         self.trust_on.clear()
         self.mark_counts.clear()
         self.undecided.clear()
+        self.bot_marks.clear()
+        self.bot_auto.clear()
         self.review_again.clear()
         self.verdict_done.clear()
         self.spam_texts.clear()
@@ -8645,6 +8662,30 @@ class SpamGuard:
                 self.allow_senders.add(ev["sender"])
 
     BOT_MARK_DAYS = 7
+    BOT_MARKS_KEEP, BOT_MARK_KEYS = 500, 20
+
+    def _bot_label(self, sender: str, key: str, lab: str) -> None:
+        """Keeps which names you marked as bots, for the People page. A note only: the hold is made elsewhere."""
+        rec = self.bot_marks.get(sender)
+        if lab == "bot":
+            rec = self.bot_marks.pop(sender, None) or {"t": 0.0, "k": []}
+            rec["k"] = ([k for k in rec["k"] if k != key] + [key])[-self.BOT_MARK_KEYS:]
+            rec["t"] = time.time()
+            self.bot_marks[sender] = rec   # most recently marked last
+            while len(self.bot_marks) > self.BOT_MARKS_KEEP:
+                self.bot_marks.pop(next(iter(self.bot_marks)))
+        elif rec and (key in rec["k"] or (lab == "none" and not rec["k"])):   # that answer was taken back or changed
+            rec["k"] = [k for k in rec["k"] if k != key]
+            if not rec["k"]:
+                self.bot_marks.pop(sender, None)
+
+    def bot_kind(self, name: str, now: Optional[float] = None) -> Optional[dict]:
+        """Who says this name is a bot: you, SpamGuard or both. None when nobody does."""
+        now = now or time.time()
+        you = self.bot_marks.get(name)
+        cast = (self.__dict__.get("bot_casts") or {}).get(name) or {}
+        auto = bool(cast.get("tagged")) or (self.bot_auto.get(name, 0) >= now - 7 * 86400 and name not in self.allow_senders)
+        return {"you": you["t"] if you else None, "auto": auto} if you or auto else None
 
     def _bot_verdict(self, item: dict, key: str) -> dict:
         """Your answer: this name is a bot. Not spam, so its words aren't blocked from anyone else and it doesn't
@@ -9368,6 +9409,7 @@ class SpamGuard:
         casts = self.__dict__.get("bot_casts") or {}
         for k in [k for k, r in casts.items() if not r.get("ts") or r["ts"][-1] < now - 7 * 86400]:
             del casts[k]   # a bot tag lasts a week after its last broadcast
+        self.bot_auto = {n: t for n, t in self.bot_auto.items() if t >= now - 7 * 86400}
 
     def release_duplicate(self, b: dict):
         """Forgive the copies of a duplicate block's message seen so far, instead of holding the block
@@ -9664,7 +9706,7 @@ class SpamGuard:
         return "learning", heard + ". Not yet let through blocks"
 
     NEW_ARRIVAL_DAYS = 7
-    PEOPLE_SHOW = ("active", "new", "worth", "copied", "check", "watch", "held", "marked", "mixed", "renames", "trusted", "known",
+    PEOPLE_SHOW = ("active", "new", "worth", "copied", "check", "watch", "held", "bot", "marked", "mixed", "renames", "trusted", "known",
                    "learning", "quiet", "crowd", "all")
 
     STAGE_LOG_DAYS = 30
@@ -9776,6 +9818,8 @@ class SpamGuard:
         names.update(dict.fromkeys(self.trust_on))
         names.update(dict.fromkeys(n for n, mc in self.mark_counts.items() if mc[0] and mc[1]))   # marked both ways: worth a look
         names.update(dict.fromkeys(self.on_watch))
+        bots = {n for n in (*self.bot_marks, *self.bot_auto, *(self.__dict__.get("bot_casts") or {})) if self.bot_kind(n, now)}
+        names.update(dict.fromkeys(bots))   # a name marked as a bot stays findable however long it has been quiet
         copied = self._copied_names(now)
         names.update(dict.fromkeys(copied))   # someone using the name stays on the list even after you forget it
         checking = self._new_direction_names(now) - copied   # a new direction (amber), nothing probable yet
@@ -9807,6 +9851,8 @@ class SpamGuard:
                 groups.append("crowd")   # unproven names written alike, the look of a flood of disposable names
             if n in renamed:
                 groups.append("renames")
+            if n in bots:
+                groups.append("bot")
             mc = self.mark_counts.get(n) or (0, 0)
             if mc[0]:
                 groups.append("marked")
@@ -9865,6 +9911,7 @@ class SpamGuard:
                         "stage": self._stage(n, st, v, quiet, now, forget_at, w, sp),
                         "bot": bool(((self.__dict__.get("bot_casts") or {}).get(n) or {}).get("tagged")),
                         "bot_why": self.bot_why(n),
+                        "bot_kind": self.bot_kind(n, now),
                         "history": self.stage_history(n),
                         "known": self.is_known(n), "trusted": n in self.allow_senders, "carried": n in carried,
                         "trusted_on": sorted(self.trust_on.get(n) or ()) if n not in self.allow_senders else [],
@@ -11489,6 +11536,10 @@ class SpamGuard:
             return
         self.stats["pubbots"] += 1
         self._hist_bump(e.ts, "pb")
+        self.bot_auto.pop(e.sender, None)
+        self.bot_auto[e.sender] = e.ts
+        while len(self.bot_auto) > 200:
+            self.bot_auto.pop(next(iter(self.bot_auto)))
         bk = "pubbot:" + hashlib.sha1(f"{e.sender}|{e.channel}".encode(), usedforsecurity=False).hexdigest()[:10]
         if self.cfg.get("public_bots_log_only", False) or bk in self.blocks or self.suppressed.get(bk, 0) > time.time():
             return
@@ -12099,7 +12150,7 @@ class SpamGuard:
         secret = "kept"
         with self.lock:
             for k, v in ans.items():
-                if isinstance(k, str) and 0 < len(k) <= 600 and v in ("spam", "not_spam") and k not in self.labels:
+                if isinstance(k, str) and 0 < len(k) <= 600 and v in ("spam", "not_spam", "bot") and k not in self.labels:
                     self.labels[k] = v
                     t = when.get(k)
                     self.label_at[k] = float(t) if isinstance(t, (int, float)) and not isinstance(t, bool) and 0 < t <= now else now
@@ -18721,6 +18772,8 @@ class SpamGuard:
                     while len(self.labels) > 1000:
                         old, _ = self.labels.popitem(last=False)
                         self.label_at.pop(old, None)
+                if sender and sender not in ("?", "Unknown"):
+                    self._bot_label(sender, key, lab)
                 self._sense_label(key, text, lab)
                 self._important = True
                 msg = {"spam": "Labelled as spam", "not_spam": "Labelled as fine", "bot": "Marked as a bot",
@@ -18943,9 +18996,26 @@ class SpamGuard:
                     self.allow_senders.discard(name)
                     self.put_on_watch(name, "Put on watch by you (looks like a name you watched)", now)
                 msg = f"{len(names)} lookalike name{'s are' if len(names) != 1 else ' is'} on watch."
+            elif op == "not_bot":
+                name = str(body.get("name", ""))
+                rec = self.bot_marks.pop(name, None)
+                if rec is None:
+                    raise ValueError("You haven't marked that name as a bot")
+                for k in rec["k"]:
+                    if self.labels.get(k) == "bot":
+                        self.labels.pop(k, None)
+                        self.label_at.pop(k, None)
+                held = [k for k, b in self.blocks.items() if b.get("source") == "botmark" and b.get("value") == name]
+                for k in held:
+                    self.blocks.pop(k)
+                self._review_count = (0, 0)
+                self._important = self.sync_pending = self._urgent_sync = True
+                self.note(f"'{name[:24]}' is no longer marked as a bot (by hand)")
+                msg = f"'{name}' is no longer marked as a bot" + (", and the hold that came with it has ended" if held else "")
             elif op == "forget_known":
                 name = str(body.get("name", ""))
                 was = self.known.pop(name, None) is not None or self.on_watch.pop(name, None) is not None
+                was = (self.bot_marks.pop(name, None) is not None) | (self.bot_auto.pop(name, None) is not None) | was
                 self.on_watch.pop(name, None)
                 trusted = name in self.allow_senders
                 self.allow_senders.discard(name)
@@ -19269,7 +19339,7 @@ def load_page() -> str:
 
 
 ACTIONS = {"dismiss_link", "oh_advert_limit", "trust_review", "accept_signer", "dismiss_signer", "unbind_signer", "unblock", "block_hop", "block_route", "mute", "hold_name_hop", "block_channel", "engine_on", "channel_blocking", "watch", "watch_many", "accept_route", "dismiss_route", "accept_type", "dismiss_type", "block_text", "mark_spam", "not_spam", "extend", "rule_action", "hop_mode",
-           "forget_path", "allow_hop", "unallow_hop", "allow_sender", "unallow_sender", "forget_known", "allow_text",
+           "forget_path", "allow_hop", "unallow_hop", "allow_sender", "unallow_sender", "forget_known", "not_bot", "allow_text",
            "unallow_text", "spoofed", "botsafe_keep", "auto_chan_undo", "dismiss_change", "add_channel", "add_openhop_channel", "profile_save", "profile_import", "profile_apply", "profile_delete", "remove_channel", "clear_auto", "clear_suppressed", "fg_start_now", "fg_auto", "fg_relearn",
            "allow_origin", "unallow_origin", "lockdown", "reset_all", "clear_history", "clear_held", "clear_recent",
            "hide_source", "label", "preview_now", "busy_allow", "busy_unallow", "busy_dismiss", "chan_try"}
