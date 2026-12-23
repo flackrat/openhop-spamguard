@@ -9667,7 +9667,14 @@ class SpamGuard:
         offender = self.repeat_offender(name, now)
         is_held = not self.earned_known(name) and name not in self.allow_senders and (
             offender or any(b.get("source") != "manual" for b in holds) or (held >= self.HELD_MIN and held * 2 >= msgs))
+        # Held for being a bot and nothing else: you or SpamGuard say it is one, every hold on it is a bot hold, and
+        # nothing here points to spam. Only the words on the People page use this; what is held doesn't change.
+        kind = self.bot_kind(name, now) if is_held else None
+        as_bot = bool(kind) and not offender and not linked and not (self.mark_counts.get(name) or (0,))[0] \
+            and not any(t > now - 30 * 86400 for t in self.spam_marked.get(name, ())) \
+            and not any(b.get("source") not in ("botmark", "pubbot") or b.get("dodges") for b in holds)
         return {"held": is_held, "msgs": msgs, "copies": held, "offender": offender,
+                "as_bot": ("you" if kind["you"] else "auto") if as_bot else None,
                 "holds": [self.describe(b) for b in holds][:5],
                 "until": max((b["expires"] for b in holds), default=None),
                 "dodges": sum(int(b.get("dodges") or 0) for b in holds),
@@ -9688,6 +9695,9 @@ class SpamGuard:
                 bits.append("carried on from another name")
             if rec["marked"]:
                 bits.append(f"you marked {rec['marked']} as spam")
+            if rec["as_bot"]:
+                return "held", "Held as a bot, not for spam: " + ", ".join(
+                    ["you marked it as a bot" if rec["as_bot"] == "you" else "SpamGuard tagged it as a bot"] + bits) + ". Never let through blocks"
             return "held", "Held for sending spam: " + ", ".join(bits or ["a hold is in place"]) + ". Never let through blocks"
         days = int((time.time() - v[0]) // 86400) if v[0] else 0
         heard = (f"Heard for {days} day{'s' if days != 1 else ''}" if days else "First heard today") + \
@@ -9787,6 +9797,10 @@ class SpamGuard:
                     "Marking one of its messages as spam, or removing the trust, ends it.", "ends": None}
         if st == "held":
             until = (sp or {}).get("until")
+            if (sp or {}).get("as_bot"):
+                return {"key": "held", "label": "Held", "ends": until,
+                        "meaning": "Messages from this name are being held because it is a bot, not for spam. The hold ends by itself."
+                                   + (" To end it now, press the button above." if sp["as_bot"] == "you" else " If this is a person, trust the name.")}
             return {"key": "held", "label": "Held", "ends": until,
                     "meaning": "Messages from this name are being held for spam. The hold ends by itself once the spam stops, and the name then goes on watch."}
         if st == "watch":
@@ -9981,6 +9995,9 @@ class SpamGuard:
         out.append({"dim": "Behaviour", "label": beh, "facts": facts})
         trust = "trusted by you" if name in self.allow_senders else "trusted on some channels" if self.trust_on.get(name) else "marked by you" if mc and mc[0] else "no answer from you"
         tf = []
+        if name in self.bot_marks:
+            trust = "marked by you" if trust == "no answer from you" else trust
+            tf.append("marked as a bot")
         if mc and mc[0]:
             tf.append(f"marked as spam {int(mc[0])} time{'s' if int(mc[0]) != 1 else ''}")
         if mc and len(mc) > 1 and mc[1]:
@@ -10093,6 +10110,9 @@ class SpamGuard:
         """How likely this name's own messages are spam, 0 (cool, an ordinary settled person) to 100 (hot), with the
         reasons. Someone copying the name doesn't warm it: that is shown separately, as it isn't the person's doing."""
         now = now or time.time()
+        rec = self.spam_record(name, now)
+        if rec["as_bot"] and standing == "held":   # held for being a bot: that says nothing about spam
+            return {"score": 40, "level": "yellow", "why": ["held as a bot, not for spam"], "text": "Held as a bot"}
         score = self.WARMTH_BASE.get(standing, 40)
         why = []
         mc = self.mark_counts.get(name) or [0, 0, 0.0]
@@ -10102,7 +10122,6 @@ class SpamGuard:
         if mc[1]:
             score -= min(30, 10 * int(mc[1]))
             why.append("marked not spam by you")
-        rec = self.spam_record(name, now)
         if rec["msgs"] and rec["copies"]:
             score += round(40 * rec["copies"] / rec["msgs"])
             why.append("some of its messages were held")

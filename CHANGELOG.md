@@ -20,6 +20,7 @@ The detail is below, newest first. In short:
 Bots in one place.
 
 - **Bots filter on People:** lists every name marked as a bot, by you or by SpamGuard, and says which. **Not a bot** takes your own mark back and ends its hold.
+- **A bot isn't called a spammer:** a name held only for being a bot now says so on People, instead of "Held for sending spam" and "Probably spam".
 - **Bot answers are remembered:** they were forgotten when SpamGuard restarted, so those messages could come back to To review. They are now kept, and put back from a backup too.
 
 ## v6.93.0

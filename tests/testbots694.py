@@ -59,6 +59,22 @@ for i in range(g.BOT_MARKS_KEEP+20): g._bot_label(f"Quarry N{i}",f"k{i}","bot")
 check(len(g.bot_marks)==g.BOT_MARKS_KEEP and f"Quarry N{i}" in g.bot_marks,"the list is limited, newest kept")
 for i in range(60): g._bot_label("Quarry N999",f"k{i}","bot")
 check(len(g.bot_marks["Quarry N999"]["k"])==g.BOT_MARK_KEYS,"so are the messages kept with a name")
+# a bot isn't called a spammer, unless something else says it is one
+g=guard(mock()); ans(g,"bot","Quarry Weather"); day=str(int(T//3600*3600)); g.held_names["Quarry Weather"]={day:[4,3]}
+blocks=json.dumps(g.blocks,sort_keys=True,default=str); r=bots(g)["Quarry Weather"]; words=lambda r: json.dumps([r["why"],r["stage"],r["warmth"]])
+check(r["standing"]=="held" and r["why"].startswith("Held as a bot, not for spam: you marked it") and "3 of 4" in r["why"] and "not for spam" in r["stage"]["meaning"],f"held only for being a bot: it says so ({r['why']})")
+check(r["warmth"]["text"]=="Held as a bot" and r["warmth"]["level"]=="yellow" and "sending spam" not in words(r),f"and the bar doesn't say Probably spam ({r['warmth']})")
+check(any("marked as a bot" in f for d in r["dims"] for f in d["facts"]),"your answer is on record")
+c=g.people({"show":"all"})["counts"]; check(c["held"]==1 and c["worth"]==0,"still under Held, no longer under Worth a look")
+check(json.dumps(g.blocks,sort_keys=True,default=str)==blocks,"nothing about the hold itself changed")
+g.blocks.clear(); r=bots(g)["Quarry Weather"]; check(r["standing"]=="held" and "not for spam" in r["why"],"the same in the days after its hold has ended")
+g.blocks.clear(); g.mark_counts["Quarry Weather"]=[1,0,T]; r=bots(g)["Quarry Weather"]; check(r["why"].startswith("Held for sending spam") and "text" not in r["warmth"],"once you mark it as spam too, it says spam")
+g.mark_counts.clear(); g._add_block("x2","repeat",["w"],"made-up hold","repeat",channel="Public",ttl=3600,from_ts=T); g.blocks["x2"]["who"]="Quarry Weather"
+check(bots(g)["Quarry Weather"]["why"].startswith("Held for sending spam"),"or once it is held for something else as well")
+g=guard(mock()); g.bot_auto["Quarry Greeter"]=T; g._add_block("pubbot:x","burst","Quarry Greeter","made-up hold","pubbot",channel="Public",ttl=86400,from_ts=T)
+r=bots(g)["Quarry Greeter"]; check("SpamGuard tagged it as a bot" in r["why"] and "trust the name" in r["stage"]["meaning"],f"one SpamGuard tagged says that instead ({r['why']})")
+g=guard(mock()); g._add_block("b9","burst","Quarry Sly","made-up hold","burst",channel="Public",ttl=86400,from_ts=T)
+st,why=g.standing("Quarry Sly"); w=g.warmth("Quarry Sly",st); check(st=="held" and why.startswith("Held for sending spam") and w["level"]=="red" and "text" not in w,"a name held for spam reads as before")
 # from an older version: names still held are picked up; anything damaged is ignored
 g=guard(mock()); ans(g,"bot","Quarry Weather"); st=g.state_dict(); f=g.file_cfg["state_file"]
 import itertools

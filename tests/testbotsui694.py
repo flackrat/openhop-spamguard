@@ -23,6 +23,7 @@ async def main():
         names=[await x.get_attribute("data-pn") for x in await pg.locator("#pplList details[data-pn]").all()]
         check(sorted(names)==["Quarry Greeter","Quarry Weather"],f"by keyboard: it lists both ({names})")
         t=await pg.inner_text("#pplList"); check("Marked as a bot by you" in t and "Looks like a bot" in t,"each tagged with who marked it")
+        check("Held as a bot" in t and "Probably spam" not in t and "sending spam" not in t,"and a bot isn't called a spammer")
         await go(); check(await chip.get_attribute("aria-pressed")=="true","the choice is remembered")
         for vw in (320,390,1280):
             await pg.set_viewport_size({"width":vw,"height":900}); await go()

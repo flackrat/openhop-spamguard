@@ -2236,7 +2236,7 @@ async function pplLoad(more,keep){
 }
 // How likely a name's own messages are spam, cool to hot. The words carry the meaning; the colour only adds to it.
 const WARM={green:"Looks genuine",yellow:"Not known yet",amber:"Worth a look",red:"Probably spam"};
-function warmBar(w){ const t=WARM[w.level]||"";
+function warmBar(w){ const t=w.text||WARM[w.level]||"";
   return `<span class="warm" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${w.score}" aria-valuetext="${esc(t)}${w.why.length?": "+esc(w.why.join(", ")):""}" aria-label="How likely their messages are spam">
     <span class="warm-track" aria-hidden="true"><i style="left:${Math.max(0,Math.min(100,w.score))}%"></i></span><span class="warm-txt warm-${w.level}">${esc(t)}</span></span>`; }
 function copyBanner(p){ const c=p.copies, red=c.others.filter(g=>g.level==="red"), n=red.reduce((a,g)=>a+g.red,0), code=h=>`<code>${esc(h)}</code>`;
@@ -2282,7 +2282,7 @@ function pplRender(){
         ${p.last_route?`<dt>Last route</dt><dd>${code(p.last_route)} <span class="explain">${ago(p.last_route_at)}</span></dd>`:""}
         ${p.spam?`<dt>Held</dt><dd>${fmtN(p.spam.copies)} of ${fmtN(p.spam.msgs)} messages in the last 7 days</dd>
           ${p.spam.holds.length?`<dt>Holding now</dt><dd>${p.spam.holds.map(esc).join("<br>")}${p.spam.until?` <span class="explain">${left(Math.max(0,p.spam.until-Date.now()/1000))}</span>`:""}</dd>`:""}
-          ${p.dims?`<dt>What is on record</dt><dd class="explain">${p.dims.map(x=>`<b>${esc(x.dim)}:</b> ${esc(x.label)} <span class="small">(${x.facts.map(esc).join("; ")})</span>`).join("<br>")}<br><span class="small">Five separate lines with no total. They are notes only and decide nothing.</span></dd>`:""}
+          ${p.dims?`<dt>What is on record</dt><dd class="explain">${p.dims.map(x=>`<b>${esc(x.dim)}:</b> ${esc(x.label)} ${x.facts.length?`<span class="small">(${x.facts.map(esc).join("; ")})</span>`:""}`).join("<br>")}<br><span class="small">Five separate lines with no total. They are notes only and decide nothing.</span></dd>`:""}
           ${p.changed?`<dt>Changed lately</dt><dd>${p.changed.map(x=>x.kind==="back"?`${provTag("measured")} back after ${x.after_days} days quiet.`:`${provTag("measured")} ${fmtN(x.last_day)} messages in the last day against about ${x.usual_per_day} a day before.`).join(" ")} <span class="explain">This is only a note: trust and holds are unchanged, and a change of habit is often innocent.</span> ${btn("Hide","/dismiss_change",{name:p.name},"quiet")}</dd>`:""}
           ${p.elsewhere?`<dt>Other channels</dt><dd>Held on ${p.elsewhere.held_on.map(esc).join(", ")}. Also heard on ${p.elsewhere.passed_on.map(x=>esc(x[0])+" ("+fmtN(x[1])+")").join(", ")}, where nothing is held. <span class="explain">Each channel counts a name's messages on its own, so a hold on one doesn't reach another. That doesn't show the name is safe or unsafe. Muting is a separate button below and changes nothing else.</span></dd>`:""}
           ${p.spam.dodges?`<dt>Got round a hold</dt><dd>${p.spam.dodges} time${p.spam.dodges===1?"":"s"}, by changing how the message is written. The hold followed.</dd>`:""}
