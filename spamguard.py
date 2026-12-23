@@ -8282,7 +8282,7 @@ class SpamGuard:
         """A saved record of what an answer did, with anything unexpected left out. here: saved by this SpamGuard.
         From a backup only the parts that mean the same anywhere are taken."""
         rec: dict = {}
-        for k, n in (("block", 120), ("let_in", 200), ("reviewed", 200)):
+        for k, n in (("block", 120), ("let_in", 200), ("reviewed", 200), ("who", 200), ("gave", 80), ("bot", 80)):
             if isinstance(v.get(k), str) and 0 < len(v[k]) <= n:
                 rec[k] = v[k]
         if not here:
@@ -8296,29 +8296,49 @@ class SpamGuard:
         for k in ("route", "way"):
             if isinstance(v.get(k), list) and len(v[k]) == 2 and all(isinstance(x, str) and len(x) <= 200 for x in v[k]):
                 rec[k] = list(v[k])
-        if v.get("was_reviewed") is True:
-            rec["was_reviewed"] = True
+        for k in ("was_reviewed", "noted"):
+            if v.get(k) is True:
+                rec[k] = True
         w = v.get("watch")
         if isinstance(w, dict) and (not w or (num(w.get("since")) and num(w.get("clean_from")))):
             rec["watch"] = dict(w)
+            if num(v.get("watch_at")):
+                rec["watch_at"] = float(v["watch_at"])
         if isinstance(v.get("lost"), dict):
             lost = {str(c)[:80]: float(t) for c, t in list(v["lost"].items())[:60] if num(t)}
             if lost:
                 rec["lost"] = lost
         return rec
 
-    def _undo_marks(self, did: dict, sender: str, text: str, lkey: str) -> list:
+    def _undo_later(self, key: str, legacy: Optional[str], sender: str) -> tuple:
+        """Your other answers that still stand: all of them, and those about the same name before and after this one."""
+        others, before, later, seen = [], [], [], False
+        for k, x in self.verdict_done.items():
+            if k in (key, legacy):
+                seen = True
+                continue
+            others.append(x)
+            if x.get("who") == sender:
+                (later if seen else before).append(x)
+        return others, before, later
+
+    def _undo_marks(self, did: dict, sender: str, text: str, lkey: str, others: list, later: list) -> list:
         """Takes back what an answer noted against (or for) a name, so a slip of the finger leaves nothing behind:
-        the mark, being put on watch, the trust it ended, and the remembered words. What happened since stays.
-        Answers from before this was recorded are matched by the moment they were given."""
-        lab, at = did.get("mark") or self.labels.get(lkey), did.get("at") or self.label_at.get(lkey)
+        the mark, being put on watch, the trust it ended, and the remembered words. Answers stack: when a later one
+        about the same name still stands, what this one found is handed to it, and comes back when that goes too.
+        Anything you decided about the name since wins (see _undo_forget). Answers from before this was recorded are
+        matched by the moment they were given, and only put a name right when no other Spam answer on it is left."""
+        known = bool(did.get("who"))   # recorded, not worked out
+        lab, at = did.get("mark") if known else self.labels.get(lkey), did.get("at") or self.label_at.get(lkey)
         back: list = []
+        next_spam = next((x for x in later if x.get("mark") == "spam"), None)
+
+        def near(t) -> bool:
+            return bool(at) and isinstance(t, (int, float)) and abs(t - at) < 2.0
         if at:
-            def near(t) -> bool:
-                return isinstance(t, (int, float)) and abs(t - at) < 2.0
             if sender and lab == "spam":
                 ts = self.spam_marked.get(sender) or []
-                hit = next((t for t in ts if near(t)), None)
+                hit = min((t for t in ts if near(t)), key=lambda t: abs(t - at), default=None) if did.get("noted") or not known else None
                 if hit is not None:
                     ts.remove(hit)
                     if not ts:
@@ -8326,19 +8346,25 @@ class SpamGuard:
                 if did.get("mark") or hit is not None:
                     self._mark_less(sender, 0)
                 w = self.on_watch.get(sender)
-                if w and w.get("why") == self.MARK_WATCH_WHY and near(w.get("last_hold")) \
-                        and ("watch" in did if did.get("mark") else w.get("times") == 1):
+                if known and "watch" in did and next_spam is not None:
+                    if "watch" in next_spam:
+                        next_spam["watch"] = did["watch"]   # that one renewed the watch: before both, it stood like this
+                    else:
+                        next_spam["watch"], next_spam["watch_at"] = did["watch"], did.get("watch_at") or 0
+                elif w and w.get("why") == self.MARK_WATCH_WHY and (
+                        ("watch" in did and w.get("last_hold") == did.get("watch_at")) if known
+                        else (hit is not None and w.get("times") == 1 and not self.spam_marked.get(sender))):
                     if did.get("watch"):
                         self.on_watch[sender] = dict(did["watch"])   # it was on watch before: back to how that stood
                     else:
                         self.on_watch.pop(sender, None)
                         back.append("no longer on watch")
                 pr = did.get("print") or self._text_print(text)
-                if text and (did.get("print") or near(self.spam_texts.get(pr))) \
-                        and not any(x.get("print") == pr and x is not did and x.get("at") != at for x in self.verdict_done.values()):
+                if text and (did.get("print") or near(self.spam_texts.get(pr))) and not any(x.get("print") == pr for x in others):
                     self.spam_texts.pop(pr, None)
             elif sender and lab == "not_spam":
-                hit = next((t for t in self.genuine_marks if near(t)), None)
+                hit = min((t for t in self.genuine_marks if near(t)), key=lambda t: abs(t - at), default=None) \
+                    if did.get("noted") or not known else None
                 if hit is not None:
                     self.genuine_marks.remove(hit)
                 if did.get("mark") or near((self.mark_counts.get(sender) or [0, 0, 0])[2]):
@@ -8348,21 +8374,29 @@ class SpamGuard:
                     x["neg"], x["why"] = False, "you marked a message, then took it back"
                     break
         lost = dict(did.get("lost") or {})
-        if at and sender and lab == "spam" and not lost:
+        if at and sender and lab == "spam" and not known and not self.spam_marked.get(sender):
             lost = {str(ev.get("channel") or "*"): float(ev.get("ts") or at) for ev in self.trust_events
                     if ev.get("sender") == sender and ev.get("why") == self.MARK_TRUST_WHY and near(ev.get("revoked"))}
+        for ch in list(lost):
+            # a later answer that would have ended the same trust (Spam: any; Bot: its own channel) holds on to it
+            for x in later:
+                if x.get("gave") == ch:   # it was trusted before that answer too, so that one isn't the reason for it
+                    x.pop("gave", None)
+                    x.pop("let_in", None)
+                if x.get("mark") == "spam" or x.get("bot") == ch:
+                    x["lost"] = {ch: lost.pop(ch), **(x.get("lost") or {})}
+                    break
         if sender and lost:
             for ch, t in lost.items():
                 if ch == "*":
                     self.allow_senders.add(sender)
                 else:
                     self.trust_on.setdefault(sender, {}).setdefault(ch, t)
-                for ev in self.trust_events:
-                    if ev.get("sender") == sender and str(ev.get("channel") or "*") == ch and ev.get("why") in (self.MARK_TRUST_WHY, self.BOT_TRUST_WHY) \
-                            and at and near(ev.get("revoked")):
-                        ev["revoked"], ev["why"] = None, None
+                ended = [ev for ev in self.trust_events if ev.get("sender") == sender and str(ev.get("channel") or "*") == ch
+                         and ev.get("why") in (self.MARK_TRUST_WHY, self.BOT_TRUST_WHY)]
+                if ended:
+                    ended[-1]["revoked"], ended[-1]["why"] = None, None
             back.append("trusted again" if "*" in lost else "trusted again on " + ", ".join(sorted(lost)))
-        others = [x for x in self.verdict_done.values() if x is not did and x != did]
         if did.get("route") and not any(x.get("route") == did["route"] for x in others):
             rk, who = did["route"]
             r = self.route_log.get(rk) or {}
@@ -8374,8 +8408,22 @@ class SpamGuard:
             if d:
                 d["bad"] = [h for h in d["bad"] if h != did["way"][1]]
         if sender and did.get("was_reviewed"):
-            self.reviewed_names.setdefault(sender, time.time())
+            if next_spam is not None:
+                next_spam["was_reviewed"] = True
+            else:
+                self.reviewed_names.setdefault(sender, time.time())
         return back
+
+    def _undo_forget(self, name: str) -> None:
+        """You have just decided for yourself whether this name is trusted: from now on that stands, whatever
+        earlier answer about it is taken back."""
+        for x in self.verdict_done.values():
+            if x.get("who") == name or x.get("let_in") == name:
+                for k in ("lost", "gave", "let_in"):
+                    x.pop(k, None)
+        for ev in self.trust_events:
+            if ev.get("sender") == name and ev.get("why") in (self.MARK_TRUST_WHY, self.BOT_TRUST_WHY):
+                ev["why"] += ", and you decided again since"
 
     def _mark_less(self, sender: str, which: int) -> None:
         mc = self.mark_counts.get(sender)
@@ -8616,8 +8664,11 @@ class SpamGuard:
         # Taking an answer back is two steps (lift the block, stop trusting the name), and it is not all-or-nothing:
         # each step is tried on its own, and whatever could not be done stays on record for the next try.
         left, failed = dict(did), []
+        others, before, later = self._undo_later(key, legacy, sender)
         if did.get("block"):
-            if (self.blocks.get(did["block"]) or {}).get("source") in ("manual", "botmark"):
+            if any(x.get("block") == did["block"] for x in others):
+                left.pop("block", None)   # another answer of yours holds it too, and that one stands
+            elif (self.blocks.get(did["block"]) or {}).get("source") in ("manual", "botmark"):
                 try:
                     self.action("unblock", {"key": did["block"]})
                     left.pop("block", None)
@@ -8626,18 +8677,37 @@ class SpamGuard:
             else:
                 left.pop("block", None)   # already gone, or no longer this answer's: nothing to lift
         if did.get("reviewed"):
-            self.reviewed_names.pop(did["reviewed"], None)
+            for x in later:
+                if x.pop("was_reviewed", None):   # a later Spam answer ended it: that one no longer has it to give back
+                    break
+                if x.get("mark") == "not_spam" and x.get("gave"):
+                    x["reviewed"] = did["reviewed"]   # a later Not spam answer says the same, and that one stands
+                    break
+            else:
+                self.reviewed_names.pop(did["reviewed"], None)
             left.pop("reviewed", None)
-        if did.get("let_in"):
+        gave = did.get("gave")
+        for x in later if gave else ():   # trust from this answer that a later one ended isn't that one's to give back
+            if x.get("gave") == gave:
+                break
+            if gave in (x.get("lost") or {}):
+                x["lost"].pop(gave)
+                break
+        # Does another Not spam answer, not ended by a Spam or Bot answer since, give the same trust?
+        last = next((x for x in reversed(before) if x.get("gave") == gave or gave in (x.get("lost") or {})), None) if gave else None
+        if gave and (any(x.get("gave") == gave for x in later) or (last is not None and last.get("gave") == gave)):
+            for k in ("gave", "let_in"):   # another Not spam answer gives the same trust, and that one stands
+                left.pop(k, None)
+        elif gave or did.get("let_in"):
             try:
-                self.action("unallow_sender", {"sender": did["let_in"]})
-                left.pop("let_in", None)
+                self.action("unallow_sender", {"sender": sender if gave else did["let_in"], **({"only": gave} if gave else {})})
+                for k in ("gave", "let_in"):
+                    left.pop(k, None)
             except Exception:
                 failed.append("the trust")
         lkey = str(body.get("packet") or "") or f"{sender}|{text}"
-        with self.lock:
-            back = self._undo_marks(did, sender, text, lkey)
-        for k in ("mark", "at", "print", "watch", "lost", "was_reviewed", "route", "way"):
+        back = self._undo_marks(did, sender, text, lkey, others, later)
+        for k in ("mark", "at", "print", "watch", "watch_at", "lost", "was_reviewed", "route", "way", "bot", "noted"):
             left.pop(k, None)
         for k in (key, legacy):
             self.verdict_done.pop(k, None)
@@ -8658,7 +8728,8 @@ class SpamGuard:
                 self.spam_texts.pop(next(iter(self.spam_texts)))
         # How the name stood before this answer, so taking it back can put it right again
         stood = {"watch": copy.deepcopy(self.on_watch.get(sender)), "all": sender in self.allow_senders,
-                 "on": dict(self.trust_on.get(sender) or {}), "rev": sender in self.reviewed_names, "blocks": set(self.blocks)}
+                 "on": dict(self.trust_on.get(sender) or {}), "rev": sender in self.reviewed_names, "blocks": set(self.blocks),
+                 "noted": (len(self.spam_marked.get(sender) or ()), len(self.genuine_marks))}
         if v == "bot":
             return self._bot_verdict(item, key)
         if v == "spoofed":
@@ -8668,8 +8739,7 @@ class SpamGuard:
             for k in ("route", "way"):
                 if b2.get("_" + k):
                     did[k] = b2["_" + k]
-            if did:
-                self._undo_remember(key, did, did.get("block"))
+            self._undo_remember(key, dict(did, who=sender), did.get("block"))
             return {"ok": True, "message": msg.rstrip(".") + ".", "undo": True}
         msg = self.action("label", dict(item, label=v)).get("message", "").split(". Labels are kept")[0].split(". Turn on the evidence")[0]
         msg = msg.replace("Labelled as spam", "Marked as spam").replace("Labelled as fine", "Marked as not spam")
@@ -8744,11 +8814,21 @@ class SpamGuard:
             self.reviewed_names[sender] = time.time()
             did["reviewed"] = sender
         if sender and v in ("spam", "not_spam"):
-            did["mark"], did["at"] = v, float(self.label_at.get(lkey) or time.time())
+            did["who"], did["mark"], did["at"] = sender, v, float(self.label_at.get(lkey) or time.time())
+            if (len(self.spam_marked.get(sender) or ()), len(self.genuine_marks)) != stood["noted"]:
+                did["noted"] = True
+        if v == "not_spam" and sender:
+            # The trust this answer gave, and where: only that is taken back with it
+            want = "*" if body.get("trust") == "everywhere" else (body.get("channel") if body.get("channel") in self.cfg["channels"] else "Public")
+            has = sender in self.allow_senders if want == "*" else want in (self.trust_on.get(sender) or {})
+            had = stood["all"] if want == "*" else want in stood["on"]
+            if has and body.get("trust") != "none" and (not had or any(x.get("who") == sender and x.get("gave") == want for x in self.verdict_done.values())):
+                did["gave"] = want
         if v == "spam" and sender:
             if text:
                 did["print"] = self._text_print(text)
             if self.on_watch.get(sender) != stood["watch"]:
+                did["watch_at"] = float((self.on_watch.get(sender) or {}).get("last_hold") or 0)
                 did["watch"] = stood["watch"] or {}   # this answer put it on watch: how it stood before, if it was already
             lost = {c: t for c, t in stood["on"].items() if c not in (self.trust_on.get(sender) or {})}
             if stood["all"] and sender not in self.allow_senders:
@@ -8827,6 +8907,7 @@ class SpamGuard:
     def _end_trust(self, name: str, why: str) -> bool:
         """Ends every trust you gave a name, with its records, so a restart can't bring it back."""
         had = name in self.allow_senders or name in self.trust_on
+        self._undo_forget(name)
         self.allow_senders.discard(name)
         self.trust_on.pop(name, None)
         self._revoke_trust(name, why)
@@ -8889,7 +8970,7 @@ class SpamGuard:
         self.suppressed.pop(bk, None)
         self._add_block(bk, "burst", sender, "You marked this name as a bot", "botmark", channel=ch,
                         ttl=self.BOT_MARK_DAYS * 86400, from_ts=time.time())
-        self._undo_remember(key, {"block": bk, **({"lost": {ch: had}} if had is not None else {})}, bk)
+        self._undo_remember(key, {"who": sender, "bot": ch, "block": bk, **({"lost": {ch: had}} if had is not None else {})}, bk)
         self._important = self.sync_pending = self._urgent_sync = True
         self.note(f"'{sender[:24]}' marked as a bot: held on {ch} for a week")
         return {"ok": True, "undo": True,
@@ -19229,6 +19310,7 @@ class SpamGuard:
                        f"{int(self.cfg.get('known_min_minutes', 0))} minutes.")
             elif op == "allow_sender":
                 who = str(body.get("sender", ""))
+                self._undo_forget(who)
                 self.allow_senders.add(who)
                 self.trust_on.pop(who, None)   # trusted everywhere now
                 self._revoke_trust(who, "trusted everywhere instead")
@@ -19256,7 +19338,20 @@ class SpamGuard:
                     else:
                         msg = f"'{name}' is no longer trusted"
             elif op == "unallow_sender":
-                self._end_trust(str(body.get("sender", "")), "you took the trust back")
+                who, only = str(body.get("sender", "")), body.get("only")
+                if only:   # one answer taken back: just the trust it gave
+                    if only == "*":
+                        self.allow_senders.discard(who)
+                        for ev in self.trust_events:
+                            if ev.get("sender") == who and ev.get("how") == "everywhere" and not ev.get("revoked"):
+                                ev["revoked"], ev["why"] = now, "you took the answer back"
+                    else:
+                        (self.trust_on.get(who) or {}).pop(only, None)
+                        if not self.trust_on.get(who):
+                            self.trust_on.pop(who, None)
+                        self._revoke_trust(who, "you took the answer back", channel=only)
+                else:
+                    self._end_trust(who, "you took the trust back")
             elif op == "allow_text":
                 t = str(body.get("text", "")).strip()
                 if len(t) < 3:

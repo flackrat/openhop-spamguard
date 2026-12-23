@@ -25,7 +25,7 @@ Bots in one place.
 
 From a check of the whole build:
 
-- **Taking an answer back undoes all of it:** a Spam answer given by mistake could leave a real person on watch, without their long-standing place or the trust you gave them. They now stand exactly as before, after a restart too.
+- **Taking an answer back undoes all of it:** a Spam answer given by mistake could leave a real person on watch, without their long-standing place or the trust you gave them. They now stand exactly as before, after a restart too. Only what that answer did is taken back: your other answers, and anything you decided since, stand.
 - **Trust you end stays ended:** after Forget or Put on watch, a restart could trust the name again.
 - **Saving:** a save could fail when something changed at the same moment, including the last one before a restart.
 - **Under load:** an answer is now one step, pages no longer fail now and then, and LinkGuard can't start two downloads at once.
