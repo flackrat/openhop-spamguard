@@ -54,7 +54,7 @@ Most MeshCore spam tools either hide spam on your own phone, while the mesh stil
 - **Two repeaters, one set of decisions:** export your blocks and exceptions from one SpamGuard and import them into another.
 
 **FloodGuard: airtime**
-- **Floods of any packet type**, judged by how busy the radio is, not who sent them. Direct messages and known people always get through.
+- **Floods of any packet type**, judged by how busy the radio is, not who sent them. Channel messages it can read are left alone.
 - **Learns your mesh** for three days, then sets and keeps its own limits.
 - **Hop limits** like MeshCore's `flood.max.unscoped` and `flood.max.advert`.
 - **Damaged copies** counted, and optionally not passed on.
