@@ -66,7 +66,7 @@ check(g._history_days("Qhist Qname", now) == 3, "H1 three earlier days count")
 g.day_seen["Qone Qday"] = [int(now // day)]
 check(g._history_days("Qone Qday", now) == 0, "H2 today never counts for itself")
 g.day_seen["Qtwo Qdays"] = [int(now // day) - 1, int(now // day) - 1, int(now // day) - 2]
-g._add_block("k", "text", "hello hello hello", "t", "campaign", channel="Public", ttl=3600)
+g._add_block("k", "text", "free gravel at the quarry", "t", "campaign", channel="Public", ttl=3600)
 e = sg.Event(now, ["07"], "Qhist Qname", "hello", "Public"); e.matched = "k"
 g._note_day(e, now)
 check("Qhist Qname" not in g.day_seen, "H3 its own caught message starts its history again")

@@ -86,7 +86,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.94.1"
+VERSION = "6.94.2"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.9.1"
@@ -263,7 +263,7 @@ SETTINGS_META: list[dict] = [
      "help": "How long SpamGuard remembers which repeaters normally send traffic, used to tell genuine repeaters from a spammer's changing identities."},
     # -- FloodGuard: airtime floods of any packet type (not just channel messages)
     {"key": "floodguard", "group": "FloodGuard", "type": "bool",
-     "risk": "During a flood, long-distance flood packets may miss this repeater for a few minutes. Direct messages and known people's channel messages always get through.",
+     "risk": "During a flood, long-distance flood packets may miss this repeater, direct messages too if they are a big part of it.",
      "label": "FloodGuard: contain floods when the radio gets too busy",
      "help": "Contains floods of any packet type, even encrypted ones, by watching how busy the radio is. When flood traffic keeps it busier than the limit below, flood packets that have come further than normal aren't passed on, tightening step by step and lifting once quiet. It learns this repeater's traffic for three days first."},
     {"key": "flood_busy_percent", "group": "FloodGuard", "type": "int", "min": 5, "max": 90, "unit": "%",
@@ -275,7 +275,7 @@ SETTINGS_META: list[dict] = [
      "label": "Never limit flood packets to fewer hops than",
      "help": "FloodGuard starts just above the longest routes it normally hears and tightens two hops at a time while the radio stays busy, but never below this."},
     {"key": "flood_spare_messages", "group": "FloodGuard", "type": "bool",
-     "risk": "Off, channel and direct messages from far away are cut off along with the flood. On, they always get through, unless packets SpamGuard can't read are themselves the flood.",
+     "risk": "Off, channel and direct messages from far away are cut off along with the flood. On, they get through, unless packets SpamGuard can't read, direct messages included, are a big part of the flood.",
      "label": "Never hold back people's messages while the radio is busy",
      "help": "Channel messages, direct messages and their delivery receipts are left out of the busy limit and the no-region hop limit. Telemetry, requests, group data and adverts are still held. Spam on channels is still caught by SpamGuard."},
     {"key": "flood_repeat_longer", "group": "FloodGuard", "type": "bool",
@@ -2273,13 +2273,47 @@ GREETING_WORDS = frozenset("good morning afternoon evening night hello hi hiya h
                            "warmest regards lovely holiday holidays break family everybody have enjoy safe new year years hogmanay eve boxing "
                            "day days easter diwali eid mubarak hanukkah chanukah sameach shana tova halloween birthday anniversary "
                            "congratulations congrats well done blessed of us great wonderful nadolig llawen blwyddyn newydd dda nollaig chridheil "
-                           "bliadhna mhath ùr frohe weihnachten feliz navidad joyeux noël".split())
+                           "bliadhna mhath ùr frohe weihnachten feliz navidad joyeux noël "
+                           "people peeps meshies friends chaps gents ladies gentlemen yall very ho god bless peace joy santa".split())
+# A greeting many people send on the same day, for never holding everyone who says it. Kept much tighter than the list
+# above: a word that says what the greeting is, and round it only words that can't turn it into a slogan.
+GREETING_CORE = frozenset("hny nye boxing morning afternoon evening night morn mornin evenin hello hi hiya hey heya eyup thanks cheers greetings christmas xmas crimbo "
+                          "chrimbo noel noël yule yuletide easter diwali eid hanukkah chanukah hogmanay halloween birthday nadolig blwyddyn nollaig "
+                          "bliadhna weihnachten navidad noël natale kerstfeest jul świąt feestdagen feste jahr année".split())
+GREETING_ROUND = frozenset("good merry happy very warm warmest best wishes season seasons s lovely great wonderful blessed have a an the and to for of "
+                           "from you your all everyone everybody folks people peeps mesh meshcore meshers meshies friends when it comes chaps gents ladies gentlemen lads guys mate family "
+                           "yall new year years eve day boxing holiday holidays god bless peace joy ho mubarak sameach llawen newydd dda chridheil mhath "
+                           "ùr frohe frohes neues feliz joyeux joyeuses bonne buon buone god vrolijk prettige wesołych og en und et y".split())
 
 
 def is_greeting(text: str) -> bool:
     """A short plain greeting or thanks (a few common words, nothing else). A test message is never one."""
     w = re.sub(r"[^\w\s]|_", " ", re.sub(r"@\[[^\]]*\]", " ", str(text or "").replace("'", "").replace("\u2019", "")).lower()).split()
     return 0 < len(w) <= 6 and "test" not in w and all(x in GREETING_WORDS for x in w)
+
+
+def only_greeting(piece, channel: Optional[str] = None) -> bool:
+    """A piece of text (or a list of words) that is nothing but a greeting: too ordinary to hold everyone who says it,
+    however many do. A piece can be cut in the middle of a word, so its two ends count as part of one. It may name
+    where someone is from, or the channel it is on; any other extra word, a link or a number makes it a message."""
+    listed = isinstance(piece, (list, tuple))
+    raw = " ".join(str(x) for x in piece) if listed else str(piece or "")
+    if len(raw) > 90 or re.search(r"[/@#:=\\]|\w\.\w", raw):
+        return False
+    w = re.sub(r"[^\w\s]|_", " ", re.sub(r"['\u2019]", "", raw).lower()).split()
+    if not w or not (any(x in GREETING_CORE for x in w) or ("new" in w and {"year", "years"} & set(w)) or (w[0] == "happy" and re.search(r"\b20[2-9]\d\b", raw))):
+        return False
+    here = set(re.findall(r"[^\W\d_]+", str(channel or "").lower()))
+    words = GREETING_CORE | GREETING_ROUND
+    for i, x in enumerate(w):
+        if x in words or x in here or re.fullmatch(r"20[2-9]\d", x):
+            continue
+        if i and w[i - 1] == "from" and i == len(w) - 1 and x.isalpha() and len(x) <= 14:
+            continue
+        if not listed and len(w) > 1 and ((i == 0 and any(g.endswith(x) for g in words)) or (i == len(w) - 1 and any(g.startswith(x) for g in words))):
+            continue
+        return False
+    return True
 
 
 def is_greeting_with_tag(text: str) -> bool:
@@ -4739,7 +4773,8 @@ class SpamGuard:
                 self._chan_who_prune(now)
                 d = self.state_dict()
                 t_built = time.monotonic()
-                d["save_seq"] = 0
+                d.pop("save_seq", None)
+                d["save_seq"] = 0   # last, so the number can be put in below without writing everything out again
                 raw0 = json.dumps(d, separators=(",", ":")).encode("utf-8")
                 t_dumped = time.monotonic()
                 digest = hashlib.blake2b(raw0, digest_size=16).digest()
@@ -4751,7 +4786,9 @@ class SpamGuard:
                     return None
                 self.save_seq = self.__dict__.get("save_seq", 0) + 1   # which save is newest, whatever the file dates say
                 d["save_seq"] = self.save_seq
-                raw = json.dumps(d, separators=(",", ":")).encode("utf-8") if self.save_seq else raw0
+                end = b'"save_seq":0}'
+                raw = raw0[:-len(end)] + b'"save_seq":%d}' % self.save_seq if raw0.endswith(end) \
+                    else json.dumps(d, separators=(",", ":")).encode("utf-8")
                 parts = {"build_ms": round((t_built - t_save) * 1000), "dump_ms": round((time.monotonic() - t_built) * 1000)}
             except Exception as e:
                 log.warning("Could not save state: %s", e)
@@ -5628,6 +5665,12 @@ class SpamGuard:
                     mo = h.setdefault("fmo", {})
                     ok_ = str(min(hops - lim_now, 16))
                     mo[ok_] = mo.get(ok_, 0) + 1
+            if ptype == 2:   # direct messages held back, by how far they had come (four hops to a step): counts only
+                dm = h.setdefault("fdm", {})
+                step = str(min(hops, 63) // 4 * 4)
+                dm[step] = dm.get(step, 0) + 1
+            elif ptype in (3, 8):   # and the receipts and paths that deliver them
+                h["fdr"] = h.get("fdr", 0) + 1
             path = parse_path(p.get("original_path"))
             if path:   # the first repeater on the route: where the flood came into the mesh
                 fh = h.setdefault("fh", {})
@@ -5908,6 +5951,7 @@ class SpamGuard:
                  "top_way_in_share": (self.fg_understanding(now)["entry"] or [{}])[0].get("share"),
                  "thin_data": bool(self.fg_understanding(now)["warning"]),
                  "messages_over_by": {str(r["extra"]): r["saves"] for r in self.fg_message_table(now)["rows"]},
+                 "direct_24h": self.fg_direct_held(now),
                  "stopped_by_hops": dict(sorted(by_hops.items(), key=lambda kv: int(kv[0]))),
                  "stopped_by_hops_all_limits": dict(sorted(by_hops_all.items(), key=lambda kv: int(kv[0])))})
 
@@ -6263,6 +6307,20 @@ class SpamGuard:
 
     FG_MSG_EXTRAS = (2, 4, 6, 8, 12, 16)
 
+    def fg_direct_held(self, now: Optional[float] = None, secs: int = 86400) -> dict:
+        """Direct messages FloodGuard held back lately, out of those heard (packets, not people's messages: one message
+        can be several). Counts from the hourly record; who sent them and what they said is never known here."""
+        cut = (now or time.time()) - secs
+        by: collections.Counter = collections.Counter()
+        heard = receipts = 0
+        for k, v in self.hist.items():
+            if int(k) >= cut:
+                for step, n in (v.get("fdm") or {}).items():
+                    by[int(step)] += int(n)
+                receipts += int(v.get("fdr") or 0)
+                heard += int(((v.get("kt") or {}).get("2") or [0])[0])
+        return {"held": sum(by.values()), "heard": heard, "receipts": receipts, "by_hops": {str(k): by[k] for k in sorted(by)}}
+
     def fg_message_table(self, now: Optional[float] = None) -> dict:
         """Channel messages the busy limit stopped in the last 7 days, and how many of them N extra hops would have let
         through (counts only, from the hourly record). 'passed' is the messages let through now only because of the extra hops."""
@@ -6328,6 +6386,8 @@ class SpamGuard:
                 "peak": f.get("peak") if f.get("limit") else None, "episodes": int(f.get("episodes") or 0),
                 "reach": reach, "floor": c.get("flood_hop_floor"), "damaged": self.damaged_stats(), "coding_rate": self.coding_rate(),
                 "spares": bool(c.get("flood_spare_messages", True)),
+                "guards": [w for w in ("direct", "unread") if self._fg_guard_on(w)] if f.get("limit") and c.get("flood_spare_messages", True) else [],
+                "direct_held": self.fg_direct_held() if c.get("floodguard") else None,
                 "unscoped": int(c.get("flood_max_unscoped") or 0) if c.get("floodguard") else 0,
                 "advert": int(c.get("flood_max_advert") or 0) if c.get("floodguard") else 0,
                 "rules": sorted(self.fg_rule_ids()) if c.get("floodguard") and (f.get("limit") or c.get("flood_max_unscoped") or c.get("flood_max_advert")) else [],
@@ -12200,7 +12260,7 @@ class SpamGuard:
             if (hist["count"] <= 2 and hist["first"] >= now - c["window_seconds"]
                     and e.sender not in self.allow_senders):
                 h["new"].add(e.sender)
-            if e.campaign in campaign_senders:
+            if e.campaign in campaign_senders and not only_greeting(strip_mentions(e.text), e.channel):
                 h["campaign"].add(e.sender)
         return {"window": win, "long": long_win, "hops": hops, "campaigns": campaigns}
 
@@ -12247,6 +12307,8 @@ class SpamGuard:
         now = time.time()
         expires = (from_ts or now) + (ttl or self.cfg["block_ttl_seconds"])
         if kind in ("text", "words"):
+            if source != "manual" and only_greeting(value, channel):
+                return False   # half the mesh says it on the day: never held by itself, only by you
             expires = min(expires, now + TEXT_BLOCK_MAX_SECONDS)
         if expires <= now:
             return False
@@ -13460,6 +13522,11 @@ class SpamGuard:
         elif self.signer_suggest:
             self.signer_suggest = {}
 
+        for k in [k for k, b in self.blocks.items() if b.get("kind") in ("text", "words") and b.get("source") != "manual"
+                  and only_greeting(b.get("value"), b.get("channel"))]:   # set by an earlier version
+            self.note(f"Stopped blocking {self.describe(self.blocks.pop(k))}: it is only a greeting")
+            self._urgent_sync = changed = True
+
         # 0. Sentences several unknown names have sent, remembered for a fortnight (experimental).
         if c.get("remember_sentences"):
             cut = now - self.SENTENCE_DAYS * 86400
@@ -13489,11 +13556,18 @@ class SpamGuard:
             for cc in a["campaigns"].values():
                 if not self.campaign_actionable(cc, c):
                     continue
+                rest = [e for e in cc["events"] if not only_greeting(strip_mentions(e.text), e.channel)]
+                if len(rest) < len(cc["events"]):   # people saying the same greeting neither make a campaign nor hide one
+                    if len({e.sender for e in rest}) < c["text_distinct_senders"]:
+                        continue
+                    cc = dict(cc, events=rest, senders={e.sender for e in rest})
                 originals = list(dict.fromkeys(e.text for e in cc["events"]))
                 raws = [strip_mentions(t) for t in originals]
                 last = max(e.ts for e in cc["events"])
                 common = self._rule_text(common_substring(raws, c["min_rule_chars"]), originals, c["min_rule_chars"])
                 ws = common_words(raws, c["min_rule_chars"]) if len(raws) > 1 else None
+                if len({e.sender for e in cc["events"] if any(k in e.text for k in LINK_MARKS)}) >= c["text_distinct_senders"]:
+                    self.link_wave = max(self.__dict__.get("link_wave", 0), last)   # a link each behind the same words
                 long_ttl = int(c.get("spam_text_days", 0) * 86400) if cc.get("strong") else 0
                 ttl = max(long_ttl, c["block_ttl_seconds"]) if long_ttl else None
                 if common:
@@ -14371,7 +14445,7 @@ class SpamGuard:
         elif hl == "campaign":
             busy = [max(b["created"], b.get("last_hit") or 0) for b in self.blocks.values()
                     if b.get("source") == "campaign" and b["kind"] in ("text", "words") and not b.get("gate")]
-            latest = max(busy, default=0)
+            latest = max([*busy, self.__dict__.get("link_wave", 0)])
             if latest > now - 3600:
                 want("links:new", "links", list(LINK_MARKS),
                      "A spam campaign is under way, so links are held unless the sender is known", "links",
@@ -17776,7 +17850,7 @@ class SpamGuard:
                 # FloodGuard's own state: what it learnt and from how much, and whether a limit is on (counts only)
                 "floodguard_state": (lambda g: {k: g.get(k) for k in ("learning", "relearning", "acting", "learnt", "learnt_at",
                                                                       "learn_sample", "auto", "limit", "since", "peak", "episodes",
-                                                                      "reach", "stopped_24h", "stopped_7d", "unscoped", "advert")})(self.fg_status()),
+                                                                      "reach", "stopped_24h", "stopped_7d", "unscoped", "advert", "guards", "direct_held")})(self.fg_status()),
                 "settings_changes": hist,
             }
 

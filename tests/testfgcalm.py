@@ -49,12 +49,32 @@ async def main():
                 ("a day or more" not in a["page"], "no long-running note before a day")]
         await show(fgd(70)); a = await info()
         res += [("a day or more" in a["page"] and "#/settings" in a["link"], "after a day the page points at the busy limit in Settings: " + str(a["link"])),
-                ("raises its own busy limit" in a["page"], "and says FloodGuard is raising its own limit while it is automatic"),
+                ("can adjust its busy limit" in a["page"], "and says FloodGuard can adjust its limit while it is automatic"),
                 ("FloodGuard is active" in a["call"], "the Overview stays calm")]
         await show(fgd(70, auto=[])); a = await info()
-        res.append(("raises its own busy limit" not in a["page"], "a limit you set yourself isn't described as automatic"))
+        res.append(("can adjust its busy limit" not in a["page"], "a limit you set yourself isn't described as automatic"))
         await show(fgd(70, acting=False, learning=True)); a = await info()
         res.append(("only counting" in a["call"] and "info" in a["cls"], "still only counting while it learns: unchanged wording"))
+        # 6.94.2: the page says plainly what a flood's limit leaves alone, and when the busy level couldn't be learnt
+        for age, head in ((0.2, "Containing a flood"), (70, "Holding back")):
+            await show(fgd(age, spares=True, guards=[])); a = await info()
+            res.append((head in a["page"] and "except people's messages." in a["page"] and "always get through" not in a["page"], f"{head}: messages left alone, without 'always'"))
+            for g, words in ((["direct"], "Direct messages are a big part"), (["unread"], "Channel messages SpamGuard can't read are a big part"), (["direct", "unread"], "Direct messages and channel messages SpamGuard can't read are a big part")):
+                await show(fgd(age, spares=True, guards=g, always_busy=True)); a = await info()
+                res.append((words in a["page"] and "can read still get through" in a["page"] and "except people's messages" not in a["page"] and "People's messages still get through" not in a["page"], f"{head}: says so when the limit covers {g}"))
+            await show(fgd(age, spares=False, guards=[])); a = await info()
+            res.append(("set route are never touched" in a["page"], f"{head}: unchanged when messages aren't spared"))
+        now = time.time()
+        await show(fgd(70, learnt_at=now, learnt={"flood_max_advert": 12})); a = await info()
+        res.append(("Busy level not learnt" in a["page"], "says when the busy level could not be learnt"))
+        for why, kw in (("it was learnt", dict(learnt_at=now, learnt={"flood_busy_percent": 22})), ("it is still learning", dict(learnt_at=now, learning=True)), ("you set it yourself", dict(learnt_at=now, auto=[])), ("it hasn't looked yet", {})):
+            await show(fgd(70, **kw)); a = await info()
+            res.append(("Busy level not learnt" not in a["page"], "but not when " + why))
+        T = "()=>document.querySelector('#fgCard').textContent"
+        await show(fgd(5, direct_held={"held": 12, "heard": 340, "receipts": 5, "by_hops": {"16": 12}}))
+        res.append(("held back 12 of the 340 direct message packets heard, and 5 receipts" in await pg.evaluate(T), "the direct messages held are shown"))
+        await show(fgd(5, direct_held={"held": 0, "heard": 340, "receipts": 0, "by_hops": {}}))
+        res.append(("direct message packets" not in await pg.evaluate(T), "and left out when there are none"))
         # short enough for a phone: the notices were most of the screen before
         await show(fgd(5)); a = await info()
         res.append((len(a["call"]) < 150, f"the Overview notice is short ({len(a['call'])} characters)"))

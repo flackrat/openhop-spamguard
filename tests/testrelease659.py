@@ -68,7 +68,7 @@ g._save_state(force=True); g._save_join()
 st2=read_state(g.cfg["state_file"])
 text=json.dumps(st2)
 check("long_watch" in text,"the watch survives a restart")
-check(all(set(r)<= {"type","event","verdict","on_hours","limit","level","proposed","busy","flood_share","peak","stopped_24h","caught_24h","messages_24h","checks","would_raise","ts","hours_over_now","hours_over_proposed","stopped_in_freed_hours","stopped_by_hops","stopped_in_freed_hours_other_limits","stopped_in_freed_hours_unknown","stopped_by_hops_all_limits","top_way_in_share","thin_data","messages_over_by"} for r in g.evidence.rows if r.get("type")=="floodguard_watch"),"records hold only numbers")
+check(all(set(r)<= {"type","event","verdict","on_hours","limit","level","proposed","busy","flood_share","peak","stopped_24h","caught_24h","messages_24h","checks","would_raise","ts","hours_over_now","hours_over_proposed","stopped_in_freed_hours","stopped_by_hops","stopped_in_freed_hours_other_limits","stopped_in_freed_hours_unknown","stopped_by_hops_all_limits","top_way_in_share","thin_data","messages_over_by","direct_24h"} for r in g.evidence.rows if r.get("type")=="floodguard_watch"),"records hold only numbers")
 
 # --- off when FloodGuard is off
 m,g=setup(); g.cfg["floodguard"]=False; g.fg.update(limit=12,since=now-3*86400); g.fg_long_watch(now)
