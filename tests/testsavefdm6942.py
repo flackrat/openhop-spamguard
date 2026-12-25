@@ -55,7 +55,7 @@ r=g.fg_direct_held(); check(r=={"held":4,"heard":7,"receipts":2,"by_hops":{"16":
 tot=sum(v.get("fc",0) for v in g.hist.values()); check(tot==9,f"the total is unchanged: {tot}")
 old=str(int((time.time()-3*86400)//3600*3600)); g.hist[old]={"m":0,"c":0,"x":0,"g":0,"a":0.0,"h":{},"fdm":{"16":50},"fdr":9,"kt":{"2":[80,1]}}
 check(g.fg_direct_held()==r and g.fg_direct_held(secs=7*86400)["held"]==54,"the last day only, unless asked for more")
-g.hist[str(int(time.time()//3600*3600)-3600)]={"m":1,"c":0,"x":0,"g":0,"a":0.0,"h":{}}; check(g.fg_direct_held()==r,"hours from an older version have no count and do no harm")
+g.hist[str(int(time.time()//3600*3600)-5*3600)]={"m":1,"c":0,"x":0,"g":0,"a":0.0,"h":{}}; check(g.fg_direct_held()==r,"hours from an older version have no count and do no harm")
 save_now(g); h=sg.SpamGuard(dict(g.file_cfg)); check(h.fg_direct_held()==r,"kept over a restart")
 kept=json.dumps([{k:v.get(k) for k in ("fdm","fdr")} for v in g.hist.values()]); check("A1" not in kept,"nothing about the route is in the count")
 s=g.fg_status(); check(s["direct_held"]==r and s["guards"]==[],"on the page, and no flood means nothing is covered")
