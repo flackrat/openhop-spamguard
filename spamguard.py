@@ -86,10 +86,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.94.2"
+VERSION = "6.94.3"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.9.1"
+FLOODGUARD_VERSION = "1.9.2"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -1109,6 +1109,20 @@ def channel_hash_byte(secret_hex: str) -> int:
     if len(b) >= 32 and b[16:32] == b"\x00" * 16:
         b = b[:16]
     return hashlib.sha256(b[:32]).digest()[0]
+
+
+_channel_code = functools.lru_cache(maxsize=4096)(channel_hash_byte)   # asked for often: the same few keys every time
+
+
+def _plain_key(key) -> str:
+    """A channel key in one form, however it was written (a short key can be padded to 32 bytes with zeros)."""
+    k = str(key or "").strip().lower()
+    return k[:32] if len(k) == 64 and k.endswith("0" * 32) else k
+
+
+def _keys_in(thing) -> set:
+    """Every channel key in a piece of openHop's settings, wherever it stands."""
+    return {_plain_key(k) for k in re.findall(r'"(?:0x)?([0-9a-fA-F]{64}|[0-9a-fA-F]{32})"', json.dumps(thing))}
 
 
 # Well-known public #hashtag channels, tried against traffic SpamGuard can't read so busy ones can be named.
@@ -3704,6 +3718,8 @@ class SpamGuard:
         self.way_names: dict[str, dict] = {}   # first repeater -> known names that came in that way, with when (a week)
         self.way_new: dict[str, list] = {}     # first repeater -> when new names first came in that way (an hour)
         self.openhop_channels: dict[str, str] = {}
+        self._owner_keys: set[str] = set()      # channel keys openHop has from you
+        self._trust_written: set[str] = set()   # channels whose trusted names openHop has been told
         self.settings: dict[str, Any] = {}  # changes made on the web page
         self.settings_history: collections.deque[dict] = collections.deque(maxlen=SETTINGS_HISTORY_MAX)
         self._hist_last: Optional[dict] = None   # the values last recorded, to spot what changed
@@ -4450,13 +4466,24 @@ class SpamGuard:
             pass
         ch = st.get("chan_heard")
         if isinstance(ch, dict):
-            for k, e in list(ch.items())[:200]:
-                if isinstance(e, dict) and isinstance(e.get("days"), dict) and isinstance(e.get("hash"), int):
-                    days = {d: [int(v[0]), int(v[1]), list(v[2])[:500] if len(v) > 2 and isinstance(v[2], list) else []]
-                            for d, v in e["days"].items() if isinstance(v, list) and len(v) >= 2}
-                    self.chan_heard[str(k)] = {"name": e.get("name") if isinstance(e.get("name"), str) else None,
-                                               "hash": e["hash"] & 0xFF, "first": float(e.get("first") or 0),
-                                               "last": float(e.get("last") or 0), "days": days}
+            rows = {}
+            for k, e in ch.items():
+                try:
+                    if isinstance(e, dict) and isinstance(e.get("days"), dict) and isinstance(e.get("hash"), int):
+                        days = {d: [int(v[0]), int(v[1]), list(v[2])[:500] if len(v) > 2 and isinstance(v[2], list) else []]
+                                for d, v in e["days"].items() if isinstance(v, list) and len(v) >= 2}
+                        name = e.get("name") if isinstance(e.get("name"), str) else str(k)[2:] if str(k).startswith("n:") else None
+                        rows[str(k)] = {"name": name, "hash": e["hash"] & 0xFF, "first": float(e.get("first") or 0),
+                                        "last": float(e.get("last") or 0), "days": days}
+                except (TypeError, ValueError):
+                    continue   # one damaged row doesn't cost the rest
+            # Channels with a name always come back; of the unnamed ones, the busiest that fit, as while it is running.
+            quiet = sorted((k for k, e in rows.items() if not e["name"]),
+                           key=lambda k: (-sum(v[0] for v in rows[k]["days"].values()), -rows[k]["last"]))
+            gone = set(quiet[max(0, self.CHAN_HEARD_MAX - (len(rows) - len(quiet))):])
+            self.chan_heard = {k: e for k, e in rows.items() if k not in gone}
+            if gone:
+                self.note(f"The table of channels was full: {len(gone)} of the quietest unnamed channels were left out. Channels with a name are all there")
         self.fg_week = {"cur": None, "slots": {}}
         fw = st.get("fg_week")
         if isinstance(fw, dict) and isinstance(fw.get("slots"), dict):
@@ -4478,7 +4505,7 @@ class SpamGuard:
         ac = st.get("auto_chan")
         self.auto_chan = {}
         if isinstance(ac, dict):
-            for k, a in list(ac.items())[:200]:
+            for k, a in list(ac.items())[:self.CHANS_MAX]:
                 try:
                     if a.get("state") in ("watch", "on", "off"):
                         self.auto_chan[str(k)[:64]] = {"state": a["state"], "found": float(a["found"]), "watched_s": max(0.0, float(a.get("watched_s") or 0)),
@@ -4515,12 +4542,12 @@ class SpamGuard:
         cn = st.get("chan_new")
         if isinstance(cn, dict):
             self.chan_new = {str(c)[:64]: {str(d)[:10]: int(n) for d, n in v.items() if isinstance(n, int)}
-                             for c, v in list(cn.items())[:200] if isinstance(v, dict)}
+                             for c, v in list(cn.items())[:self.CHANS_MAX] if isinstance(v, dict)}
         cw = st.get("chan_who")
         if isinstance(cw, dict):
             self.chan_who = {str(c)[:64]: {str(n)[:64]: [float(x[0]), int(x[1]), float(x[2])] for n, x in list(v.items())[:self.CHAN_WHO_MAX]
                                            if isinstance(x, list) and len(x) == 3}
-                             for c, v in list(cw.items())[:200] if isinstance(v, dict)}
+                             for c, v in list(cw.items())[:self.CHANS_MAX] if isinstance(v, dict)}
             self._chan_who_prune(now)   # names unheard for a long time are gone after a restart too
         cc = st.get("chan_cands")
         if isinstance(cc, dict):
@@ -5131,16 +5158,13 @@ class SpamGuard:
         compares a route with a list in order, first repeater first, so "not before these, and before the next
         code up" pins the start of the route down."""
         hops = [str(h).upper() for h in hops]
-        if len(hops) == 1 and len(hops[0]) < 6:
-            upper = [hops[0] + "00"]     # just above this code and below any longer code that starts the same
-        else:                            # the next code up, carrying when a code is already the highest
-            upper = list(hops)
-            while upper and upper[-1] == "F" * len(upper[-1]):
-                upper.pop()
-            if upper:
-                upper[-1] = f"{int(upper[-1], 16) + 1:0{len(upper[-1])}X}"
-            else:
-                upper = None
+        upper = list(hops)               # the next code up, carrying when a code is already the highest
+        while upper and upper[-1] == "F" * len(upper[-1]):
+            upper.pop()
+        if len(upper) < 2 and len(hops[0]) < 6:
+            upper = [hops[0] + "00"]     # just above the first code and below any longer code that starts the same
+        elif upper:
+            upper[-1] = f"{int(upper[-1], 16) + 1:0{len(upper[-1])}X}"
         return [{"field": "path_hashes", "op": "gte", "value": hops}] + \
             ([{"field": "path_hashes", "op": "lt", "value": upper}] if upper else [])
 
@@ -6648,11 +6672,11 @@ class SpamGuard:
         if v is not None and protecting and e.matched and v[0] and self.rule_action(b or {}) == "drop":
             # SpamGuard had a block for it, but openHop passed a copy on anyway
             e.leaked = True
+            if b and b.get("created", e.ts) + 15 < e.ts:  # the hold was already in openHop and wasn't applied, whoever sent it
+                h["l"] = h.get("l", 0) + 1
             if self._people_block(b) and not spammy:
                 return  # a genuine-looking message that wasn't actually held
             h["x"] += 1
-            if b and b.get("created", e.ts) + 15 < e.ts:  # the block was already in openHop: a real leak
-                h["l"] = h.get("l", 0) + 1
             hop = e.first_hop
             h["h"][hop] = h["h"].get(hop, 0) + 1
             self._note_route(h, e)  # spam that got through still entered the mesh somewhere: show it on the map
@@ -7853,11 +7877,25 @@ class SpamGuard:
             return 0
         return n
 
+    @staticmethod
+    def _q_result(m: dict) -> Optional[str]:
+        """What openHop did with a message SpamGuard had a hold for: stopped, out, or unknown when it hasn't said.
+        None when there was no hold, or when SpamGuard was only watching."""
+        if not m.get("caught_by") or m.get("mode") != "protect":
+            return None
+        if m.get("openhop_forwarded") is None and m.get("openhop_policy_dropped") is None:
+            return "unknown"
+        return "out" if m.get("openhop_forwarded") else "stopped"
+
     def _q_classify(self, m: dict) -> tuple:
         """(status, reason) for one message: stopped (spam SpamGuard held back), held (possibly genuine,
         caught up in a block meant for spam), letthrough (looked like spam but went out), or genuine."""
         src, kind = m.get("caught_source"), m.get("caught_kind")
         spammy = bool(m.get("random") or m.get("obfuscated") or self._camp_n(m) >= 2)
+        if self._q_result(m) == "out":
+            # What openHop did counts, not what SpamGuard meant to happen
+            st = self._q_classify(dict(m, openhop_forwarded=None))[0]
+            return ("genuine" if st == "held" else "letthrough"), "It went out: SpamGuard has a hold that covers it, but openHop had passed this one on"
         if m.get("caught_by"):
             people = kind in PEOPLE_KINDS and src not in ("manual", "junk")
             sender = str(m.get("sender") or "")
@@ -7928,7 +7966,7 @@ class SpamGuard:
                                  "replay_watch": e.replay_watch,
                                  "openhop_policy_dropped": (self.verdict.get(e.packet) or [None, None])[1],
                                  "openhop_dropped_by": (list(self.verdict.get(e.packet) or []) + [None, None, None])[2],
-                                 "openhop_forwarded": (self.verdict.get(e.packet) or [None])[0],
+                                 "openhop_forwarded": (self.verdict.get(e.packet) or [None])[0], "mode": e.mode_then,
                                  "openhop_rule": (list(self.verdict.get(e.packet) or []) + [None] * 4)[3]})
             return rows, "memory"
         ev_log.flush(force=True)
@@ -7937,7 +7975,7 @@ class SpamGuard:
         keep = ("ts", "packet", "sender", "text", "path", "channel", "random", "obfuscated", "known", "campaign_senders",
                 "caught_by", "caught_kind", "caught_source", "own", "machine", "identity", "copy", "reaction", "garbage",
                 "way_known", "new_via", "replay_watch", "openhop_policy_dropped", "openhop_dropped_by", "openhop_forwarded",
-                "openhop_rule")
+                "openhop_rule", "mode")
         rows = []
         files = [f for f in ev_log.files() if os.path.basename(f)[:10] >= first]
         for f in files:
@@ -8116,7 +8154,7 @@ class SpamGuard:
             path = m.get("path") or []
             r = index[key] = {"ts": m.get("ts"), "sender": m.get("sender"), "text": text[:300], "channel": m.get("channel"),
                               "path": ">".join(path) or "direct", "first_hop": path[0] if path else None,
-                              "status": st, "why": why, "matched": m.get("caught_by"), "packet": m.get("packet"),
+                              "status": st, "why": why, "result": self._q_result(m), "matched": m.get("caught_by"), "packet": m.get("packet"),
                               "route": None,
                               "copies": 1, "_names": {m.get("sender")}, "group": group_of(m), "asks": todo, "undecided": round(und) or None,
                               "known": bool(m.get("known")), "spammer": self.repeat_spammer(m.get("sender") or ""),
@@ -10510,13 +10548,24 @@ class SpamGuard:
         return b["kind"] in ("links", "lockdown", "newnames", "route", "stem") or (b["kind"] == "hop" and self.hop_mode(b) in ("contains_known", "starts_known")) \
             or (b["kind"] in ("text", "words") and (b.get("source") == "manual" or b.get("gate")))
 
+    @staticmethod
+    def bot_trip(b: dict) -> bool:
+        """A hold that bots set off just by working, so it is left off bot-safe channels. Never one of your own.
+        The rules written to openHop and SpamGuard's own records both ask here, so they can't disagree."""
+        return b.get("source") != "manual" and (b.get("source") in BOT_TRIP_SOURCES or b.get("kind") in BOT_TRIP_SOURCES)
+
     def block_matches(self, b: dict, e: Event) -> bool:
         if b["kind"] == "ptype":
             return False   # not a channel message: nothing SpamGuard reads is matched by it
-        if e.channel in self.watch_channels:
+        shared = self.shared_codes()
+        if e.channel in shared["out"]:
+            return False   # openHop can't read this channel, so nothing is held there
+        if e.channel in self.watch_channels and e.channel not in shared["own"]:
             return False   # a channel you chose to read without blocking
-        if e.channel in self.botsafe_channels and b.get("source") in BOT_TRIP_SOURCES:
+        if e.channel in self.botsafe_channels and e.channel not in shared["own"] and self.bot_trip(b):
             return False   # bot-safe channel: only spam bots don't set off
+        if e.channel in self._trust_written and b.get("source") != "junk" and self.gated(b) and self.trusted_here(e.sender, e.channel):
+            return False   # trusted on this channel: openHop lets them past these holds
         if b.get("source") == "junk" and not (b.get("only_channel") and e.channel != b["only_channel"]) \
                 and any(w in e.text for w in b["value"]) and not (self.settled(e.sender) and not e.unverified):
             return True   # keyboard junk in the text: only long-standing known names get past it
@@ -10779,9 +10828,9 @@ class SpamGuard:
     def _match_event(self, e: Event, count: bool = True):
         if self.is_own(e):
             return   # openHop never applies SpamGuard's blocks to the repeater's own messages
-        # Same order openHop checks the rules in (see build_rules).
+        # Same order openHop checks the rules in (see build_rules): the ones that only watch come last.
         rank = {"manual": 0, "hop": 1, "campaign": 2, "dedupe": 3, "rotation": 9}
-        for key, b in sorted(self.blocks.items(), key=lambda kv: (10 if self.gated(kv[1]) else rank.get(kv[1].get("source"), 2),
+        for key, b in sorted(self.blocks.items(), key=lambda kv: (self.rule_action(kv[1]) != "drop", 10 if self.gated(kv[1]) else rank.get(kv[1].get("source"), 2),
                                                                    -kv[1]["created"])):
             if e.ts >= b["created"] - 1 and self.block_matches(b, e):
                 e.matched = key
@@ -13413,6 +13462,7 @@ class SpamGuard:
                 if len(hop) > len(longest.get((h, hop[:2]), "")):
                     longest[(h, hop[:2])] = hop
         known = {channel_hash_byte(v) for v in self.cfg["channels"].values()}
+        known |= {channel_hash_byte(v) for v in list(self.openhop_channels.values()) + sorted(self._owner_keys)}   # openHop reads those
         out = {}
         for (h, base), n in per.items():
             if n < self.PRIVATE_BURST_MIN or n < 0.8 * tot[h] or h in known:
@@ -14657,6 +14707,7 @@ class SpamGuard:
         override anything you have set up yourself."""
         self.hops_stale = 0
         self._route_prep()
+        self.shared_codes(fresh=True)
         # Rules the holds would need with every extra piece: past 70% of the allowance, each keeps only its newest.
         need = sum(1 + len(b.get("alts") or []) if b["kind"] in ("text", "repeat") else
                    len(b["value"]) if isinstance(b.get("value"), list) and b["kind"] == "links" else 1
@@ -14743,19 +14794,126 @@ class SpamGuard:
             self.note(f"Rule limit ({cap}) reached - {left_out} of the newest automatic blocks were left out of openHop")
         self.stats["rules_left_out"] = left_out
         main = wd + self._not_own(self._build_main(max(0, cap - len(tail) - len(wd))))
-        main, tail = self._not_watched_only(main), self._not_watched_only(tail)
-        return self._botsafe(main), self._botsafe(tail)
+        main, tail = self._not_watched_only(self._keep_apart(main)), self._not_watched_only(self._keep_apart(tail))
+        return self._watchers_last(self._botsafe(main), self._botsafe(tail))
+
+    def shared_codes(self, fresh: bool = False) -> dict:
+        """Channels openHop can't tell apart: its rules see a one-byte code, not the channel. Worked out from the whole
+        channel list each time the rules are built, so the order channels were added in makes no difference.
+        out: counted or bot-safe channels with the code of a protected one. openHop isn't given their key and no rule
+             names it, so nothing meant for the other channel touches them, and no exception for them reaches it.
+        own: the same, but openHop has the key from you. It is never taken away, so the protected channel comes first.
+        twins: two protected channels with one code: a hold on either works on both."""
+        live = self.cfg.get("channels") or {}
+        sig = (id(live), len(live), frozenset(self.watch_channels), frozenset(self.botsafe_channels), frozenset(self._owner_keys))
+        if not fresh and self.__dict__.get("_shared_sig") == sig:
+            return self._shared
+        chans = dict(live) if isinstance(live, dict) else {}
+        code, same = {}, collections.defaultdict(list)
+        for c, k in sorted(chans.items()):
+            try:
+                code[c] = _channel_code(k)
+            except (TypeError, ValueError):
+                continue
+            same[code[c]].append(c)
+        out: dict = {}
+        own: dict = {}
+        twins: dict = {}
+        for names in same.values():
+            if len(names) < 2:
+                continue
+            for c in names:
+                watch, safe = c in self.watch_channels, c in self.botsafe_channels
+                near = [d for d in names if d != c and d not in self.watch_channels and (watch or d not in self.botsafe_channels)]
+                if not near:
+                    continue
+                if watch or safe:
+                    mine = _plain_key(chans[c])
+                    keep = mine in self._owner_keys or any(_plain_key(chans[d]) == mine for d in near)
+                    (own if keep else out)[c] = near
+                else:
+                    twins[c] = near
+        self._shared = {"out": out, "own": own, "twins": twins}
+        self._shared_sig = sig
+        return self._shared
+
+    def channel_notes(self) -> dict:
+        """For the Channels page: what sharing a radio code means for a channel. Empty for nearly everyone."""
+        s = self.shared_codes(fresh=True)
+        say = {}
+        for c, near in s["out"].items():
+            say[c] = f"Uses the same radio code as {near[0]}, which is protected. openHop can't tell them apart, so nothing can be held here"
+        for c, near in s["own"].items():
+            say[c] = f"Uses the same radio code as {near[0]} and openHop has this channel's key from you, so what is held there can be held here too"
+        for c, near in s["twins"].items():
+            say[c] = f"Uses the same radio code as {', '.join(near[:3])}, so what is held on one can be held on the other"
+        return say
+
+    def _can_hold_on(self, ch: str) -> None:
+        """Refuses a hold of yours that could never work, instead of pretending."""
+        near = self.shared_codes(fresh=True)["out"].get(ch)
+        if near:
+            raise ValueError(f"{ch} uses the same radio code as {near[0]}. openHop can't tell them apart, so a hold on {ch} can't "
+                             f"work while {near[0]} is protected and {ch} isn't")
+
+    def _keep_apart(self, rules: list[dict]) -> list[dict]:
+        """No rule may carry the key of a channel openHop isn't given: a key inside a rule is as good as handing it over."""
+        keys = {_plain_key(self.cfg["channels"][c]): _channel_code(self.cfg["channels"][c]) for c in self.shared_codes()["out"]}
+        if not keys:
+            return rules
+        kept = []
+        for r in rules:
+            conds = (r.get("if") or {}).get("all")
+            if not isinstance(conds, list):
+                kept.append(r)
+                continue
+            gone = False
+            for c in conds:
+                if c.get("field") != "channel_hash":
+                    continue
+                if c.get("op") == "in":
+                    c["value"] = [x for x in c["value"] if _plain_key(x) not in keys]
+                    gone = gone or not c["value"]
+                elif _plain_key(c.get("value")) in keys:
+                    gone = True
+            if gone:
+                continue
+            if (r.get("then") or {}).get("action") != "allow" and any(
+                    c.get("field") == "payload_type" and c.get("op") == "equals" and c.get("value") == PAYLOAD_TYPE_GRP_TXT for c in conds):
+                unread = any(c.get("field") == "channel_decryptable" and c.get("value") is False for c in conds)
+                if unread:   # messages openHop can't read: these channels are left out by their plain code
+                    conds.extend({"field": "channel_hash", "op": "not_equals", "value": f"0x{h:02X}"} for h in sorted(set(keys.values())))
+                elif not any(c.get("field") in ("channel_decryptable", "channel_sender", "channel_message_body")
+                             or (c.get("field") == "channel_hash" and c.get("op") in ("equals", "in")) for c in conds):
+                    conds.append({"field": "channel_decryptable", "op": "equals", "value": True})
+            kept.append(r)
+        return kept
+
+    def _watchers_last(self, main: list, tail: list) -> tuple:
+        """openHop stops at the first rule that matches, so a rule that only watches goes after every rule that stops
+        something, yours included. Outside Protect nearly all of them only watch and the order is left as it was."""
+        act = [(r.get("then") or {}).get("action") for r in main + tail]
+        last = max((i for i, a in enumerate(act) if a == "drop"), default=-1)
+        if self.cfg["mode"] == "protect":
+            last = max(last, len(main) - 1)
+        late = {id(r) for i, r in enumerate(main + tail) if act[i] == "log_only" and i <= last}
+        if not late:
+            return main, tail
+        return [r for r in main if id(r) not in late], [r for r in tail if id(r) not in late] + [r for r in main + tail if id(r) in late]
 
     def _botsafe(self, rules: list[dict]) -> list[dict]:
         """Bot-safe channels: rules from blocks bots set off just by working don't apply there."""
-        secrets = [self.cfg["channels"][c] for c in sorted(self.botsafe_channels) if c in self.cfg["channels"]]
+        shared = self.shared_codes()
+        secrets = [self.cfg["channels"][c] for c in sorted(self.botsafe_channels)
+                   if c in self.cfg["channels"] and c not in shared["out"] and c not in shared["own"]]
         if not secrets:
             return rules
         ids = set()
         for b in self.blocks.values():
-            if b.get("source") in BOT_TRIP_SOURCES or b.get("kind") in BOT_TRIP_SOURCES:
+            if self.bot_trip(b):
                 ids.add(b.get("id"))
                 ids.update((b.get("size_ids") or {}).values())
+                ids.update((b.get("ids") or {}).values())
         for k in ("pubbot", "machine", "template"):
             ids.update(v for rk, v in self.rule_ids.items() if rk.startswith(k))
         return self._not_watched_only(rules, secrets, only=ids)
@@ -14764,7 +14922,9 @@ class SpamGuard:
         """Channels you chose to read without blocking: no rule about channel messages applies on them. With
         only, just those rules (by id), for bot-safe channels."""
         if secrets is None:
-            secrets = [self.cfg["channels"][c] for c in sorted(self.watch_channels) if c in self.cfg["channels"]]
+            shared = self.shared_codes()
+            secrets = [self.cfg["channels"][c] for c in sorted(self.watch_channels)
+                       if c in self.cfg["channels"] and c not in shared["out"] and c not in shared["own"]]
         if not secrets:
             return rules
         out = []
@@ -14881,6 +15041,9 @@ class SpamGuard:
         c = self.cfg
         if not c.get("drop_damaged") or self.openhop_rulecheck_fix() is False:
             return []
+        pub = _channel_code(PUBLIC_CHANNEL_KEY)
+        if any(_channel_code(c["channels"][x]) == pub for x in self.shared_codes()["out"]):
+            return []   # a channel openHop isn't given the key for would look damaged
         act = "drop" if c["mode"] == "protect" and not c.get("paused") else "log_only"
         return [{"id": self._rid(f"damaged:{PUBLIC_CHANNEL_KEY}"), "name": f"{RULE_PREFIX}damaged copies on Public",
                  "enabled": True,
@@ -14894,12 +15057,15 @@ class SpamGuard:
         return {v for k, v in self.rule_ids.items() if k.startswith("wardrive:")}
 
     def _trusted_on_rules(self) -> list[dict]:
-        """Names trusted on one channel only: one 'allow' rule per such channel, just before the known-people rule."""
+        """Names trusted on one channel only: one 'allow' rule per such channel, just before the known-people rule.
+        Left out where openHop would take it for Public too."""
         per: dict[str, list] = {}
+        out, pub = self.shared_codes()["out"], _channel_code(PUBLIC_CHANNEL_KEY)
         for name, chans in sorted(self.trust_on.items()):
             for ch in chans:
-                if ch in self.cfg["channels"]:
+                if ch in self.cfg["channels"] and ch not in out and (ch == "Public" or _channel_code(self.cfg["channels"][ch]) != pub):
                     per.setdefault(ch, []).append(name)
+        self._trust_written = set(sorted(per)[:20])
         return [{"id": self._rid(f"trusted-on:{ch}"), "name": f"{RULE_PREFIX}trusted-on:{ch}", "enabled": True,
                  "if": {"all": [{"field": "payload_type", "op": "equals", "value": PAYLOAD_TYPE_GRP_TXT},
                                 {"field": "channel_decryptable", "op": "equals", "value": True},
@@ -15172,7 +15338,7 @@ class SpamGuard:
                 self._exp("cross_channel_blocks", "widened an automatic block to every channel", ref=str(b["id"]))
         else:
             out = [ch] if ch in self.cfg["channels"] or ch == "Public" else []
-        if b.get("source") in BOT_TRIP_SOURCES:
+        if self.bot_trip(b):
             out = [c for c in out if c not in self.botsafe_channels]
         return out
 
@@ -15466,6 +15632,11 @@ class SpamGuard:
         pe = dict(data.get("policy_engine") or {})
         objs0 = pe.get("objects") if isinstance(pe.get("objects"), dict) else {}
         self.openhop_channels = self._named_channels(objs0)
+        # Keys openHop has from you, in its own settings or inside a rule of yours. Those are never taken away.
+        yours = {k: v for k, v in objs0.items() if k not in ("spamguard", OWNER_KEY)}
+        if isinstance(yours.get("channel_hash_groups"), dict):
+            yours["channel_hash_groups"] = {k: v for k, v in yours["channel_hash_groups"].items() if k != "spamguard"}
+        self._owner_keys = _keys_in([yours, [r for r in pe.get("rules") or [] if isinstance(r, dict) and not self.is_our_rule(r)]])
         owner = objs0.get(OWNER_KEY) if isinstance(objs0.get(OWNER_KEY), dict) else None
         if self._lease_blocks_me(owner):
             if not getattr(self, "standby", None):
@@ -15517,7 +15688,8 @@ class SpamGuard:
         # hundred copies of some rules).
         groups = dict(objects.get("channel_hash_groups") or {}) if isinstance(objects.get("channel_hash_groups"), dict) else {}
         keys_now = groups.get("spamguard")
-        keys_new = sorted(set(self.cfg["channels"].values())) if ours_new else None
+        apart = self.shared_codes()["out"]
+        keys_new = sorted({k for c, k in self.cfg["channels"].items() if c not in apart}) if ours_new else None
         if keys_new:
             groups["spamguard"] = keys_new
         else:
@@ -16456,6 +16628,7 @@ class SpamGuard:
         return None, None
 
     CHAN_HEARD_MAX = 400
+    CHANS_MAX = 5000   # channels whose records are read back: more than anyone reads
 
     def _chan_make_room(self, named: bool) -> bool:
         """The table of channels heard is full. A channel with a name (one you read, or one found) always gets a row:
@@ -17271,7 +17444,9 @@ class SpamGuard:
         self._chan_tidy(now)
         days = [time.strftime("%Y-%m-%d", time.localtime(now - i * 86400)) for i in range(13, -1, -1)]
         days30 = [time.strftime("%Y-%m-%d", time.localtime(now - i * 86400)) for i in range(29, -1, -1)]
-        known = {channel_hash_byte(v): n for n, v in self.cfg["channels"].items()}
+        known: dict = collections.defaultdict(list)   # every channel with the code: there can be more than one
+        for n, v in sorted(self.cfg["channels"].items()):
+            known[channel_hash_byte(v)].append(n)
         out = []
         for e in self.chan_heard.values():
             name = e.get("name")
@@ -17303,7 +17478,7 @@ class SpamGuard:
                         "name": name or f"Unnamed ({e['hash']:02X})", "kind": kind, "d7": d7, "d30": d30,
                         "names_day": max([v[1] for k2, v in e["days"].items() if k2 in days[-7:]] or [0]),
                         "last": round(e["last"]), "spark": spark,
-                        "shares": known.get(e["hash"]) if kind == "unnamed" else None,
+                        "shares": ", ".join(known[e["hash"]]) if kind == "unnamed" and e["hash"] in known else None,
                         "bots": self.bot_channel(name) if name else None,
                         "bots_by": ("name" if self.bot_name(name) else "traffic") if name and self.bot_channel(name) else None,
                         "watch": name in self.watch_channels if kind == "read" else None,
@@ -18728,6 +18903,7 @@ class SpamGuard:
                 "presets": PRESETS,
                 "overridden": sorted(k for k in self.settings if k in META_BY_KEY),
                 "site": str(self.cfg.get("site_label") or (self.me or {}).get("name") or "")[:40],
+                "channel_notes": self.channel_notes(),
                 "channels": sorted(c["channels"]), "watch_channels": sorted(self.watch_channels), "botsafe_channels": sorted(self.botsafe_channels),
                 "botsafe_review": sorted(self.__dict__.get("botsafe_review") or ()),
                 "route_checks": self.route_check_status(),
@@ -19066,6 +19242,7 @@ class SpamGuard:
                 if not who or who in ("?", "Unknown") or not re.fullmatch(r"[0-9A-F]{2,6}", hop):
                     raise ValueError("Which name and repeater?")
                 ch = self._pick_channel(body)
+                self._can_hold_on(ch)
                 key = "imposter:" + hashlib.sha1(f"{who}|{hop}".encode(), usedforsecurity=False).hexdigest()[:10]
                 self.suppressed.pop(key, None)
                 self.blocks.pop(key, None)
@@ -19083,6 +19260,7 @@ class SpamGuard:
                 if not who or who in ("?", "Unknown"):
                     raise ValueError("Which name?")
                 ch = self._pick_channel(body)
+                self._can_hold_on(ch)
                 days = max(1, min(30, int(body.get("days") or 7)))
                 key = "mute:" + hashlib.sha1(f"{who}|{ch}".encode(), usedforsecurity=False).hexdigest()[:10]
                 self.suppressed.pop(key, None)
@@ -19156,6 +19334,8 @@ class SpamGuard:
                 if op == "block_text" and len(text) < MANUAL_TEXT_MIN_CHARS:
                     raise ValueError(f"Use at least {MANUAL_TEXT_MIN_CHARS} characters of the spam message. SpamGuard "
                                      "blocks spam messages, not single words or names")
+                if op == "block_text":
+                    self._can_hold_on(self._pick_channel(body))
                 sender = str(body.get("sender") or "")
                 if op == "mark_spam" and sender and (sender in self.allow_senders or self.is_known(sender)):
                     raise ValueError(f"{sender} is someone SpamGuard knows, so it won't block what they say. "
@@ -19337,6 +19517,7 @@ class SpamGuard:
                 ch = body.get("channel")
                 if ch != ALL_CHANNELS and ch not in self.cfg["channels"]:
                     raise ValueError("SpamGuard doesn't read that channel")
+                self._can_hold_on(ch)
                 b["channel"] = ch
                 gone = self._drop_narrower(key)
                 msg = f"Now blocking {self.describe(b)}" + (f" (replacing {gone} on single channels)" if gone else "")
