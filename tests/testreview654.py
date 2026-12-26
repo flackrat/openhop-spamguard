@@ -56,7 +56,7 @@ check(g2.oh_mode_now() is None and p["state"]!="idle" and rp["text"]=="Not known
 check(g2.status()["openhop_mode"] is None,"and the Mode card stops warning on it")
 # --- schema numbers and strict save numbers
 check(g2.diagnostics()["schema"]==sg.DIAG_SCHEMA,"the export carries its layout number")
-g2._save_state(force=True); st=sg.read_state_file(g2.cfg["state_file"]+".gz")
+save_now(g2); st=sg.read_state_file(g2.cfg["state_file"]+".gz")
 check(st["state_schema"]==sg.STATE_SCHEMA and isinstance(st["save_seq"],int),"saved state carries its layout number")
 for bad in (True,-3,"7",2**60,1.5):
     st2=dict(st,save_seq=bad); open(g2.cfg["state_file"]+".gz","wb").write(gzip.compress(json.dumps(st2).encode()))

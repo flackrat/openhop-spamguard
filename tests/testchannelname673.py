@@ -139,9 +139,9 @@ b["expires"] = time.time() + 600
 g15.decide()
 check(g15.blocks["newnames:Public"]["expires"] - time.time() > 1000, "while the flood goes on, the hold's end moves forward")
 check(g15.blocks["newnames:Public"]["created"] == first, "and the start time stays, so its length can be reported")
-g15._save_state(force=True); gr = sg.SpamGuard(dict(g15.file_cfg))
+save_now(g15); gr=sg.SpamGuard(dict(g15.file_cfg))
 check("newnames:Public" in gr.blocks and gr.blocks["newnames:Public"]["created"] == first, "the hold survives a restart")
-g15.action("unblock", {"key": "newnames:Public"}); g15._save_state(force=True); gr2 = sg.SpamGuard(dict(g15.file_cfg))
+g15.action("unblock", {"key": "newnames:Public"}); save_now(g15); gr2=sg.SpamGuard(dict(g15.file_cfg))
 check(gr2.suppressed.get("newnames:Public", 0) > time.time() + 80000, "so does its removal for a day")
 
 # ---- held counts: newcomers are counted apart from spam ----
