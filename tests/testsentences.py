@@ -59,7 +59,7 @@ m3=mock(); g3=guard(m3,floodguard=False,vary_limits=False,remember_sentences=Fal
 m3.add("QX7%ZZ1A",RANT,["F1"],ago=1800); m3.add("K2#LL0PQ",RANT,["F2"],ago=60); sync(g3)
 check(not any("fortnight" in x["reason"] for x in g3.blocks.values()),"off: no fortnight block")
 # Memory is bounded, forgotten after a fortnight, survives a restart
-g._save_state(force=True); g4=sg.SpamGuard(dict(g.file_cfg))
+save_now(g); g4=sg.SpamGuard(dict(g.file_cfg))
 check(sg.SpamGuard.sentence_key(RANT) in g4.sentences,"remembered after a restart")
 for i in range(g.SENTENCES_MAX+50):
     e=sg.Event(ts=time.time(),sender=f"N{i}",text=f"word{i} another few words here please",path=["A1"],channel="Public"); g._note_sentence(e)

@@ -46,7 +46,7 @@ check(not logged,"found channels' messages aren't logged")
 st=json.dumps(g.state_dict())
 check("hello there" not in st and "evening all" not in st,"and their text isn't kept")
 # kept across a restart; protecting a found channel carries its counts over
-g._save_state(force=True); g3=sg.SpamGuard(dict(g.file_cfg))
+save_now(g); g3=sg.SpamGuard(dict(g.file_cfg))
 check("#quarrychat" in {r["name"] for r in g3.channels_heard(now)},"counts survive a restart")
 g3.action("add_channel",{"name":"#quarrychat","key":""})
 r=[x for x in g3.channels_heard(now) if x["name"]=="#quarrychat"][0]

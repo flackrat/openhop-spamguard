@@ -186,7 +186,7 @@ check(L2["flood_busy_percent"]==L["flood_busy_percent"]+5,f"adjusts a little at 
 check(g5.cfg["flood_max_unscoped"]==24,"a value you set yourself is never changed")
 g5.action("fg_auto",{"key":"flood_max_unscoped"})
 check(g5.cfg["flood_max_unscoped"]==L2["flood_max_unscoped"],"Back to automatic puts the learnt value back")
-g5._save_state(force=True); g6=sg.SpamGuard(dict(g5.file_cfg))
+save_now(g5); g6=sg.SpamGuard(dict(g5.file_cfg))
 check(g6.fg.get("ready") and g6.cfg["flood_max_unscoped"]==L2["flood_max_unscoped"],"what it learnt survives a restart")
 # Reset and learn again: everything back to FloodGuard's own values, learnt afresh, still protecting meanwhile
 g5.apply_settings({"flood_max_advert":12,"flood_hop_floor":6})
@@ -275,7 +275,7 @@ gn=guard(mock()); gn.radio=dict(RADIO); gn.refresh_openhop_info=lambda *a,**k: N
 gn.fg["learn_start"]=T-3.1*86400
 for k in range(20): gn.hist[str(int((T-k*3600)//3600*3600))]={"m":0,"c":0,"x":0,"g":0,"a":0.0,"h":{},"bz":30.0}
 check("flood_busy_percent" not in gn.fg_learnt_values(T),"under two days of hours: no busy limit is learnt")
-gb._save_state(force=True); gb2=sg.SpamGuard(dict(gb.file_cfg))
+save_now(gb); gb2=sg.SpamGuard(dict(gb.file_cfg))
 check(gb2.fg.get("busy_site") and gb2.cfg["flood_busy_percent"]==30,"the busy-site limit survives a restart")
 
 # ---- a busy mesh where long routes are normal (the evidence log from a real repeater: middle message 10 hops,
@@ -321,7 +321,7 @@ gl.fg_learn(time.time())
 note=[a["msg"] for a in gl.activity if "has learnt this repeater's traffic and now acts" in a["msg"]]
 check(note and "adverts stop after 6 hops (yours)" in note[0] and "(recommended)" in note[0] and note[0].count("(yours)")==1, f"values are labelled yours or recommended, not all 'yours': {note[:1]}")
 # saved across a restart
-gb._save_state(force=True); gb2=sg.SpamGuard(dict(gb.file_cfg))
+save_now(gb); gb2=sg.SpamGuard(dict(gb.file_cfg))
 check(sum(sum(v.values()) for v in gb2.fg_hops_all.values())==sum(sum(v.values()) for v in gb.fg_hops_all.values()) and gb2.fg_adv_all,"the every-hour counts survive a restart")
 
 

@@ -142,11 +142,11 @@ SCENARIOS = {
     "pulsed": (7, lambda d, h, m: genuine(2.5 if 7 <= h <= 23 else 0.6)
                + (flood(30, padded_hops) if d >= 4 and h in (20, 21) and (m // 5) % 2 == 0 else []),
                {"flood_stopped": (50, 100), "direct_held": (0, 0), "genuine_held": (0, 4)}),
-    # Flood during the learning days (day 1 and 2): must not teach FloodGuard that long routes are normal,
-    # and nothing is stopped while it is still learning.
+    # Flood during the learning days (day 1 and 2): must not teach FloodGuard that long routes are normal.
+    # While it is still learning only the basic hop limits stop anything, which reach part of a flood like this.
     "learnflood": (6, lambda d, h, m: genuine(2.5 if 7 <= h <= 23 else 0.6)
                    + (flood(25, padded_hops) if d in (1, 2, 4) and h == 20 and m < 40 else []),
-                   {"unscoped": (16, 20), "direct_held": (0, 0), "genuine_held": (0, 3), "flood_stopped": (10, 60)}),
+                   {"unscoped": (16, 20), "direct_held": (0, 0), "genuine_held": (0, 0.5), "flood_stopped": (50, 90)}),
     # Long-distance mesh: genuine routes up to 12 hops are normal here. Learnt limits must allow for that.
     "longhaul": (6, lambda d, h, m: genuine(2.0 if 7 <= h <= 23 else 0.5, far=True)
                  + (flood(25, padded_hops) if d >= 4 and h == 20 and m < 40 else []),

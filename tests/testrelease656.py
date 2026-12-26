@@ -112,7 +112,7 @@ g.poll_once()
 m.packets.append({"id":904,"timestamp":time.time()+1,"type":sg.PAYLOAD_TYPE_ADVERT,"payload":advert(time.time()-86400),"packet_hash":os.urandom(8).hex(),"original_path":json.dumps(["E5"])})
 g.poll_once()
 check(g.status()["replay_watch"]["advert"]==1,"an advert older than one already heard is flagged: %s"%list(g.rw_flags))
-g._rw_save(); g._save_state(force=True); g2=sg.SpamGuard(dict(g.file_cfg)); g2._rw_load()
+g._rw_save(); save_now(g); g2=sg.SpamGuard(dict(g.file_cfg)); g2._rw_load()
 check(len(g2.rw_seen)==len(g.rw_seen) and len(g2.rw_flags)==len(g.rw_flags),"the packet memory and flags survive a restart")
 check(os.path.getsize(g._rw_file())==10*len(g.rw_seen),"ten bytes per packet remembered")
 

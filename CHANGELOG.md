@@ -15,6 +15,17 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.94.3
+
+Fixes only: nothing new is blocked and there are no new settings.
+
+- **Each channel keeps to its own setting:** what you choose for one channel now affects that channel alone. The Channels page says so when openHop has to treat two channels alike.
+- **Channel counts survive a restart:** many channels lost their counts whenever SpamGuard restarted and could show "Not heard yet". They now come back whole. Counts already lost start again.
+- **Your own mutes and blocks work on bot-safe channels too.**
+- **Watch only means watch only:** a block set to watch only no longer gets in the way of one that stops messages.
+- **Messages shows what really happened:** a message openHop passed on is no longer listed as stopped, and the Overview tells you if a hold isn't being applied.
+- **FloodGuard 1.9.2:** while it is still learning, its basic hop limits now work during a flood too.
+
 ## v6.94.2
 
 - **Greetings get through:** seasonal and everyday greetings that many people send on the same day, such as Merry Christmas and Happy New Year, are no longer held as if they were a spam campaign. Any such hold ends by itself after the update.

@@ -37,7 +37,7 @@ _j.dump({"route_checks":True,"route_checks_per_hour":"6"},open(cp,"w"))
 lc=sg.load_config(cp); check("route_checks" not in lc and "route_checks_per_hour" not in lc,"a config file that switched them on is ignored")
 fc=dict(g.file_cfg); fc["route_checks"]=True
 g.settings["route_checks"]=True; g.settings["route_checks_per_hour"]=6   # as an older version would have saved it
-g._save_state(force=True)
+save_now(g)
 check(sg.read_state_file(g.cfg["state_file"]+".gz").get("settings",{}).get("route_checks") is True,"(the saved state really does say on)")
 g2=sg.SpamGuard(fc); calls2=[]
 g2._api=lambda method,path,*a,**k: calls2.append(path) or {}
