@@ -23,13 +23,14 @@ class Pk:
     def get_payload(s): return s.payload
 def settle(g):
     for _ in range(2): g.last_sync=0; g.sync_pending=True; g.poll_once()
+BEHIND={"hop":"enable_hop_rules","hop-route":"enable_hop_rules","rotation":"enable_rotation_guard","campaign":"enable_text_rules","dedupe":"dedupe_enabled","route-auto":"route_auto","newname-flood":"newname_flood_action"}
 bad=collections.Counter(); ex={}; tot=collections.Counter()
 def rec(k,info): bad[k]+=1; ex.setdefault(k,info)
 def history(seed,shared):
     R=random.Random(seed); OFF[0]=0; m=mock(); CH=["Public",BASE]+([TWIN,TWIN2] if shared else APART); KEY={"Public":sg.PUBLIC_CHANNEL_KEY,**{c:hk(c) for c in CH[1:]}}
-    g=guard(m,known_min_msgs=3,auto_timeout=R.random()<.5,renew_holds=R.random()<.5,drop_damaged=R.random()<.3,cross_channel_blocks=R.random()<.3); g.openhop_rulecheck_fix=lambda *a,**k: True
+    g=guard(m,known_min_msgs=3,auto_timeout=R.random()<.5,renew_holds=R.random()<.5,drop_damaged=R.random()<.3,cross_channel_blocks=R.random()<.3,flood_recent_known=R.random()<.6,newname_flood_action="hold"); g.openhop_rulecheck_fix=lambda *a,**k: True
     g.apply_settings({"mode":"protect"}); g.extra_channels.update({c:KEY[c] for c in CH[1:]}); g.rebuild_cfg(); now=time.time()
-    g.known["Quarry Ann"]=[now-60*86400,now-600,90]; g.known["Quarry Bob"]=[now-9*86400,now-600,12]
+    g.known["Quarry Ann"]=[now-60*86400,now-600,90]; g.known["Quarry Bob"]=[now-9*86400,now-600,12]; g.known["Quarry Dee"]=[now-9*86400,now-600,4]   # Dee: known, but only by a few messages
     for p in (["AA"],["AABB"]): m.add("Quarry Z",f"both lengths of code are in use {p}",p)
     settle(g); log=[]; line=" ".join(R.sample(W,8))
     def act(op,**b):
@@ -56,7 +57,20 @@ def history(seed,shared):
             elif y==15: g.trust_on.setdefault(R.choice(P[2:]),{})[ch]=time.time(); log.append(("trusted on",ch))
         elif x<.52: OFF[0]+=R.choice([300,3700,7300,80000,-600,-3700]); log.append(("clock",OFF[0]))
         elif x<.6: save_now(g); g=sg.SpamGuard(dict(g.file_cfg)); g.VERIFY_ADVERTS=False; g.openhop_rulecheck_fix=lambda *a,**k: True; log.append(("restart",))
-        settle(g); rr=m.policy["policy_engine"]["rules"]; ours=[r for r in rr if g.is_our_rule(r)]; ids=[r["id"] for r in rr]
+        elif x<.72:   # a flood of new names, with SpamGuard's other holds about
+            ch=R.choice(CH); y=R.randrange(5); T=time.time()
+            if y<2: g._add_block(f"newnames:{ch}","newnames",None,"x","newname-flood",channel=ch,ttl=1200,extra={"only_channel":ch,"via":R.choice([[],["9B"],["77","C4"]])})
+            elif y==2: g._add_block("stem:9B>77","stem",["9B","77"],"x","rotation",ttl=7200); g.blocks["stem:9B>77"]["max_hops"]=R.choice([3,8])
+            elif y==3: g._add_block(sg.text_key(line),"text",line,"x",R.choice(["campaign","dedupe"]),channel=ch,ttl=R.choice([900,7200]),from_ts=T)
+            else: g._add_block("route:9B>77","route",["9B","77"],"x",R.choice(["hop-route","route-auto"]),ttl=7200)
+            log.append(("flood or hold",ch,y))
+        elif x<.84:   # a setting switched: what only it asked for is gone, whatever happens next
+            k=R.choice(list(dict.fromkeys(BEHIND.values()))); v=R.random()<.4; g.apply_settings({k:("hold" if v else "off") if k=="newname_flood_action" else v}); log.append(("set",k,v))
+        settle(g)
+        for k,b in g.blocks.items():
+            s="remember_sentences" if k.startswith("sentence") else BEHIND.get(b["source"]); tot["holds checked against their setting"]+=1
+            if s and g.cfg.get(s) in (False,"off"): rec("a hold outlived its setting: "+b["source"],(seed,k,log[-4:]))
+        rr=m.policy["policy_engine"]["rules"]; ours=[r for r in rr if g.is_our_rule(r)]; ids=[r["id"] for r in rr]
         with g.lock: want=g.build_rules()
         tot["rules compared"]+=1
         if json.dumps(ours,sort_keys=True)!=json.dumps(want,sort_keys=True): rec("the rules in openHop are not the ones wanted",(seed,log[-3:]))

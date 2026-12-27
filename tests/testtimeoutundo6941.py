@@ -11,7 +11,7 @@ def check(c,msg):
 T=time.time(); N="Quarry Ann"; NEW="Quarry Newby"; PATH=["C4","E1","77"]
 LONG="Quarry giveaway tonight, free gravel for everyone at the yard"
 def make(**k):
-    m=mock(); g=guard(m,auto_timeout=True,**k); g.apply_settings({"mode":"protect"})
+    m=mock(); g=guard(m,**dict(dict(auto_timeout=True,public_bots=True,public_bots_log_only=False,text_sense=True,text_sense_log_only=False),**k)); g.apply_settings({"mode":"protect"})
     g.known[N]=[T-60*86400,T-600,90]; g.homes[N]={"C4":40,"E1":9}; g.poll_once(); return m,g
 def run(g,n=2):
     for _ in range(n): g.last_sync=0; g.sync_pending=True; g.poll_once()

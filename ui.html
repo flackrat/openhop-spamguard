@@ -1909,7 +1909,7 @@ function renderHealth(d){
       ql=d.quality||{}, since=(d.metrics||{}).since;
     const exOpen=!!document.querySelector("#hRelease .exlist[open]");   // a list you opened stays open when the page refreshes
     $("#hRelease").innerHTML=
-      st("Processing",by("check").state==="ok"?"Running":"Stopped")+
+      st("Processing",esc(by("check").text||"–"))+
       st("Engines",`${esc(by("mode").text||"–")}; FloodGuard ${esc((by("floodguard").text||"–").toLowerCase())}`)+
       st("Repeater adverts",(d.advert_check||{}).on?`Signatures checked${(d.advert_check||{}).ignored?`, ${fmtN(d.advert_check.ignored)} forged ignored`:""}`:((d.advert_check||{}).state==="off"?"Signature checking is switched off, so adverts are taken as sent":"Signatures can't be checked here (a library is missing), so adverts are taken as sent"))+
       st("Saving what it learnt",h.save_ms!=null?`${fmtN(h.save_ms)} ms, last save fine`:"–")+

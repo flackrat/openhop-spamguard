@@ -86,7 +86,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.94.3"
+VERSION = "6.94.4"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.9.2"
@@ -3744,6 +3744,7 @@ class SpamGuard:
         self.profile_in_use: Optional[str] = None
         self.started = time.time()
         self.loop_beat: Optional[float] = None    # end of the last check loop, success or not
+        self.loop_began: Optional[float] = None   # start of the check under way, or None between checks
         self.loop_count = 0
         self.wake = threading.Event()        # set by the live packet feed to check straight away
         self.live = {"state": "off", "since": None, "packets": 0}
@@ -3766,6 +3767,7 @@ class SpamGuard:
         # Learnt network shape: route -> [first_seen, last_seen, good, bad]; hash -> last time it relayed
         self.routes: dict[str, list] = {}
         self.stem_memory: dict[str, float] = {}
+        self.route_people: dict[str, dict] = {}   # route -> {name: when last heard on it}, for a day
         self.relays: dict[str, float] = {}
         self.forged: dict[tuple, dict] = {}   # (route, first hop) -> made-up names that arrived wearing that first hop, and when
         # Names seen sending genuine messages: name -> [first_seen, last_seen, genuine messages]
@@ -4300,6 +4302,11 @@ class SpamGuard:
             self._state_unreadable = True
             self._audit("recovery", 0, "neither copy could be read")
 
+    @staticmethod
+    def _saved_ways(rows) -> list:
+        return [(str(n), v) for n, v in rows.items() if isinstance(v, (list, tuple)) and len(v) >= 2 and isinstance(v[1], list)
+                and isinstance(v[0], (int, float)) and math.isfinite(v[0])] if isinstance(rows, dict) else []
+
     def _apply_state(self, st: dict):
         now = time.time()
         self.blocks = {k: v for k, v in st.get("blocks", {}).items() if v.get("expires", 0) > now}
@@ -4607,6 +4614,19 @@ class SpamGuard:
                             if isinstance(k, str) and STEM_KEY.fullmatch(k) and isinstance(v, (int, float)) and not isinstance(v, bool)
                             and math.isfinite(v) and now - self.STEM_MEMORY_DAYS * 86400 < float(v) <= now + 3600
                             } if isinstance(sm, dict) else {}
+        rp = st.get("route_people")
+        self.route_people = {}
+        if isinstance(rp, dict):
+            for r, on in rp.items():
+                good = {str(n): float(t) for n, t in on.items() if isinstance(t, (int, float)) and not isinstance(t, bool)
+                        and math.isfinite(t)} if isinstance(on, dict) else {}
+                if good:
+                    self.route_people[str(r)] = good
+        else:   # saved by an earlier version: the last way each name came in is a start
+            for n, v in self._saved_ways(st.get("last_full")):
+                if len(v[1]) >= 3:
+                    self.route_people.setdefault(">".join(str(h) for h in v[1][:20]), {})[n] = float(v[0])
+        self._prune_route_people(now)
         al = st.get("auto_level")
         self._auto_level = {k: v for k, v in al.items() if k in ("up", "down", "back", "below", "last", "armed") and isinstance(v, (int, float))} if isinstance(al, dict) else {}
         self.profiles = {k: v for k, v in (st.get("profiles") or {}).items() if isinstance(v, dict)}
@@ -5000,6 +5020,7 @@ class SpamGuard:
                     "hidden_sources": getattr(self, "hidden_sources", {}),
                     "genuine_marks": getattr(self, "genuine_marks", [])[-50:],
                     "auto_level": getattr(self, "_auto_level", {}),
+                    "route_people": self.route_people,
                     "stem_memory": dict(sorted(getattr(self, "stem_memory", {}).items(), key=lambda kv: -kv[1])[:200]),
                     "profiles": self.profiles, "profile_in_use": self.profile_in_use,
                     "rule_ids": self.rule_ids,
@@ -5078,6 +5099,7 @@ class SpamGuard:
         self.settings = dict(kept, **({"mode": mode} if mode != DEFAULT_CONFIG["mode"] else {}))
         self.routes.clear()
         self.stem_memory.clear()
+        self.route_people.clear()
         self.relays.clear()
         self.adv_routes.clear()
         self._adv_stamp += 1
@@ -5365,6 +5387,31 @@ class SpamGuard:
 
     def _flood_hold_on(self) -> bool:
         return bool(self.cfg.get("flood_recent_known", True)) and any(b["kind"] == "newnames" for b in self.blocks.values())
+
+    def _note_sent(self, obj, ts: Optional[float] = None) -> None:
+        """The people lists openHop has now, exactly as they were sent. The records go by these: working the list out
+        afresh would say someone got through who, by openHop's list, did not."""
+        now = ts or time.time()
+        lists = {k: frozenset(v) for k, v in obj.items() if isinstance(v, list)} if isinstance(obj, dict) else None
+        log = self.__dict__.setdefault("_sent", [])
+        if not log or log[-1][1] != lists:
+            log.append((now, lists))
+            del log[:-self.SENT_KEEP]
+
+    SENT_KEEP = 12   # lists sent before the current one, for messages read a while after they came
+
+    def _let_past(self, e: Event, which: str = "known_senders") -> bool:
+        """Did openHop's list have this sender when the message came? For a time no list is remembered from, what it
+        would be."""
+        log = self.__dict__.get("_sent") or []
+        cur = log[-1] if log else None
+        if cur is not None and e.ts and e.ts < cur[0] <= time.time() + 1:   # (a time still to come: the clock was set back)
+            cur = next((x for x in reversed(log) if x[0] <= e.ts), None)
+        if cur is not None and cur[1] is not None and which in cur[1]:
+            return e.sender in cur[1][which]
+        if which == "settled_senders":
+            return self.settled(e.sender)
+        return self.is_known(e.sender) and not (self._flood_hold_on() and not self.seasoned(e.sender))
 
     def known_list(self) -> list[str]:
         """The names written to openHop for 'let known people through' (most recently heard kept)."""
@@ -10567,10 +10614,9 @@ class SpamGuard:
         if e.channel in self._trust_written and b.get("source") != "junk" and self.gated(b) and self.trusted_here(e.sender, e.channel):
             return False   # trusted on this channel: openHop lets them past these holds
         if b.get("source") == "junk" and not (b.get("only_channel") and e.channel != b["only_channel"]) \
-                and any(w in e.text for w in b["value"]) and not (self.settled(e.sender) and not e.unverified):
+                and any(w in e.text for w in b["value"]) and not (self._let_past(e, "settled_senders") and not e.unverified):
             return True   # keyboard junk in the text: only long-standing known names get past it
-        if self.gated(b) and self.is_known(e.sender) and not e.unverified \
-                and not (b["kind"] == "newnames" and self._flood_hold_on() and not self.seasoned(e.sender)):
+        if self.gated(b) and not e.unverified and self._let_past(e):
             return False
         if b["kind"] == "lockdown":
             return not (e.sender in self.lockdown_pass and self._lockdown_pass_active())
@@ -10598,8 +10644,7 @@ class SpamGuard:
         if b["kind"] == "stem":   # the route after the first repeater, whatever the first repeater claims to be
             if b.get("only_channel") and e.channel != b["only_channel"]:
                 return False
-            return len(b["value"]) + 1 <= len(e.path) <= b.get("max_hops", 10 ** 6) \
-                and all(any(self._same_hop(p, h) for p in e.path) for h in b["value"])
+            return self._stem_covers(b["value"], b.get("max_hops"), e.path)
         if b["kind"] in ("repeat", "burst", "imposter", "text", "words") and not self._on_block_channel(b, e):
             return False   # the same channels as the rule written to openHop
         if b["kind"] == "repeat":
@@ -10847,7 +10892,7 @@ class SpamGuard:
                         b["last_spam"] = e.ts   # caught something that looks like spam, not just anyone
                     if b["kind"] == "imposter" and b.get("source") == "spoof":
                         # still catching copies: keep holding, for a few hours at most
-                        b["expires"] = max(b["expires"], min(e.ts + self.SPOOF_HOLD_KEEP, b["created"] + self.SPOOF_HOLD_MAX))
+                        self._stretch(key, b, max(b["expires"], min(e.ts + self.SPOOF_HOLD_KEEP, b["created"] + self.SPOOF_HOLD_MAX)))
                     self.stats["caught"] += 1
                     self.catches.append(e.ts)
                 return
@@ -12351,8 +12396,146 @@ class SpamGuard:
         them new or made up. Used to act on it, to block its text and to list it, so the three can never drift apart."""
         return len(cc["senders"]) >= c["text_distinct_senders"] and bool(cc.get("suspect"))
 
+    # What has to be switched on for a hold to stand. Every hold keeps a list of these ("by"), each with how long it asked
+    # for, so switching a setting off ends what it asked for and nothing else. "you" and "?" don't rest on a setting.
+    BACKERS = {
+        "campaign": ("enable_text_rules",), "sentences": ("remember_sentences",), "dedupe": ("dedupe_enabled",),
+        "repeat": ("repeat_guard",), "resend": ("repeat_guard", "quick_resend", "quick_resend_hold"),
+        "slowrepeat": ("slow_repeat",), "sense": ("text_sense", "!text_sense_log_only"), "replay": ("replay_guard",),
+        "budget": ("name_budget",), "imposter": ("imposter_guard",), "spoof": ("imposter_guard", "spoof_watch"),
+        "signed": ("signed_watch",), "linkhost": ("link_campaign",), "links": ("hold_links",), "junk": ("symbol_junk",),
+        "hop": ("enable_hop_rules",), "narrow": ("enable_hop_rules", "hop_prefer_route"),
+        "entry": ("enable_hop_rules", "auto_lockdown"), "rotation": ("enable_rotation_guard",),
+        "surge": ("route_surge", "route_auto"), "type": ("type_surge", "type_auto"), "advert": ("type_surge", "advert_auto"),
+        "private": ("private_burst_hold",), "airtime": ("floodguard", "source_holds=on"), "timeout": ("auto_timeout",),
+        "pubbot": ("public_bots", "!public_bots_log_only"), "cast": ("bot_broadcasts=hold",),
+        "lockdown": ("auto_lockdown",), "lockdown-text": ("auto_lockdown", "enable_text_rules"),
+        "newnames": ("newname_flood_action=hold",), "newnames-slow": ("newname_flood_action=hold", "newname_slow"),
+    }
+
+    def _backer_on(self, name: str) -> bool:
+        for need in self.BACKERS.get(name, ()):
+            key, _, want = need.lstrip("!").partition("=")
+            v = self.cfg.get(key)
+            on = v == want if want else bool(v) and v != "off"
+            if on == need.startswith("!"):
+                return False
+        return True
+
+    @staticmethod
+    def _backer(key: str, source: str, reason: str = "", value=None) -> str:
+        """Which entry of BACKERS a hold rests on. Also used for holds saved by an earlier version, which didn't note it."""
+        k, why = str(key), str(reason or "")
+        if source in ("manual", "lockdown", "botmark"):
+            return "you"
+        if source == "campaign":
+            return "sentences" if k.startswith(("sentence:", "sentencew:")) else "campaign"
+        if source == "repeat":
+            return "resend" if k.startswith("resend:") else "repeat"
+        if source == "imposter":   # three checks have used this one
+            return "budget" if "messages in ten minutes" in why else "signed" if "without the signature" in why else "imposter"
+        if source == "hop-route":
+            return "narrow" if "narrower than" in why else "hop"
+        if source == "type-auto":
+            return "advert" if isinstance(value, dict) and value.get("ptype") in TYPE_SUGGEST_ONLY else "type"
+        if source == "pubbot":
+            return "cast" if "to Public and other channels" in why else "pubbot"
+        if source == "auto-lockdown":
+            return "lockdown-text" if "the same message" in why else "lockdown"
+        return {"dedupe": "dedupe", "slowrepeat": "slowrepeat", "sense": "sense", "replay": "replay", "budget": "budget",
+                "spoof": "spoof", "linkhost": "linkhost", "links": "links", "junk": "junk", "hop": "hop",
+                "lockdown-entry": "entry", "rotation": "rotation", "route-auto": "surge", "chan-auto": "private",
+                "source-auto": "airtime", "timeout": "timeout", "newname-flood": "newnames"}.get(source, "?")
+
+    def _backed_by(self, key: str, b: dict) -> dict:
+        """The list on a hold, made from what it says about itself when it hasn't got one that can be read."""
+        by = b.get("by")
+        good = {str(n): v for n, v in by.items() if (n in self.BACKERS or n in ("you", "?")) and isinstance(v, dict)
+                and isinstance(v.get("until"), (int, float)) and not isinstance(v.get("until"), bool)} if isinstance(by, dict) else {}
+        if not good:
+            src = "manual" if b.get("manual") else str(b.get("source") or "")
+            if src not in ("links", "junk") and b["expires"] - time.time() > PERMANENT_SECONDS / 2:
+                src = "manual"   # only you can have made it last this long
+            good = {self._backer(key, src, b.get("reason"), b.get("value")):
+                    {"until": b["expires"], "source": b.get("source"), "reason": b.get("reason"), "sender": b.get("sender")}}
+        b["by"] = good
+        return good
+
+    def _back(self, key: str, name: str, until: float, source: str, reason: str, sender=None) -> None:
+        b = self.blocks.get(key)
+        if b is None:
+            return
+        by = self._backed_by(key, b)
+        old = by.get(name)
+        by[name] = {"until": max(until, old["until"]) if old else until, "source": source, "reason": reason, "sender": sender,
+                    "asked": max(until, old.get("asked", old["until"])) if old else until}
+
+    def _stretch(self, key: str, b: dict, until: float, renewed: bool = False) -> None:
+        """Keep a hold for longer. Whatever it still rested on lasts as long; what a renewal added is told apart, so it
+        ends with that setting."""
+        for v in self._backed_by(key, b).values():
+            if v["until"] >= b["expires"] - 1:
+                v.setdefault("asked", v["until"])
+                v["until"] = max(v["until"], until)
+                if not renewed:
+                    v["asked"] = v["until"]
+        b["expires"] = until
+
+    def _drop_unbacked(self, now: float) -> bool:
+        """End what a switched-off setting asked for. A hold goes when nothing else asks for it; otherwise it stays as
+        what is left asked for it, for as long as that asked."""
+        changed = False
+        for key, b in list(self.blocks.items()):
+            by = self._backed_by(key, b)
+            off = [n for n in by if not self._backer_on(n)]
+            renewed_off = bool(b.get("renewed")) and not self.cfg.get("renew_holds") \
+                and any(v.get("asked", v["until"]) < v["until"] for v in by.values())
+            if not off and not renewed_off:
+                continue
+            for n in off:
+                del by[n]
+            if renewed_off:
+                for v in by.values():
+                    v["until"] = min(v["until"], v.get("asked", v["until"]))
+            left = {n: v for n, v in by.items() if v["until"] > now}
+            changed = self._important = self.sync_pending = self._urgent_sync = True
+            if not left:
+                self.blocks.pop(key)
+                if key.startswith("stem:"):
+                    self.stem_memory.pop(key[5:], None)
+                if b.get("source") != "dedupe":
+                    self._day_bump(now, "bx")
+                    self.note(f"Stopped blocking {self.describe(b)}: the setting behind it was switched off", fold=True)
+                continue
+            b["by"] = left
+            best = "you" if "you" in left else max(left, key=lambda n: left[n]["until"])
+            b["expires"] = min(b["expires"], max(v["until"] for v in left.values()))
+            b["source"], b["reason"], b["sender"] = left[best].get("source") or b.get("source"), left[best].get("reason") or b.get("reason"), left[best].get("sender")
+            b["manual"] = "you" in left and b["source"] == "manual"
+        return changed
+
     def _add_block(self, key, kind, value, reason, source, channel=None, ttl=None, from_ts=None,
-                   action=None, match=None, sender=None, extra=None, full=None) -> bool:
+                   action=None, match=None, sender=None, extra=None, full=None, by=None) -> bool:
+        had = self.blocks.get(key)
+        if had is not None:
+            self._backed_by(key, had)   # before anything on it changes
+        out = self._add_block_now(key, kind, value, reason, source, channel, ttl, from_ts, action, match, sender, extra, full)
+        b = self.blocks.get(key)
+        if b is not None:
+            until = (from_ts or time.time()) + (ttl or self.cfg["block_ttl_seconds"])
+            if b["kind"] in ("text", "words"):
+                until = min(until, time.time() + TEXT_BLOCK_MAX_SECONDS)
+            if had is None:
+                b.pop("by", None)
+            if until > time.time():
+                if had is None:
+                    b["by"] = {}
+                    b["by"][by or self._backer(key, source, reason, value)] = {"until": until, "source": source, "reason": reason, "sender": sender}
+                else:
+                    self._back(key, by or self._backer(key, source, reason, value), until, source, reason, sender)
+        return out
+
+    def _add_block_now(self, key, kind, value, reason, source, channel, ttl, from_ts, action, match, sender, extra, full) -> bool:
         now = time.time()
         expires = (from_ts or now) + (ttl or self.cfg["block_ttl_seconds"])
         if kind in ("text", "words"):
@@ -12508,7 +12691,7 @@ class SpamGuard:
         same = [k for k, o in self.blocks.items() if k != key and o.get("source") == "manual" and o["kind"] == b["kind"]
                 and o.get("value") == b.get("value") and o.get("who") == b.get("who") and o.get("channel") != ALL_CHANNELS]
         for k in same:
-            b["expires"] = max(b["expires"], self.blocks[k]["expires"])
+            self._stretch(key, b, max(b["expires"], self.blocks[k]["expires"]))
             self.blocks.pop(k, None)
         return len(same)
 
@@ -12710,6 +12893,7 @@ class SpamGuard:
                     if have["kind"] in self.CHANNEL_KINDS and ch == ALL_CHANNELS:
                         have["channel"] = ALL_CHANNELS
                     have["source"], have["manual"] = "manual", True
+                    self._back(key, "you", have["expires"], "manual", reason)
                     kept += 1
                 else:
                     self.suppressed.pop(key, None)
@@ -12779,6 +12963,7 @@ class SpamGuard:
             if e.recorded or now - e.ts < 120:  # wait until campaigns are known
                 continue
             e.recorded = True
+            self._note_route_person(e)
             self._count(e)
             if e.matched == "lockdown":
                 self._lockdown_pass_consider(e)
@@ -12810,6 +12995,64 @@ class SpamGuard:
             self.routes = {k: v for k, v in self.routes.items() if v[1] >= horizon}
             self.routes = dict(sorted(self.routes.items(), key=lambda kv: -kv[1][1])[:5000])
             self.relays = {k: v for k, v in self.relays.items() if v >= horizon}
+
+    ROUTE_PEOPLE = 3             # this many people heard on a route in the last day: it isn't held
+    ROUTE_PEOPLE_DAY = 86400
+    ROUTE_PEOPLE_MAX = 4000      # name and route pairs kept at most
+
+    def _stem_covers(self, value, max_hops, path) -> bool:
+        """Would a hold on this stretch of route stop a message that came this way? The one test for it, used for what a
+        hold matches and for who it would hold up, so the two can't drift apart."""
+        return len(value) + 1 <= len(path) <= (max_hops or 10 ** 6) and all(any(self._same_hop(p, h) for p in path) for h in value)
+
+    def _is_person(self, name: str) -> bool:
+        return name not in ("", "?", "Unknown") and name not in self.on_watch and (
+            name in self.allow_senders or bool(self.trust_on.get(name)) or self.is_known(name) or self.established(name))
+
+    def _note_route_person(self, e: Event) -> None:
+        """Who has come in by which route in the last day. Anything that looks like spam or a copy is left out."""
+        if len(e.path) < 3 or e.local or e.replay or e.unverified or e.random or e.obfuscated or e.garbage \
+                or not e.sender or e.sender in ("?", "Unknown") or self._quarantined(e) or self._under_copy_floor(e):
+            return
+        if self._spammy(e):
+            b = self.blocks.get(e.matched) if e.matched else None
+            if not (b and self.gated(b) and self.is_known(e.sender)) and not self._wrongly_caught_regular(e):
+                return
+        on = self.route_people.setdefault(">".join(e.path[:20]), {})
+        on[e.sender] = max(on.get(e.sender, 0), round(e.ts))
+
+    def _prune_route_people(self, now: float) -> None:
+        old = now - self.ROUTE_PEOPLE_DAY
+        rows = [(t, r, n) for r, on in self.route_people.items() for n, t in on.items() if old <= t <= now + 3600]
+        if len(rows) > self.ROUTE_PEOPLE_MAX:
+            rows = sorted(rows)[-self.ROUTE_PEOPLE_MAX:]
+        out: dict[str, dict] = {}
+        for t, r, n in rows:
+            out.setdefault(r, {})[n] = t
+        self.route_people = out
+
+    def people_on(self, value, max_hops, now: float) -> set:
+        """People a hold on this stretch of route would hold up if SpamGuard didn't know them: heard on it within a day."""
+        old, out = now - self.ROUTE_PEOPLE_DAY, set()
+        for r, on in self.route_people.items():
+            if self._stem_covers(value, max_hops, r.split(">")):
+                out |= {n for n, t in on.items() if t >= old and n not in out and self._is_person(n)}
+        return out
+
+    def _free_used_routes(self, now: float) -> bool:
+        """A route hold ends once people turn up on that route: newcomers who live that way would be held with the spam."""
+        freed = False
+        for key, b in list(self.blocks.items()):
+            if b["kind"] != "stem" or b.get("source") != "rotation" or "you" in self._backed_by(key, b):
+                continue
+            on = self.people_on(b["value"], b.get("max_hops"), now)
+            if len(on) >= self.ROUTE_PEOPLE:
+                self.blocks.pop(key)
+                self.stem_memory.pop(key[5:], None)
+                self._day_bump(now, "bx")
+                self.note(f"Stopped blocking {self.describe(b)}: {len(on)} people have been heard that way, so it is an ordinary route")
+                freed = self._important = self.sync_pending = self._urgent_sync = True
+        return freed
 
     STEM_MEMORY_DAYS = 7    # a route that was blocked this recently is blocked again after fewer new names
     STEM_REARM_NAMES = 2
@@ -14052,7 +14295,7 @@ class SpamGuard:
                 if mode == "hold":
                     existed = key in self.blocks
                     if self._add_block(key, "newnames", None, why, "newname-flood", channel=ch, ttl=self.NEWNAME_HOLD,
-                                       extra={"only_channel": ch, "via": via}):
+                                       extra={"only_channel": ch, "via": via}, by="newnames" if span_h == span else "newnames-slow"):
                         changed = True
                     nb = self.blocks.get(key)
                     if nb is not None:
@@ -14278,14 +14521,20 @@ class SpamGuard:
             names_needed = int(c.get("rotate_first_hops", 3)) + 2
             stems: dict[tuple, set] = {}
             stem_len: dict[tuple, int] = {}   # the longest route the made-up names used
-            regs: dict[tuple, set] = {}
+            for e in a["window"]:
+                self._note_route_person(e)   # the latest ones too, before they are written into the records
+            if abs(now - self.__dict__.get("_route_people_pruned", 0)) >= 60:
+                self._route_people_pruned = now
+                self._prune_route_people(now)
+            if self._free_used_routes(now):
+                changed = True
             for e in a["window"]:
                 if len(e.path) < 3 or e.sender in self.allow_senders:
                     continue
                 st = tuple(e.path[1:3])
                 if self.established(e.sender) and not e.random:
-                    regs.setdefault(st, set()).add(e.sender)
-                elif not self.is_known(e.sender) and (e.random or e.obfuscated or noise_name(e.sender, bool(self.cfg.get("callsign_names")))):
+                    continue
+                if not self.is_known(e.sender) and (e.random or e.obfuscated or noise_name(e.sender, bool(self.cfg.get("callsign_names")))):
                     stems.setdefault(st, set()).add(e.sender)
                     stem_len[st] = max(stem_len.get(st, 0), len(e.path))
             mem = self.stem_memory
@@ -14294,13 +14543,14 @@ class SpamGuard:
                 # A route that was blocked in the last few days comes back after fewer names: the same spam keeps
                 # arriving one new name at a time once the first block has run out.
                 need = min(names_needed, self.STEM_REARM_NAMES) if 0 <= now - mem.get(">".join(st), -1e18) < self.STEM_MEMORY_DAYS * 86400 else names_needed
-                if len(names) >= need and len(regs.get(st, ())) < 3 and key not in self.blocks:
+                reach = stem_len[st] + self.STEM_EXTRA_HOPS
+                if len(names) >= need and key not in self.blocks and len(self.people_on(st, reach, now)) < self.ROUTE_PEOPLE:
                     if want(key, "stem", list(st),
                             f"{len(names)} made-up names came in on route {'>'.join(st)} behind a first repeater that keeps changing",
                             "rotation", ttl=int(c.get("hop_block_ttl_seconds", 7200))):
                         # Held only on routes about as long as the spam's: a genuine message that merely passes
                         # through the same repeaters on a much longer journey is left alone.
-                        self.blocks[key]["max_hops"] = stem_len[st] + self.STEM_EXTRA_HOPS
+                        self.blocks[key]["max_hops"] = reach
                         mem[">".join(st)] = now      # only a block that was really made is remembered
                 if len(mem) > 400:
                     self.stem_memory = mem = dict(sorted(mem.items(), key=lambda kv: -kv[1])[:200])
@@ -14542,7 +14792,7 @@ class SpamGuard:
 
     def _expire_blocks(self, now: float) -> bool:
         """Remove blocks whose time is up (also when detection itself failed this round)."""
-        changed = False
+        changed = self._drop_unbacked(now)
         if self._lockdown_pass_tick(now):
             changed = True
             self.sync_pending = True
@@ -14551,21 +14801,21 @@ class SpamGuard:
         for b in self.blocks.values():
             if self.covers_everyone(b) and b["expires"] - now > TEXT_BLOCK_MAX_SECONDS + 60:
                 b["expires"] = now + TEXT_BLOCK_MAX_SECONDS
-        for b in self.blocks.values():
+        for key, b in self.blocks.items():
             # A block still catching spam when its time is up is kept a little longer, so a campaign that is still
             # running doesn't get through the gap until the block is made again. Never longer than a day in all.
             if b["expires"] <= now and b.get("source") in self.KEEP_SOURCES and b["kind"] in self.KEEP_KINDS \
                     and float(b.get("last_spam") or 0) >= now - self.KEEP_RECENT and now < float(b.get("created") or now) + self.KEEP_MAX:
-                b["expires"] = min(now + self.KEEP_STEP, float(b.get("created") or now) + self.KEEP_MAX)
+                self._stretch(key, b, min(now + self.KEEP_STEP, float(b.get("created") or now) + self.KEEP_MAX))
         # Experimental: a hold that caught spam in the last few hours is renewed for its own length again when it
         # ends, up to a week from when it was made, so a campaign that pauses for a few hours doesn't find it gone.
         if self.cfg.get("renew_holds"):
-            for b in self.blocks.values():
+            for key, b in self.blocks.items():
                 made = float(b.get("created") or now)
                 if b["expires"] <= now and b.get("source") in self.KEEP_SOURCES and b["kind"] in self.KEEP_KINDS \
                         and float(b.get("last_spam") or 0) >= now - self.RENEW_RECENT and now < made + self.RENEW_MAX:
                     life = max(self.KEEP_STEP, min(self.RENEW_STEP_MAX, float(b.get("ttl") or (b["expires"] - made))))
-                    b["expires"] = min(now + life, made + self.RENEW_MAX)
+                    self._stretch(key, b, min(now + life, made + self.RENEW_MAX), renewed=True)
                     b["renewed"] = int(b.get("renewed") or 0) + 1
                     self._hist_bump(now, "xr")
                     if b["renewed"] == 1:
@@ -15617,6 +15867,7 @@ class SpamGuard:
         with self.lock:
             self.rules_expected = self.rules_seen = n_ours
             self.last_sync = self.rules_confirmed = time.time()   # openHop accepted the write
+            self._note_sent((pe.get("objects") or {}).get("spamguard"))
             self.sync_ms = round((time.monotonic() - t0) * 1000)   # for Health: how long a rule write takes
             if self.__dict__.get("_sync_seq", 0) == seq:
                 self.sync_pending = False
@@ -15708,6 +15959,7 @@ class SpamGuard:
                 and same_order and json.dumps(ours_now, sort_keys=True) == json.dumps(ours_new, sort_keys=True):
             self.sync_pending = False
             self.rules_confirmed = now   # read back from openHop and exactly what SpamGuard wants there
+            self._note_sent(obj_now)
             return False
         if not force and self.rules_expected is not None and len(ours_now) != self.rules_expected:
             self.self_heals += 1
@@ -16449,7 +16701,7 @@ class SpamGuard:
             threading.Thread(target=self.watchdog_loop, args=(stop,), daemon=True, name="watchdog").start()
         self._loop_alive = True   # changes made on the page are saved and written by this loop from now on
         while not stop.is_set():
-            t0 = time.time()
+            t0 = self.loop_began = time.time()
             for task in (self._maybe_check_update, self._maybe_count, self._maybe_fix_openhop, self._maybe_check_plugins,
                          self._maybe_guard_frontend, self._maybe_auto_protect, self._maybe_auto_level):
                 try:
@@ -16481,6 +16733,7 @@ class SpamGuard:
                 log.error("Poll failed: %s", e)
             self.poll_ms = round((time.time() - t0) * 1000)
             self.loop_beat = time.time()
+            self.loop_began = None
             self.loop_count += 1
             # Tell systemd the loop is alive. If this stops (a hang), systemd restarts SpamGuard.
             sd_notify("WATCHDOG=1")
@@ -17735,6 +17988,18 @@ class SpamGuard:
         m = min(len(a or ""), len(b or ""))
         return m > 0 and a[:m] == b[:m]
 
+    CHECK_SLOW_MAX = 240   # a check still going after this long is taken as stuck (a restart follows soon after)
+
+    def check_state(self, now: Optional[float] = None) -> str:
+        """ok, slow (a check is under way and taking long; openHop's rules carry on working) or stopped."""
+        now = now or time.time()
+        stale = max(30, self.cfg["poll_seconds"] * 3 + 20)
+        if self.loop_beat is not None and now - self.loop_beat <= stale:
+            return "ok"
+        if self.loop_beat is not None and self.loop_began is not None and now - self.loop_began <= self.CHECK_SLOW_MAX:
+            return "slow"
+        return "stopped"
+
     def health(self) -> dict:
         now = time.time()
         c = self.cfg
@@ -17747,11 +18012,14 @@ class SpamGuard:
         watchdog = bool(os.environ.get("WATCHDOG_USEC"))
         errors_hour = sum(1 for t in self.errors if t > now - 3600)
         problems, warnings = [], []
-        stale_after = max(30, c["poll_seconds"] * 3 + 20)
+        checking = self.check_state(now)
         if self.loop_beat is None:
             if now - self.started > 60:
                 problems.append("SpamGuard has not finished a single check since it started.")
-        elif now - self.loop_beat > stale_after:
+        elif checking == "slow":
+            warnings.append(f"SpamGuard's check is taking longer than usual ({round(now - self.loop_began)} seconds so far). "
+                            "The rules already in openHop carry on working.")
+        elif checking == "stopped":
             problems.append(f"SpamGuard's checking stopped {round(now - self.loop_beat)} seconds ago."
                             + (" systemd will restart it automatically." if watchdog else ""))
         if self.openhop_down_since and now - self.openhop_down_since > 120:
@@ -18064,8 +18332,7 @@ class SpamGuard:
         c = self.cfg
         svc = svc or self.health()
         fg = self.fg_status()
-        stale = max(30, c["poll_seconds"] * 3 + 20)
-        checking = self.loop_beat is not None and now - self.loop_beat <= stale
+        checking = self.check_state(now)
         oh_ok = bool(svc.get("openhop_ok")) and not (self.openhop_down_since and now - self.openhop_down_since > 120)
         rules_ok = None if self.rules_expected is None or self.rules_seen is None else self.rules_seen == self.rules_expected
         conf = getattr(self, "rules_confirmed", None)
@@ -18079,8 +18346,8 @@ class SpamGuard:
              "state": "bad" if not oh_ok or getattr(self, "engine_off", False) else "ok",
              "text": ("Rule engine switched off" if getattr(self, "engine_off", False) else
                       "Connected" if oh_ok else "Not answering")},
-            {"part": "check", "label": "Checking", "state": "ok" if checking else "bad", "ts": self.loop_beat,
-             "text": "Running" if checking else "Stopped"},
+            {"part": "check", "label": "Checking", "state": {"ok": "ok", "slow": "warn"}.get(checking, "bad"), "ts": self.loop_beat,
+             "text": {"ok": "Running", "slow": "Taking long"}.get(checking, "Stopped")},
             {"part": "rules", "label": "Rules in openHop", "ts": conf,
              "state": "warn" if overdue else ("none" if rules_ok and not self.rules_seen else "ok") if rules_ok
              else ("warn" if rules_ok is False else "none"),
@@ -19146,6 +19413,7 @@ class SpamGuard:
                         or f"{META_BY_KEY[k]['label'] if k in META_BY_KEY else k} = {', '.join(map(str, v)) if isinstance(v, list) else v}"
                         for k, v in new.items()))
             self.rebuild_cfg()
+            self._drop_unbacked(time.time())   # what a setting asked for ends with it, before the rules are written
             self.snapshot_settings("changed on the page")
             self.request_sync()
             if body == {"replace_own": True}:
@@ -19525,6 +19793,7 @@ class SpamGuard:
                 b = self.blocks.get(body.get("key", ""))
                 if not b:
                     raise ValueError("That block no longer exists")
+                self._backed_by(body.get("key", ""), b)
                 if self.covers_everyone(b):
                     if body.get("permanent"):
                         raise ValueError("Blocks that also stop people SpamGuard knows (on message text, or on anything "
@@ -19537,6 +19806,7 @@ class SpamGuard:
                     b["expires"] = max(b["expires"], now) + max(0, min(30 * 86400, int(body.get("seconds", 3600))))
                 if b.get("source") == "dedupe":
                     b["source"] = "manual"
+                self._back(body.get("key", ""), "you", b["expires"], "manual", "Kept by you")   # your decision, whatever made it first
                 self.note(f"Extended: {self.describe(b)}")
             elif op == "rule_action":
                 b = self.blocks.get(body.get("key", ""))

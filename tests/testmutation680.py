@@ -62,10 +62,12 @@ for i in range(14): m.add(kbname(), f"flood line {i}", ["C4", "9D"], ago=40 + 20
 g.poll_once(); g.decide()
 check(KEY in g.blocks, "the flood started the hold")
 g.cfg["flood_recent_known"] = True
+g.last_sync = 0; g.sync_pending = True; g.poll_once()   # openHop is given the shorter list
 check(g.block_matches(g.blocks[KEY], ev("Quiet Newbie")), "a name known for under half an hour is held with new names during the flood")
 check(not g.block_matches(g.blocks[KEY], ev("Regular 3")), "someone known for days passes")
 check("Quiet Newbie" not in g.known_list() and "Regular 3" in g.known_list(), "the recently known name waits out the hold, the regular does not")
 g.cfg["flood_recent_known"] = False
+g.last_sync = 0; g.sync_pending = True; g.poll_once()
 check(not g.block_matches(g.blocks[KEY], ev("Quiet Newbie")), "with that setting off the old behaviour is back")
 
 # 4. The scope reaches openHop: the real rule starts at the flooded repeater and nothing else

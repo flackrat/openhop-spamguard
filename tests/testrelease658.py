@@ -85,7 +85,7 @@ check(not [b for b in g.blocks.values() if b.get("source")=="pubbot"],"a trusted
 st=g.state_dict(); check("bot_casts" in st and "Quarry Bot" in st["bot_casts"],"bot tags are kept over a restart")
 
 # --- FloodGuard: a congestion hold says how many packets it held
-m=mock(); g=guard(m); g.poll_once(); now=time.time()
+m=mock(); g=guard(m,floodguard=True,source_holds="on"); g.poll_once(); now=time.time()
 g.blocks["ptype:0:A1"]={"kind":"ptype","value":{"ptype":0,"hop":"A1"},"source":"source-auto","created":now-600,"expires":now-1,"hits":0,"reason":"t","id":g._new_id()}
 for i in range(7): g.type_events.append((now-300+i,0,"A1",str(i)))
 g.type_events.append((now-300,0,"B2","x")); g.type_events.append((now-300,6,"A1","y"))
