@@ -15,6 +15,15 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.94.5
+
+Fixes only: nothing new is blocked, there are no new settings, and nothing needs changing or resetting after the update.
+
+- **Newcomers get through more often:** a block during a flood of new names stays with the flood and no longer spreads to people who have nothing to do with it.
+- **Routes people use are left alone:** this now covers every route block SpamGuard makes by itself.
+- **People it knows are held less often** when they turn up somewhere new or are in a lively chat.
+- **New Year greetings:** a few more ways of saying it are recognised.
+
 ## v6.94.4
 
 Fixes only: nothing new is blocked and there are no new settings.
