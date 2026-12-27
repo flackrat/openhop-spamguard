@@ -35,6 +35,7 @@ check(g.block_matches(b, ev("another newcomer", "C4")), "a newcomer through the 
 # RT-06: someone SpamGuard knows, or a name you trusted, always passes, even through the flooded repeater
 check(not g.block_matches(b, ev("Regular 3", "C4")), "RT-06 a known person passes through the flooded repeater")
 g.allow_senders.add("Trusted Friend") if isinstance(g.allow_senders, set) else None
+g.last_sync = 0; g.sync_pending = True; g.poll_once(); b = g.blocks[KEY]   # openHop is given the longer list
 check(not g.block_matches(b, ev("Trusted Friend", "C4")) or not isinstance(g.allow_senders, set), "a trusted name passes")
 
 # RT-05: the entry repeater changes during the flood; the scope follows, with one extra note and no stale scope
