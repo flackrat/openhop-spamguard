@@ -58,7 +58,7 @@ check(not g.offences.get("Ann Hill") and g.is_known("Ann Hill"),"she keeps her k
 m=mock(); g=guard(m,floodguard=False,known_min_msgs=3,known_min_minutes=60)
 for i in range(6): m.add("Bob Lee",f"Evening all, chat {i}",["4C","2F"],ago=7200-i*600)
 g.apply_settings({"mode":"protect"}); sync(g)
-for i in range(16): m.add("Bob Lee",f"message number {i} from bob",["4C","2F"],ago=500-i*20)
+for i in range(24): m.add("Bob Lee",f"message number {i} from bob",["4C","2F"],ago=500-i*20)
 sync(g)
 check(any(b["kind"]=="imposter" and b.get("who")=="Bob Lee" and b["value"]=="4C" for b in g.blocks.values()) and not any(b["kind"]=="burst" for b in g.blocks.values()),"a burst from the person's usual way in is held there, not everywhere")
 
