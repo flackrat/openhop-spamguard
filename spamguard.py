@@ -86,7 +86,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.94.4"
+VERSION = "6.94.5"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
 FLOODGUARD_VERSION = "1.9.2"
@@ -2315,12 +2315,12 @@ def only_greeting(piece, channel: Optional[str] = None) -> bool:
     if len(raw) > 90 or re.search(r"[/@#:=\\]|\w\.\w", raw):
         return False
     w = re.sub(r"[^\w\s]|_", " ", re.sub(r"['\u2019]", "", raw).lower()).split()
-    if not w or not (any(x in GREETING_CORE for x in w) or ("new" in w and {"year", "years"} & set(w)) or (w[0] == "happy" and re.search(r"\b20[2-9]\d\b", raw))):
+    if not w or not (any(x in GREETING_CORE for x in w) or ("new" in w and {"year", "years"} & set(w)) or (({"happy", "best"} & set(w)) and re.search(r"\b20[2-9]\d\b", raw))):
         return False
     here = set(re.findall(r"[^\W\d_]+", str(channel or "").lower()))
     words = GREETING_CORE | GREETING_ROUND
     for i, x in enumerate(w):
-        if x in words or x in here or re.fullmatch(r"20[2-9]\d", x):
+        if x in words or x in here or re.fullmatch(r"20[2-9]\d|73s?", x):      # 73: best wishes, among radio amateurs
             continue
         if i and w[i - 1] == "from" and i == len(w) - 1 and x.isalpha() and len(x) <= 14:
             continue
@@ -2328,6 +2328,12 @@ def only_greeting(piece, channel: Optional[str] = None) -> bool:
             continue
         return False
     return True
+
+
+def is_plain_chat(text: str) -> bool:
+    """Ordinary words: no web address, nothing disguised or packed, and no long run of characters without a space."""
+    t = re.sub(r"@\[[^\]]*\]", " ", str(text or ""))
+    return not (re.search(r"\S{25,}|https?:|www\.", t, re.I) or any(p in t for p in PACKED_MARKS) or is_obfuscated(t))
 
 
 def is_greeting_with_tag(text: str) -> bool:
@@ -4624,7 +4630,7 @@ class SpamGuard:
                     self.route_people[str(r)] = good
         else:   # saved by an earlier version: the last way each name came in is a start
             for n, v in self._saved_ways(st.get("last_full")):
-                if len(v[1]) >= 3:
+                if len(v[1]) >= 2:
                     self.route_people.setdefault(">".join(str(h) for h in v[1][:20]), {})[n] = float(v[0])
         self._prune_route_people(now)
         al = st.get("auto_level")
@@ -10640,7 +10646,7 @@ class SpamGuard:
             if b.get("only_channel") and e.channel != b["only_channel"]:
                 return False
             # The same test as the rule in openHop: the route starts with these repeaters, in this order.
-            return len(e.path) >= len(b["value"]) and all(self._same_hop(p, h) for p, h in zip(e.path, b["value"]))
+            return self._route_covers("route", b["value"], None, e.path)
         if b["kind"] == "stem":   # the route after the first repeater, whatever the first repeater claims to be
             if b.get("only_channel") and e.channel != b["only_channel"]:
                 return False
@@ -13005,13 +13011,21 @@ class SpamGuard:
         hold matches and for who it would hold up, so the two can't drift apart."""
         return len(value) + 1 <= len(path) <= (max_hops or 10 ** 6) and all(any(self._same_hop(p, h) for p in path) for h in value)
 
+    def _route_covers(self, kind: str, value, max_hops, path) -> bool:
+        """What a route hold of this kind stops, by its own matching: a stretch anywhere behind the first repeater, or the
+        start of the route in order."""
+        if kind == "stem":
+            return self._stem_covers(value, max_hops, path)
+        return len(path) >= len(value) and all(self._same_hop(p, h) for p, h in zip(path, value))
+
     def _is_person(self, name: str) -> bool:
         return name not in ("", "?", "Unknown") and name not in self.on_watch and (
-            name in self.allow_senders or bool(self.trust_on.get(name)) or self.is_known(name) or self.established(name))
+            name in self.allow_senders or bool(self.trust_on.get(name)) or self.established(name)
+            or (self.is_known(name) and time.time() - self.known[name][0] >= 3600))   # new names can't vouch for their own route
 
     def _note_route_person(self, e: Event) -> None:
         """Who has come in by which route in the last day. Anything that looks like spam or a copy is left out."""
-        if len(e.path) < 3 or e.local or e.replay or e.unverified or e.random or e.obfuscated or e.garbage \
+        if len(e.path) < 2 or e.local or e.replay or e.unverified or e.random or e.obfuscated or e.garbage \
                 or not e.sender or e.sender in ("?", "Unknown") or self._quarantined(e) or self._under_copy_floor(e):
             return
         if self._spammy(e):
@@ -13019,11 +13033,11 @@ class SpamGuard:
             if not (b and self.gated(b) and self.is_known(e.sender)) and not self._wrongly_caught_regular(e):
                 return
         on = self.route_people.setdefault(">".join(e.path[:20]), {})
-        on[e.sender] = max(on.get(e.sender, 0), round(e.ts))
+        on[e.sender] = max(on.get(e.sender, 0), min(round(e.ts), int(time.time())))   # never a time still to come
 
     def _prune_route_people(self, now: float) -> None:
         old = now - self.ROUTE_PEOPLE_DAY
-        rows = [(t, r, n) for r, on in self.route_people.items() for n, t in on.items() if old <= t <= now + 3600]
+        rows = [(min(t, now), r, n) for r, on in self.route_people.items() for n, t in on.items() if old <= t <= now + 3600]
         if len(rows) > self.ROUTE_PEOPLE_MAX:
             rows = sorted(rows)[-self.ROUTE_PEOPLE_MAX:]
         out: dict[str, dict] = {}
@@ -13031,24 +13045,34 @@ class SpamGuard:
             out.setdefault(r, {})[n] = t
         self.route_people = out
 
-    def people_on(self, value, max_hops, now: float) -> set:
-        """People a hold on this stretch of route would hold up if SpamGuard didn't know them: heard on it within a day."""
+    def people_on(self, value, max_hops, now: float, kind: str = "stem") -> set:
+        """People a hold on this route would hold up if SpamGuard didn't know them: heard on it within a day."""
         old, out = now - self.ROUTE_PEOPLE_DAY, set()
+        if any(t > now for on in self.route_people.values() for t in on.values()):
+            self._prune_route_people(now)   # the clock was set back: no time still to come is kept
         for r, on in self.route_people.items():
-            if self._stem_covers(value, max_hops, r.split(">")):
+            if self._route_covers(kind, value, max_hops, r.split(">")):
                 out |= {n for n, t in on.items() if t >= old and n not in out and self._is_person(n)}
         return out
 
+    def _route_in_use(self, kind: str, value, max_hops, now: float) -> bool:
+        """The one question asked before any route is held by itself, and while it is: do people use it?"""
+        return len(self.people_on(value, max_hops, now, kind)) >= self.ROUTE_PEOPLE
+
+    ROUTE_HOLD_SOURCES = (("stem", "rotation"), ("route", "route-auto"), ("route", "hop-route"))   # made by SpamGuard itself
+
     def _free_used_routes(self, now: float) -> bool:
-        """A route hold ends once people turn up on that route: newcomers who live that way would be held with the spam."""
+        """A route hold ends once people turn up on that route: newcomers who live that way would be held with the spam.
+        Yours are never ended."""
         freed = False
         for key, b in list(self.blocks.items()):
-            if b["kind"] != "stem" or b.get("source") != "rotation" or "you" in self._backed_by(key, b):
+            if (b["kind"], b.get("source")) not in self.ROUTE_HOLD_SOURCES or "you" in self._backed_by(key, b):
                 continue
-            on = self.people_on(b["value"], b.get("max_hops"), now)
+            on = self.people_on(b["value"], b.get("max_hops"), now, b["kind"])
             if len(on) >= self.ROUTE_PEOPLE:
                 self.blocks.pop(key)
-                self.stem_memory.pop(key[5:], None)
+                if key.startswith("stem:"):
+                    self.stem_memory.pop(key[5:], None)
                 self._day_bump(now, "bx")
                 self.note(f"Stopped blocking {self.describe(b)}: {len(on)} people have been heard that way, so it is an ordinary route")
                 freed = self._important = self.sync_pending = self._urgent_sync = True
@@ -14319,12 +14343,28 @@ class SpamGuard:
                         # A renewal follows where the new names are coming in now; say so once when that changes.
                         nb["via"] = via
                         nb["reason"] = why
+                        changed = self._important = self.sync_pending = self._urgent_sync = True   # openHop is told at once
                         self.note(f"Flood of new names on {ch}: the hold now covers {', '.join(via) if via else 'the whole channel'}")
                 else:
                     if now - self.newname_warned.get(ch, 0) > 3600:
                         self.newname_warned[ch] = now
                         self.note(f"Flood of new names on {ch} ({len(fresh)} in {span_h // 60} minutes). Holding is off, so nothing is held")
                         self._important = True
+
+        # 3a. Who uses which route, brought up to date before any route is judged below.
+        for e in a["window"]:
+            self._note_route_person(e)   # the latest ones too, before they are written into the records
+        if abs(now - self.__dict__.get("_route_people_pruned", 0)) >= 60:
+            self._route_people_pruned = now
+            self._prune_route_people(now)
+        if self._free_used_routes(now):
+            changed = True
+
+        def want_route(pair, why, source, ttl) -> bool:
+            """Hold the start of a route, unless people use it. Refusing it never means blocking something wider instead."""
+            if self._route_in_use("route", pair, None, now):
+                return False
+            return want("route:" + ">".join(pair), "route", list(pair), why, source, ttl=ttl)
 
         # 3. Source repeater blocking.
         if c.get("enable_hop_rules", True):
@@ -14340,9 +14380,8 @@ class SpamGuard:
                                               and not self.is_known(e.sender))
                     if nxt and nxt.most_common(1)[0][1] >= 3:
                         pair, n = nxt.most_common(1)[0]
-                        want("route:" + ">".join(pair), "route", list(pair),
-                             f"{n} made-up names on this route (you removed the block on repeater {hop})",
-                             "hop-route", ttl=int(c.get("hop_block_ttl_seconds", 7200)))
+                        want_route(pair, f"{n} made-up names on this route (you removed the block on repeater {hop})",
+                                   "hop-route", int(c.get("hop_block_ttl_seconds", 7200)))
                     continue
                 if why:
                     # Only brand-new names, nearly all on one route: block that route, which is narrower than
@@ -14350,9 +14389,8 @@ class SpamGuard:
                     narrow = self.narrow_route(hop, h, a["window"], why) if c.get("hop_prefer_route", True) else None
                     if narrow:
                         route, n = narrow
-                        want("route:" + ">".join(route), "route", list(route),
-                             f"{n} brand-new names started on this route (narrower than blocking repeater {hop})",
-                             "hop-route", ttl=int(c.get("hop_block_ttl_seconds", 7200)))
+                        want_route(route, f"{n} brand-new names started on this route (narrower than blocking repeater {hop})",
+                                   "hop-route", int(c.get("hop_block_ttl_seconds", 7200)))
                         continue
                     # A code several repeaters share can't say which of them the spam came through, so one sign
                     # alone is not enough to block everything with that code; it needs a second, independent one.
@@ -14369,9 +14407,8 @@ class SpamGuard:
                         if nxt:
                             pair, n = nxt.most_common(1)[0]
                             if n >= 3:
-                                want("route:" + ">".join(pair), "route", list(pair),
-                                     f"{n} made-up names on this route, through a repeater many people you know use",
-                                     "hop-route", ttl=int(c.get("hop_block_ttl_seconds", 7200)))
+                                want_route(pair, f"{n} made-up names on this route, through a repeater many people you know use",
+                                           "hop-route", int(c.get("hop_block_ttl_seconds", 7200)))
                         if self.suppressed.get("busy:" + hop, 0) <= now:
                             self.suppressed["busy:" + hop] = now + 3600
                             self.note(f"Held back from blocking repeater {hop}: {why[0]}, but it's the usual way in for many "
@@ -14394,10 +14431,9 @@ class SpamGuard:
             ttl = int(c.get("route_surge_ttl", 7200))
             auto = sum(1 for b in self.blocks.values() if b.get("source") == "route-auto")
             for key, d in found.items():
-                if c.get("route_auto") and auto < ROUTE_AUTO_MAX:
-                    want(key, "route", d["route"],
-                         f"{d['names']} brand-new names started on this route within {ROUTE_SURGE_SECONDS // 60} minutes",
-                         "route-auto", ttl=ttl)
+                if c.get("route_auto") and auto < ROUTE_AUTO_MAX and not self._route_in_use("route", d["route"], None, now):
+                    want_route(d["route"], f"{d['names']} brand-new names started on this route within {ROUTE_SURGE_SECONDS // 60} minutes",
+                               "route-auto", ttl)
                     auto += 1
                     found = {k: v for k, v in found.items() if k != key}
             for key in list(self.route_suggest):
@@ -14522,13 +14558,6 @@ class SpamGuard:
             stems: dict[tuple, set] = {}
             stem_len: dict[tuple, int] = {}   # the longest route the made-up names used
             for e in a["window"]:
-                self._note_route_person(e)   # the latest ones too, before they are written into the records
-            if abs(now - self.__dict__.get("_route_people_pruned", 0)) >= 60:
-                self._route_people_pruned = now
-                self._prune_route_people(now)
-            if self._free_used_routes(now):
-                changed = True
-            for e in a["window"]:
                 if len(e.path) < 3 or e.sender in self.allow_senders:
                     continue
                 st = tuple(e.path[1:3])
@@ -14544,7 +14573,7 @@ class SpamGuard:
                 # arriving one new name at a time once the first block has run out.
                 need = min(names_needed, self.STEM_REARM_NAMES) if 0 <= now - mem.get(">".join(st), -1e18) < self.STEM_MEMORY_DAYS * 86400 else names_needed
                 reach = stem_len[st] + self.STEM_EXTRA_HOPS
-                if len(names) >= need and key not in self.blocks and len(self.people_on(st, reach, now)) < self.ROUTE_PEOPLE:
+                if len(names) >= need and key not in self.blocks and not self._route_in_use("stem", st, reach, now):
                     if want(key, "stem", list(st),
                             f"{len(names)} made-up names came in on route {'>'.join(st)} behind a first repeater that keeps changing",
                             "rotation", ttl=int(c.get("hop_block_ttl_seconds", 7200))):
@@ -14596,6 +14625,9 @@ class SpamGuard:
                     continue
                 before = sum(max(0, n - hops.get(h, 0)) for h, n in (self.homes.get(who) or {}).items())
                 if self.is_known(who) and before >= 5 and hops and all(HEX_HOP.fullmatch(str(h or "")) for h in hops):
+                    # Someone it knows, in a quick back and forth of ordinary words, gets half as much room again.
+                    if len(d) <= int(c["name_budget_max"]) * 3 // 2 and all(is_plain_chat(t) for t, _ in d):
+                        continue
                     # A person SpamGuard knows, flooding through a repeater they do use: it may be them, or someone
                     # copying the name and that repeater's code. Hold the name through the repeaters the flood
                     # used only, so the person still gets through any other way, and don't count it against them.
@@ -14637,8 +14669,12 @@ class SpamGuard:
         if c.get("imposter_guard", True):
             # Where the spam itself is coming in: real people's routes vary a lot, so a new way in alone means
             # little. A known name turning up through the very repeater the spam enters by is what a copy looks like.
-            spam_in = {x.first_hop for x in a["long"] if x.ts > now - 3600 and x.path and not x.local and (
-                x.random or x.obfuscated or (x.matched and not self._people_block(self.blocks.get(x.matched))))}
+            # People SpamGuard knows say nothing about that, however their name is spelt, and neither does an ordinary
+            # newcomer who was only held along with a flood of new names.
+            spam_in = {x.first_hop for x in a["long"] if x.ts > now - 3600 and x.path and not x.local
+                       and not self.is_known(x.sender) and (x.random or x.obfuscated or (
+                           x.matched and (made_up_name(x) if x.matched.startswith("newnames:")
+                                          else not self._people_block(self.blocks.get(x.matched)))))}
             fam_on = bool(c.get("spoof_watch"))
             for e in a["window"]:
                 if e.matched or not e.path or e.local or e.exempt:
@@ -14668,9 +14704,9 @@ class SpamGuard:
                 if far:
                     pass   # a local name from far away, through a repeater it never uses: a copy, attack or not
                 elif calm:
-                    # No attack on: only a name with a long history, from a repeater it has never used, sending
-                    # something spam-shaped (keyboard junk or a link) looks like a copy.
-                    if sum(hm.values()) < 10 or not (any(ch in e.text for ch in JUNK_CHARS) or first_link(e.text)):
+                    # No attack on: only a name with a long history, from a repeater it has never used, sending keyboard
+                    # junk looks like a copy. A link doesn't: that is someone out for the day sharing a photo.
+                    if sum(hm.values()) < 10 or not any(ch in e.text for ch in JUNK_CHARS):
                         continue
                 elif not any(e.first_hop == x or hops_related(e.first_hop, x) for x in spam_in):
                     continue
@@ -19005,6 +19041,7 @@ class SpamGuard:
     METRICS_PAGE_TTL = 15
     NEWNAME_HOLD = 1200    # a new-names hold lasts 20 minutes, renewed only while new names keep arriving
     NEWNAME_QUIET = 600
+    NEWNAME_VIA_MADE = 4     # with this many made-up names, they alone say where the flood comes in
     NEWNAME_VIA_MAX = 3      # a flood through at most this many first repeaters is held only there
 
     def _newname_entries(self, evs, fresh) -> list:
@@ -19014,11 +19051,16 @@ class SpamGuard:
         for e in sorted(evs, key=lambda x: x.ts):
             if e.sender in fresh and e.sender not in first and e.path:
                 first[e.sender] = e.first_hop
-        cnt = collections.Counter(first.values())
-        top = [h for h, n in cnt.most_common(self.NEWNAME_VIA_MAX) if n >= 2 and n * 4 >= len(fresh)]   # a repeater only counts if it carries a real share
-        if not top or sum(cnt[h] for h in top) * 10 < len(fresh) * 7:
+        def ways(names) -> list:   # the repeaters that carry a real share of these names: a quarter or more, and two at least
+            cnt = collections.Counter(first[n] for n in names if n in first)
+            return [h for h, n in cnt.most_common(self.NEWNAME_VIA_MAX) if n >= 2 and n * 4 >= len(names)]
+
+        made = {e.sender for e in evs if e.sender in first and made_up_name(e)}
+        who = made if len(made) >= self.NEWNAME_VIA_MADE else fresh   # ordinary newcomers the same day say nothing about where it comes in
+        top = ways(who)
+        if not top or sum(1 for n in who if first.get(n) in top) * 10 < len(who) * 7:
             return []
-        return sorted(top)    # no new name for 10 minutes counts as the flood having stopped
+        return sorted(set(top) | set(ways(fresh)))   # and any other way in with a real share of all the new names
 
     def _metrics_for_page(self) -> dict:
         """The charts and totals change slowly and take about a second to work out on a Pi, so the live page reuses

@@ -16,7 +16,7 @@ m=mock(); g=guard(m,**FAST)
 for i in range(10): m.add("Ann Hill",f"{words[i%11]} {words[(i*3)%11]} chat {i}",["4C"] if i%2 else ["5E","4C"],ago=7000-i*600)
 g.apply_settings({"mode":"protect"}); sync(g)
 check(g.is_known("Ann Hill"),"Ann is known")
-for i in range(int(g.cfg["name_budget_max"])+6): m.add("Ann Hill",f"flood line {i} {words[i%11]} {words[(i*7)%11]}",["4C","77"])
+for i in range(int(g.cfg["name_budget_max"])*3//2+4): m.add("Ann Hill",f"flood line {i} {words[i%11]} {words[(i*7)%11]}",["4C","77"])
 sync(g); sync(g)
 bl=[b for b in g.blocks.values() if b.get("source")=="budget"]
 check(bl and all(b["kind"]=="imposter" and b["value"]=="4C" for b in bl),"the hold is on her name through that repeater only: "+str([(b["kind"],b["value"]) for b in bl]))

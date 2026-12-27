@@ -107,7 +107,7 @@ m=mock(); g=guard(m,floodguard=False,known_min_msgs=3,known_min_minutes=60)
 words=["morning","weather","antenna","coffee","radio","garden","football","traffic","lunch","repeater","solar"]
 for i in range(11): m.add("Ann Hill",f"{words[i]} {words[(i*3)%11]} talk {i}",["4C","2F"],ago=6600-i*590)
 g.apply_settings({"mode":"protect"}); sync(g)
-m.add("Ann Hill","everyone go to http://example.invalid/free now",["9A","77"],ago=0); sync(g)
+m.add("Ann Hill","go now {`}{`}{`} everyone",["9A","77"],ago=0); sync(g)
 check(any(b["kind"]=="imposter" and b["value"]=="9A" for b in g.blocks.values()),"a copy of a newer regular is held from the new repeater")
 
 # 10. Mute a name you choose, on one channel, for a few days
