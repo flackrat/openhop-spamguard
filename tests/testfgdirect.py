@@ -115,4 +115,71 @@ g3 = setup()[1]; g3.fg["guard_direct"] = time.time() - 1700; now = time.time(); 
 check(g3.fg["guards"] == ["direct", "unread"] and not g3._fg_guard_on("direct", now + 200), "D15 an exemption lost before the update comes back when its half hour is up; ordinary traffic doesn't renew it")
 m, g, now = run({DM: 45, REQ: 5}, flood_spare_messages=False)
 check(g.fg["guards"] == [] and verdict(m, DM) == "drop", "D16 with the exemption switched off: as before")
+# --- room, clock changes, and a limit that starts, stops and starts again
+g = setup()[1]
+for sf in range(5, 13):
+    for bw in (62500, 125000, 250000, 500000):
+        g.radio = {"spreading_factor": sf, "bandwidth": bw, "coding_rate": 5, "preamble_length": 6}
+        check(g.direct_air.maxlen * g.airtime_ms(6) >= g.FG_DIRECT_LEVEL * 10 * g.FG_DIRECT_SECONDS, f"E1 room for a flood of the smallest packets (SF{sf}, {bw / 1000:g} kHz)")
+g = setup()[1]; g.radio = {"spreading_factor": 7, "bandwidth": 500000, "coding_rate": 5, "preamble_length": 8}; now = time.time(); one = g.airtime_ms(22); n = int(276000 / one)
+g.direct_air.extend((now - 1799 + 1798 * i / n, one) for i in range(n)); t = time.perf_counter(); full = g._fg_direct_heavy(now, 0.0); t = time.perf_counter() - t
+check(n > 15000 and full and len(g.direct_air) == n, f"E2 {n} small packets in half an hour: every one is still counted")
+check(t < 0.5, f"E2b and adding them up is quick ({t * 1000:.0f} ms)")
+class Clock:
+    """time.time() and openHop's packets on a clock the test moves; everything else as in use"""
+    def __init__(s, **kw):
+        s.real = time.time; s.t = 1.8e9 + 1234; s.n = 0; s.due = {}; time.time = lambda: s.t; s.m, s.g = setup(**kw); s.m.packets = []; s.log = []
+    def go(s, minutes, kinds, route=1):
+        """kinds: {packet kind: percent of the radio's time}, for so many minutes, read a poll every five seconds"""
+        one = s.g.airtime_ms(60)
+        for _ in range(int(minutes * 12)):
+            s.t += 5
+            for j, (k, pc) in enumerate(kinds.items()):
+                s.due[k] = s.due.get(k, 0) + pc * 50 / one
+                while s.due[k] >= 1:
+                    s.due[k] -= 1; s.n += 1; s.m.packets.append(dict(pkt(s.t - 4.9 + 0.01 * (s.n % 400), k), id=s.n, route=route))
+            s.m.packets = [p for p in s.m.packets if p["timestamp"] > s.t - 2400]; s.g.poll_once()
+            s.log.append((s.g.fg.get("limit"), list(s.g.fg.get("guards") or []), verdict(s.m, DM), round(sum(ms for _t, ms in s.g.direct_air) / 18000, 1)))
+        return s.log[-int(minutes * 12):]
+    def end(s): time.time = s.real
+# set back 20 minutes, straight after a flood that then stops
+c = Clock(); before = c.go(20, {DM: 45}); c.t -= 1200; after = c.go(40, {DM: 3}); c.end()
+check(before[-1][0] and before[-1][1] == ["direct"], "E3 (a flood of direct messages is on)")
+check(max(x[3] for x in after) <= 3.1 and all(x[0] is None and x[2] == "allow" for x in after[12 * 20:]), "E3b clock set back: the old flood isn't counted again when the clock gets there, and its limit ends")
+check(after[-1][1] == [] and c.g.fg["guard_direct"] <= c.t - 1800, "E3c nor does the hold on direct messages last any longer for it")
+# set back in ordinary traffic, with a real flood later
+c = Clock(); c.go(20, {DM: 3}); c.t -= 1200; c.go(20, {DM: 3}); after = c.go(10, {DM: 45}); c.end()
+check(after[-1][0] and after[-1][1] == ["direct"], "E3d a flood after that is limited as usual")
+# small corrections and a jump forward, in the middle of a flood
+for step in (-20, 20, 1200, 7200):
+    c = Clock(); c.go(15, {DM: 45}); c.t += step; after = c.go(10, {DM: 45}); c.end()
+    check(after[-1][:3] == (after[-1][0], ["direct"], "drop") and after[-1][0], f"E4 clock moved {step} s during a flood: still limited ten minutes on")
+c = Clock(); c.go(15, {DM: 4, REQ: 3}); c.t += 7200; after = c.go(15, {DM: 4, REQ: 3}); c.end()
+check(all(x[0] is None and x[2] == "allow" for x in after), "E4b a jump forward in ordinary traffic holds nothing")
+# what is measured is the packet's own way of travelling, whether a limit is on or not
+for route, counts in ((0, True), (1, True), (2, False), (3, False), (-1, False)):
+    got = []
+    for limit, on in ((None, True), (18, True), (18, False), (None, False)):
+        g = setup(floodguard=on)[1]; g.fg["limit"] = limit; now = time.time()
+        for i in range(50): g.fg_observe(dict(pkt(now - 100 + i, DM), route=route))
+        got.append(len(g.direct_air))
+    check(got == [50 if counts else 0] * 4, f"E5 route type {route}: {'counted' if counts else 'not counted'}, limit or no limit, FloodGuard on or off ({got})")
+m, g = setup(); g.fg.update(limit=5); g.last_sync = 0; g.sync_pending = True; g.fg_decide = lambda *a, **k: False; g.fg["guard_direct"] = time.time(); g.poll_once()
+way = lambda rt: PolicyEngine(m.policy["policy_engine"]).evaluate(P(24), {"route_type": rt, "payload_type": DM, "hop_count": 24, "local_transmission": False}).action
+check([way(rt) for rt in (0, 1, 2, 3)] == ["drop", "drop", "allow", "allow"], "E5b and those are exactly the ones a flood limit can hold")
+# direct messages already there before someone else's flood starts, stops and starts again
+c = Clock(); c.go(35, {DM: 6, CHAN: 3}); one = c.g.airtime_ms(60)
+a = c.go(12, {DM: 6, CHAN: 3, REQ: 30}); b = c.go(30, {DM: 6, CHAN: 3}); d = c.go(12, {DM: 6, CHAN: 3, REQ: 30}); c.end()
+check(a[-1][0] and b[-1][0] is None and d[-1][0], "E6 (a limit starts, stops and starts again)")
+check(all(x[2] == "allow" for x in a + b + d), "E6b ordinary direct messages get through all the way")
+check(all(5.6 <= x[3] <= 6.4 for x in a + b + d), f"E6c and are measured the same throughout, none missed or counted twice ({min(x[3] for x in a + b + d)} to {max(x[3] for x in a + b + d)}%)")
+# a flood of them already there before the limit, then gone, then back
+c = Clock(); a = c.go(12, {DM: 45}); first = next(i for i, x in enumerate(a) if x[2] == "drop") * 5
+b = c.go(50, {DM: 3}); d = c.go(12, {DM: 45}); again = next(i for i, x in enumerate(d) if x[2] == "drop") * 5; c.end()
+check(first <= 300 and a[-1][1] == ["direct"], f"E7 a flood of direct messages is limited within five minutes ({first} s)")
+check(b[-1][0] is None and b[-1][1] == [] and b[-1][2] == "allow", "E7b once it stops they get through again")
+check(again <= 300 and d[-1][1] == ["direct"], f"E7c and if it comes back it is limited again just as soon ({again} s)")
+# FloodGuard off for a while with a lighter, lasting flood on: what came in meanwhile still counts
+c = Clock(floodguard=False); a = c.go(29, {DM: 18, REQ: 12}); c.g.cfg["floodguard"] = True; b = c.go(5, {DM: 18, REQ: 12}); c.end()
+check(all(x[2] == "allow" for x in a) and b[-1][1] == ["direct"], "E8 switched on in the middle of one: limited without waiting another half hour")
 print(f"{ok} passed, {fail} failed"); sys.exit(1 if fail else 0)

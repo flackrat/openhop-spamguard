@@ -3811,11 +3811,13 @@ class SpamGuard:
         self._rw_loaded = False
         self.air_min: dict[int, float] = {}   # minute -> airtime heard and sent, every copy, for the last hour
         self.air_kind: collections.deque = collections.deque(maxlen=20000)   # (ts, airtime, "direct" | "unread" | "") flood packets only
-        self.direct_air: collections.deque = collections.deque(maxlen=20000)   # (ts, airtime as heard) direct messages that came in, for the last half hour
+        # (ts, airtime as heard) direct messages that came in, for the last half hour: room for a flood of the smallest packets at the fastest radio settings
+        self.direct_air: collections.deque = collections.deque(maxlen=120000)
         self.air: collections.deque = collections.deque()
         self._dmg_share = 0.0   # damaged copies' share of the airtime in the last five minutes
         self._pulses: collections.deque = collections.deque()
         self._air_mark = 0.0
+        self._clock_was = time.time() - time.monotonic()   # changes only when the clock is set
         # Interference watch: openHop's noise-floor samples (time, dBm) for the last hour, the hours' medians
         # live in hist ("nf"), and the current episode / past episodes in self.jam.
         self.nf: collections.deque = collections.deque()
@@ -5793,13 +5795,28 @@ class SpamGuard:
         counts, because a made-up guess can be shorter than a busy mesh's ordinary routes."""
         return bool(self.fg.get("ready")) and (self.fg_reach() is not None or "flood_hop_floor" in self.settings)
 
+    def _fg_clock(self):
+        """If the clock was set back since the last check, what was measured before that is let go, so it isn't counted a
+        second time once the clock gets there again, and nothing already running lasts longer because of it."""
+        now = time.time()
+        was, self._clock_was = self._clock_was, now - time.monotonic()
+        if self._clock_was > was - 30:
+            return
+        for kept in (self.air, self.air_kind, self.direct_air):
+            kept.clear()
+        for k in ("since", "last_step", "busy_since", "calm_since", "guard_direct", "guard_unread"):
+            if float(self.fg.get(k) or 0) > now:
+                self.fg[k] = now
+
     def fg_load(self, now: float) -> tuple[float, float, int]:
         """(% of the last five minutes the radio was busy, share of that which was flood traffic, flood packets).
         Damaged copies (channel packets whose check value fails) take airtime like anything else, so they
         count towards busy, but they are nobody's flood: up to FG_DAMAGED_MAX of the airtime they are left
         out of the flood share, and any more than that counts as flood traffic."""
-        while self.air and self.air[0][0] < now - 900:
-            self.air.popleft()
+        self._fg_clock()
+        for kept, secs in ((self.air, 900), (self.direct_air, self.FG_DIRECT_SECONDS)):
+            while kept and kept[0][0] < now - secs:
+                kept.popleft()
         tot = fl = direct = dmg = 0.0
         n = nd = 0
         for ts, ms, flood, routed, damaged in self.air:
