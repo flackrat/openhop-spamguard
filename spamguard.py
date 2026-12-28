@@ -3811,6 +3811,7 @@ class SpamGuard:
         self._rw_loaded = False
         self.air_min: dict[int, float] = {}   # minute -> airtime heard and sent, every copy, for the last hour
         self.air_kind: collections.deque = collections.deque(maxlen=20000)   # (ts, airtime, "direct" | "unread" | "") flood packets only
+        self.direct_min: dict = {}   # minute -> airtime of direct messages, as heard, for the last half hour
         self.air: collections.deque = collections.deque()
         self._dmg_share = 0.0   # damaged copies' share of the airtime in the last five minutes
         self._pulses: collections.deque = collections.deque()
@@ -5590,16 +5591,30 @@ class SpamGuard:
     FG_BACKSTOP_BOTH = 0.65            # ...or, split between the two such kinds, this much together
     FG_BACKSTOP_PART = 0.2             # with at least this much of it each
     FG_BACKSTOP_SECONDS = 1800
+    FG_DIRECT_LEVEL = 15.0             # direct messages must also take this much of the radio's time by themselves (or your own lower busy level)
+    FG_DIRECT_SECONDS = 1800           # over this long, because ordinary ones come in clumps; twice as much in five minutes counts at once
+    FG_DIRECT_MOST = 0.7               # ...as does five minutes at the level when they are nearly all there is
 
     def _fg_guard_on(self, which: str, now: Optional[float] = None) -> bool:
         return float(self.fg.get("guard_" + which) or 0) > (now or time.time()) - self.FG_BACKSTOP_SECONDS
 
     def fg_spared(self) -> tuple:
         """Packet kinds the busy limit and the no-region limit leave alone. Direct messages can't be read, so if they are
-        themselves most of a flood they stop being spared for half an hour."""
+        themselves a flood (a big part of the traffic, and a lot of it) they stop being spared for half an hour."""
         if not self.cfg.get("flood_spare_messages", True):
             return ()
         return (PAYLOAD_TYPE_GRP_TXT,) if self._fg_guard_on("direct") else self.FG_PEOPLE_KINDS
+
+    def _fg_direct_heavy(self, now: float, share: float) -> bool:
+        """Whether direct messages are a lot of traffic, not just a big share of a quiet spell: people's own messages are
+        often most of what is left. Counted as heard, so passing them on (which costs the same again) can't be what ends
+        their exemption."""
+        level = min(self.FG_DIRECT_LEVEL, float(self.cfg.get("flood_busy_percent") or self.FG_DIRECT_LEVEL)) * 10.0   # ms a second
+        def heard(secs):
+            return sum(ms for k, ms in self.direct_min.items() if now - secs < k <= now)
+        lately = heard(self.FG_WINDOW)
+        return (heard(self.FG_DIRECT_SECONDS) >= level * self.FG_DIRECT_SECONDS
+                or lately >= (1 if share >= self.FG_DIRECT_MOST else 2) * level * self.FG_WINDOW)
 
     def _fg_backstop(self, now: float, flooding: bool) -> bool:
         """Watches the two kinds of message SpamGuard has no other check for: direct messages, and channel messages it can't
@@ -5612,11 +5627,12 @@ class SpamGuard:
             tot = sum(ms for ts, ms, _k in self.air_kind if ts <= now)
             got = {w: [ms for ts, ms, k in self.air_kind if k == w and ts <= now] for w in ("direct", "unread")}
             part = {w: sum(v) / tot if tot else 0.0 for w, v in got.items()}
+            enough = {"direct": self._fg_direct_heavy(now, part["direct"]), "unread": True}
             both = len(got["direct"]) + len(got["unread"]) >= self.FG_MIN_PACKETS and sum(part.values()) >= self.FG_BACKSTOP_BOTH
             for which, name in (("direct", "direct messages"), ("unread", "channel messages it can't read")):
                 # most of the flood by itself, or a real part of a flood split between the two
-                if (len(got[which]) >= self.FG_MIN_PACKETS and part[which] >= self.FG_BACKSTOP_SHARE) \
-                        or (both and part[which] >= self.FG_BACKSTOP_PART):
+                if enough[which] and ((len(got[which]) >= self.FG_MIN_PACKETS and part[which] >= self.FG_BACKSTOP_SHARE)
+                                      or (both and part[which] >= self.FG_BACKSTOP_PART)):
                     if not self._fg_guard_on(which, now):
                         self.note(f"FloodGuard: {name} are {round(100 * part[which])}% of this flood, so the hop limit applies to them too until it eases.")
                     f["guard_" + which] = now
@@ -5692,6 +5708,11 @@ class SpamGuard:
         unread = ptype == PAYLOAD_TYPE_GRP_TXT and (damaged or not keyed)
         if flood:
             self.air_kind.append((ts, on_air, "direct" if ptype in (2, 3, 8) else "unread" if unread else ""))
+            if ptype in (2, 3, 8):
+                dk = int(ts // 60 * 60)
+                self.direct_min[dk] = self.direct_min.get(dk, 0.0) + ms
+                for k in [k for k in self.direct_min if k < dk - self.FG_DIRECT_SECONDS - 60]:
+                    del self.direct_min[k]
         mk = int(ts // 60 * 60)
         self.air_min[mk] = self.air_min.get(mk, 0.0) + on_air
         for k in [k for k in self.air_min if k < mk - 3660] if len(self.air_min) > 61 else ():

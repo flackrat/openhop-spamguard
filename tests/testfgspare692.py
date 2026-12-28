@@ -36,7 +36,7 @@ check(verdict(m, 13) == "allow" and verdict(m, 14) == "drop", "S8 off with extra
 check(verdict(m, 32) == "drop", "S9 off: the no-region limit covers messages again")
 # --- backstop: kinds SpamGuard can't check are only spared while they aren't the flood
 def air(g, kind, n, other=0):
-    now = time.time(); g.air_kind.clear()
+    now = time.time(); g.air_kind.clear(); g._fg_direct_heavy = lambda *_: True   # a lot of them: how much is a lot is testfgdirect's job
     for i in range(n): g.air_kind.append((now - 100 + i, 500.0, kind))
     for i in range(other): g.air_kind.append((now - 100 + i, 500.0, ""))
     return now
@@ -56,7 +56,7 @@ check(len(rs) == 2 and {"field": "channel_decryptable", "op": "equals", "value":
 m.policy["policy_engine"]["rules"] = g._build_flood()
 check(verdict(m, 9) == "allow", "B8 near packets still pass")
 def mixed(nd, nu, no):
-    now = time.time(); g = setup()[1]; g.air_kind.clear()
+    now = time.time(); g = setup()[1]; g.air_kind.clear(); g._fg_direct_heavy = lambda *_: True
     for k, n in (("direct", nd), ("unread", nu), ("", no)):
         for i in range(n): g.air_kind.append((now - 200 + i, 500.0, k))
     g._fg_backstop(now, True); return g.fg["guards"]
