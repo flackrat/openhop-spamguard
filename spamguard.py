@@ -3811,7 +3811,7 @@ class SpamGuard:
         self._rw_loaded = False
         self.air_min: dict[int, float] = {}   # minute -> airtime heard and sent, every copy, for the last hour
         self.air_kind: collections.deque = collections.deque(maxlen=20000)   # (ts, airtime, "direct" | "unread" | "") flood packets only
-        self.direct_min: dict = {}   # minute -> airtime of direct messages, as heard, for the last half hour
+        self.direct_air: collections.deque = collections.deque(maxlen=20000)   # (ts, airtime as heard) direct messages that came in, for the last half hour
         self.air: collections.deque = collections.deque()
         self._dmg_share = 0.0   # damaged copies' share of the airtime in the last five minutes
         self._pulses: collections.deque = collections.deque()
@@ -5608,10 +5608,12 @@ class SpamGuard:
     def _fg_direct_heavy(self, now: float, share: float) -> bool:
         """Whether direct messages are a lot of traffic, not just a big share of a quiet spell: people's own messages are
         often most of what is left. Counted as heard, so passing them on (which costs the same again) can't be what ends
-        their exemption."""
+        their exemption, and nor can messages this repeater's own companions send."""
+        while self.direct_air and self.direct_air[0][0] < now - self.FG_DIRECT_SECONDS:
+            self.direct_air.popleft()
         level = min(self.FG_DIRECT_LEVEL, float(self.cfg.get("flood_busy_percent") or self.FG_DIRECT_LEVEL)) * 10.0   # ms a second
         def heard(secs):
-            return sum(ms for k, ms in self.direct_min.items() if now - secs < k <= now)
+            return sum(ms for ts, ms in self.direct_air if now - secs < ts <= now)
         lately = heard(self.FG_WINDOW)
         return (heard(self.FG_DIRECT_SECONDS) >= level * self.FG_DIRECT_SECONDS
                 or lately >= (1 if share >= self.FG_DIRECT_MOST else 2) * level * self.FG_WINDOW)
@@ -5708,11 +5710,8 @@ class SpamGuard:
         unread = ptype == PAYLOAD_TYPE_GRP_TXT and (damaged or not keyed)
         if flood:
             self.air_kind.append((ts, on_air, "direct" if ptype in (2, 3, 8) else "unread" if unread else ""))
-            if ptype in (2, 3, 8):
-                dk = int(ts // 60 * 60)
-                self.direct_min[dk] = self.direct_min.get(dk, 0.0) + ms
-                for k in [k for k in self.direct_min if k < dk - self.FG_DIRECT_SECONDS - 60]:
-                    del self.direct_min[k]
+            if ptype in (2, 3, 8) and not local:   # your own companions' messages are nobody's flood
+                self.direct_air.append((ts, ms))
         mk = int(ts // 60 * 60)
         self.air_min[mk] = self.air_min.get(mk, 0.0) + on_air
         for k in [k for k in self.air_min if k < mk - 3660] if len(self.air_min) > 61 else ():
