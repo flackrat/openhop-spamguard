@@ -86,10 +86,10 @@ except ImportError:  # pragma: no cover
     except ImportError:
         _eddsa = None
 
-VERSION = "6.94.5"
+VERSION = "6.94.6"
 # FloodGuard's own version: it ships inside SpamGuard (one plugin, one release number for installs and updates),
 # but has its own history in the changelog. It only goes up when FloodGuard itself changes.
-FLOODGUARD_VERSION = "1.9.2"
+FLOODGUARD_VERSION = "1.9.3"
 UPDATE_REPO = "flackrat/openhop-spamguard"  # where updates come from (owner/name on GitHub)
 log = logging.getLogger("spamguard")
 
@@ -2293,17 +2293,26 @@ GREETING_WORDS = frozenset("good morning afternoon evening night hello hi hiya h
 # above: a word that says what the greeting is, and round it only words that can't turn it into a slogan.
 GREETING_CORE = frozenset("hny nye boxing morning afternoon evening night morn mornin evenin hello hi hiya hey heya eyup thanks cheers greetings christmas xmas crimbo "
                           "chrimbo noel noël yule yuletide easter diwali eid hanukkah chanukah hogmanay halloween birthday nadolig blwyddyn nollaig "
-                          "bliadhna weihnachten navidad noël natale kerstfeest jul świąt feestdagen feste jahr année".split())
+                          "bliadhna weihnachten navidad noël natale kerstfeest jul świąt feestdagen feste jahr année "
+                          # New Year in the languages of the meshes around, with and without the accents
+                          "newyear newyears nieuwjaar nieuwjaarsdag jaar jaarwisseling oudjaar wensen neujahr rutsch frohes annee vœux voeux año ano "
+                          "anno capodanno nytår nyttår år vuotta roku rok".split())
 GREETING_ROUND = frozenset("good merry happy very warm warmest best wishes season seasons s lovely great wonderful blessed have a an the and to for of "
                            "from you your all everyone everybody folks people peeps mesh meshcore meshers meshies friends when it comes chaps gents ladies gentlemen lads guys mate family "
                            "yall new year years eve day boxing holiday holidays god bless peace joy ho mubarak sameach llawen newydd dda chridheil mhath "
-                           "ùr frohe frohes neues feliz joyeux joyeuses bonne buon buone god vrolijk prettige wesołych og en und et y".split())
+                           "ùr frohe frohes neues feliz joyeux joyeuses bonne buon buone god vrolijk prettige wesołych og en und et y "
+                           "gelukkig gelukkige nieuw nieuwe fijn fijne goed goede beste allemaal iedereen een het voor aan jullie uit vanuit "
+                           "guten gutes ins neue alles gute alle allen euch ein einen aus à tous toutes tout le monde meilleurs nuevo próspero prospero "
+                           "todos todas novo felice nuovo tutti godt sammen gott nytt alla på er fra från für hyvää uutta kaikille "
+                           "szczęśliwego szczesliwego nowego wszystkim šťastný stastny nový novy všem vsem".split())
+GREETING_FROM = frozenset("from uit vanuit aus fra från".split())      # where someone is greeting from
+GREETING_YEAR = frozenset("happy best gelukkig beste frohes bonne feliz buon godt gott gute".split())      # enough with the year itself
 
 
 def is_greeting(text: str) -> bool:
     """A short plain greeting or thanks (a few common words, nothing else). A test message is never one."""
     w = re.sub(r"[^\w\s]|_", " ", re.sub(r"@\[[^\]]*\]", " ", str(text or "").replace("'", "").replace("\u2019", "")).lower()).split()
-    return 0 < len(w) <= 6 and "test" not in w and all(x in GREETING_WORDS for x in w)
+    return 0 < len(w) <= 6 and "test" not in w and (all(x in GREETING_WORDS for x in w) or only_greeting(re.sub(r"@\[[^\]]*\]", " ", str(text or ""))))
 
 
 def only_greeting(piece, channel: Optional[str] = None) -> bool:
@@ -2311,18 +2320,18 @@ def only_greeting(piece, channel: Optional[str] = None) -> bool:
     however many do. A piece can be cut in the middle of a word, so its two ends count as part of one. It may name
     where someone is from, or the channel it is on; any other extra word, a link or a number makes it a message."""
     listed = isinstance(piece, (list, tuple))
-    raw = " ".join(str(x) for x in piece) if listed else str(piece or "")
+    raw = unicodedata.normalize("NFC", " ".join(str(x) for x in piece) if listed else str(piece or ""))   # an accent can come as a character of its own
     if len(raw) > 90 or re.search(r"[/@#:=\\]|\w\.\w", raw):
         return False
     w = re.sub(r"[^\w\s]|_", " ", re.sub(r"['\u2019]", "", raw).lower()).split()
-    if not w or not (any(x in GREETING_CORE for x in w) or ("new" in w and {"year", "years"} & set(w)) or (({"happy", "best"} & set(w)) and re.search(r"\b20[2-9]\d\b", raw))):
+    if not w or not (any(x in GREETING_CORE for x in w) or ("new" in w and {"year", "years"} & set(w)) or ((GREETING_YEAR & set(w)) and re.search(r"\b20[2-9]\d\b", raw))):
         return False
     here = set(re.findall(r"[^\W\d_]+", str(channel or "").lower()))
     words = GREETING_CORE | GREETING_ROUND
     for i, x in enumerate(w):
         if x in words or x in here or re.fullmatch(r"20[2-9]\d|73s?", x):      # 73: best wishes, among radio amateurs
             continue
-        if i and w[i - 1] == "from" and i == len(w) - 1 and x.isalpha() and len(x) <= 14:
+        if i and w[i - 1] in GREETING_FROM and i == len(w) - 1 and x.isalpha() and len(x) <= 14:
             continue
         if not listed and len(w) > 1 and ((i == 0 and any(g.endswith(x) for g in words)) or (i == len(w) - 1 and any(g.startswith(x) for g in words))):
             continue
@@ -3811,10 +3820,13 @@ class SpamGuard:
         self._rw_loaded = False
         self.air_min: dict[int, float] = {}   # minute -> airtime heard and sent, every copy, for the last hour
         self.air_kind: collections.deque = collections.deque(maxlen=20000)   # (ts, airtime, "direct" | "unread" | "") flood packets only
+        # (ts, airtime as heard) direct messages that came in, for the last half hour: room for a flood of the smallest packets at the fastest radio settings
+        self.direct_air: collections.deque = collections.deque(maxlen=120000)
         self.air: collections.deque = collections.deque()
         self._dmg_share = 0.0   # damaged copies' share of the airtime in the last five minutes
         self._pulses: collections.deque = collections.deque()
         self._air_mark = 0.0
+        self._clock_was = time.time() - time.monotonic()   # changes only when the clock is set
         # Interference watch: openHop's noise-floor samples (time, dBm) for the last hour, the hours' medians
         # live in hist ("nf"), and the current episode / past episodes in self.jam.
         self.nf: collections.deque = collections.deque()
@@ -5590,16 +5602,32 @@ class SpamGuard:
     FG_BACKSTOP_BOTH = 0.65            # ...or, split between the two such kinds, this much together
     FG_BACKSTOP_PART = 0.2             # with at least this much of it each
     FG_BACKSTOP_SECONDS = 1800
+    FG_DIRECT_LEVEL = 15.0             # direct messages must also take this much of the radio's time by themselves (or your own lower busy level)
+    FG_DIRECT_SECONDS = 1800           # over this long, because ordinary ones come in clumps; twice as much in five minutes counts at once
+    FG_DIRECT_MOST = 0.7               # ...as does five minutes at the level when they are nearly all there is
 
     def _fg_guard_on(self, which: str, now: Optional[float] = None) -> bool:
         return float(self.fg.get("guard_" + which) or 0) > (now or time.time()) - self.FG_BACKSTOP_SECONDS
 
     def fg_spared(self) -> tuple:
         """Packet kinds the busy limit and the no-region limit leave alone. Direct messages can't be read, so if they are
-        themselves most of a flood they stop being spared for half an hour."""
+        themselves a flood (a big part of the traffic, and a lot of it) they stop being spared for half an hour."""
         if not self.cfg.get("flood_spare_messages", True):
             return ()
         return (PAYLOAD_TYPE_GRP_TXT,) if self._fg_guard_on("direct") else self.FG_PEOPLE_KINDS
+
+    def _fg_direct_heavy(self, now: float, share: float) -> bool:
+        """Whether direct messages are a lot of traffic, not just a big share of a quiet spell: people's own messages are
+        often most of what is left. Counted as heard, so passing them on (which costs the same again) can't be what ends
+        their exemption, and nor can messages this repeater's own companions send."""
+        while self.direct_air and self.direct_air[0][0] < now - self.FG_DIRECT_SECONDS:
+            self.direct_air.popleft()
+        level = min(self.FG_DIRECT_LEVEL, float(self.cfg.get("flood_busy_percent") or self.FG_DIRECT_LEVEL)) * 10.0   # ms a second
+        def heard(secs):
+            return sum(ms for ts, ms in self.direct_air if now - secs < ts <= now)
+        lately = heard(self.FG_WINDOW)
+        return (heard(self.FG_DIRECT_SECONDS) >= level * self.FG_DIRECT_SECONDS
+                or lately >= (1 if share >= self.FG_DIRECT_MOST else 2) * level * self.FG_WINDOW)
 
     def _fg_backstop(self, now: float, flooding: bool) -> bool:
         """Watches the two kinds of message SpamGuard has no other check for: direct messages, and channel messages it can't
@@ -5612,11 +5640,12 @@ class SpamGuard:
             tot = sum(ms for ts, ms, _k in self.air_kind if ts <= now)
             got = {w: [ms for ts, ms, k in self.air_kind if k == w and ts <= now] for w in ("direct", "unread")}
             part = {w: sum(v) / tot if tot else 0.0 for w, v in got.items()}
+            enough = {"direct": self._fg_direct_heavy(now, part["direct"]), "unread": True}
             both = len(got["direct"]) + len(got["unread"]) >= self.FG_MIN_PACKETS and sum(part.values()) >= self.FG_BACKSTOP_BOTH
             for which, name in (("direct", "direct messages"), ("unread", "channel messages it can't read")):
                 # most of the flood by itself, or a real part of a flood split between the two
-                if (len(got[which]) >= self.FG_MIN_PACKETS and part[which] >= self.FG_BACKSTOP_SHARE) \
-                        or (both and part[which] >= self.FG_BACKSTOP_PART):
+                if enough[which] and ((len(got[which]) >= self.FG_MIN_PACKETS and part[which] >= self.FG_BACKSTOP_SHARE)
+                                      or (both and part[which] >= self.FG_BACKSTOP_PART)):
                     if not self._fg_guard_on(which, now):
                         self.note(f"FloodGuard: {name} are {round(100 * part[which])}% of this flood, so the hop limit applies to them too until it eases.")
                     f["guard_" + which] = now
@@ -5692,6 +5721,8 @@ class SpamGuard:
         unread = ptype == PAYLOAD_TYPE_GRP_TXT and (damaged or not keyed)
         if flood:
             self.air_kind.append((ts, on_air, "direct" if ptype in (2, 3, 8) else "unread" if unread else ""))
+            if ptype in (2, 3, 8) and not local:   # your own companions' messages are nobody's flood
+                self.direct_air.append((ts, ms))
         mk = int(ts // 60 * 60)
         self.air_min[mk] = self.air_min.get(mk, 0.0) + on_air
         for k in [k for k in self.air_min if k < mk - 3660] if len(self.air_min) > 61 else ():
@@ -5773,13 +5804,28 @@ class SpamGuard:
         counts, because a made-up guess can be shorter than a busy mesh's ordinary routes."""
         return bool(self.fg.get("ready")) and (self.fg_reach() is not None or "flood_hop_floor" in self.settings)
 
+    def _fg_clock(self):
+        """If the clock was set back since the last check, what was measured before that is let go, so it isn't counted a
+        second time once the clock gets there again, and nothing already running lasts longer because of it."""
+        now = time.time()
+        was, self._clock_was = self._clock_was, now - time.monotonic()
+        if self._clock_was > was - 30:
+            return
+        for kept in (self.air, self.air_kind, self.direct_air):
+            kept.clear()
+        for k in ("since", "last_step", "busy_since", "calm_since", "guard_direct", "guard_unread"):
+            if float(self.fg.get(k) or 0) > now:
+                self.fg[k] = now
+
     def fg_load(self, now: float) -> tuple[float, float, int]:
         """(% of the last five minutes the radio was busy, share of that which was flood traffic, flood packets).
         Damaged copies (channel packets whose check value fails) take airtime like anything else, so they
         count towards busy, but they are nobody's flood: up to FG_DAMAGED_MAX of the airtime they are left
         out of the flood share, and any more than that counts as flood traffic."""
-        while self.air and self.air[0][0] < now - 900:
-            self.air.popleft()
+        self._fg_clock()
+        for kept, secs in ((self.air, 900), (self.direct_air, self.FG_DIRECT_SECONDS)):
+            while kept and kept[0][0] < now - secs:
+                kept.popleft()
         tot = fl = direct = dmg = 0.0
         n = nd = 0
         for ts, ms, flood, routed, damaged in self.air:
