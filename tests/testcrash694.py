@@ -4,6 +4,10 @@ import glob, json, logging, os, random, signal, subprocess, sys, time
 from harness import *
 logging.disable(logging.WARNING)
 ok=fail=0
+_mock=mock
+def mock():
+    m=_mock(); m.srv.handle_error=lambda *a: None   # SpamGuard is killed while talking to it, on purpose
+    return m
 def check(c,msg):
     global ok,fail
     if c: ok+=1

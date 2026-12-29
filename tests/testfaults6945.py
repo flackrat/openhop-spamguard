@@ -55,7 +55,7 @@ def people(m,g,path,n):
         for w in P[:n]: talk(m,g,w,path,k)
         OFF[0]+=1300
 def surge(m,g,path,n=12):
-    for i in range(n): m.add(f"Quarry Visitor{i:02d}{time.time()%1000:.0f}",f"{WORDS[i%10]} {SAY[(i+5)%len(SAY)]}",list(path),ago=300-i*20)
+    for i in range(n): m.add(f"Quarry Visitor{i:02d}",f"{WORDS[i%10]} {SAY[(i+5)%len(SAY)]}",list(path),ago=300-i*20)
     run(g)
 def odd(m,g,path,n=8):
     for i in range(n): m.add(NOISE[i%len(NOISE)],f"{WORDS[i%10]} {WORDS[(i*3+2)%10]} {SAY[(i+2)%len(SAY)]}",list(path),ago=100-i*8)
