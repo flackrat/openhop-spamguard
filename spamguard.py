@@ -2293,17 +2293,26 @@ GREETING_WORDS = frozenset("good morning afternoon evening night hello hi hiya h
 # above: a word that says what the greeting is, and round it only words that can't turn it into a slogan.
 GREETING_CORE = frozenset("hny nye boxing morning afternoon evening night morn mornin evenin hello hi hiya hey heya eyup thanks cheers greetings christmas xmas crimbo "
                           "chrimbo noel noël yule yuletide easter diwali eid hanukkah chanukah hogmanay halloween birthday nadolig blwyddyn nollaig "
-                          "bliadhna weihnachten navidad noël natale kerstfeest jul świąt feestdagen feste jahr année".split())
+                          "bliadhna weihnachten navidad noël natale kerstfeest jul świąt feestdagen feste jahr année "
+                          # New Year in the languages of the meshes around, with and without the accents
+                          "newyear newyears nieuwjaar nieuwjaarsdag jaar jaarwisseling oudjaar wensen neujahr rutsch frohes annee vœux voeux año ano "
+                          "anno capodanno nytår nyttår år vuotta roku rok".split())
 GREETING_ROUND = frozenset("good merry happy very warm warmest best wishes season seasons s lovely great wonderful blessed have a an the and to for of "
                            "from you your all everyone everybody folks people peeps mesh meshcore meshers meshies friends when it comes chaps gents ladies gentlemen lads guys mate family "
                            "yall new year years eve day boxing holiday holidays god bless peace joy ho mubarak sameach llawen newydd dda chridheil mhath "
-                           "ùr frohe frohes neues feliz joyeux joyeuses bonne buon buone god vrolijk prettige wesołych og en und et y".split())
+                           "ùr frohe frohes neues feliz joyeux joyeuses bonne buon buone god vrolijk prettige wesołych og en und et y "
+                           "gelukkig gelukkige nieuw nieuwe fijn fijne goed goede beste allemaal iedereen een het voor aan jullie uit vanuit "
+                           "guten gutes ins neue alles gute alle allen euch ein einen aus à tous toutes tout le monde meilleurs nuevo próspero prospero "
+                           "todos todas novo felice nuovo tutti godt sammen gott nytt alla på er fra från für hyvää uutta kaikille "
+                           "szczęśliwego szczesliwego nowego wszystkim šťastný stastny nový novy všem vsem".split())
+GREETING_FROM = frozenset("from uit vanuit aus fra från".split())      # where someone is greeting from
+GREETING_YEAR = frozenset("happy best gelukkig beste frohes bonne feliz buon godt gott gute".split())      # enough with the year itself
 
 
 def is_greeting(text: str) -> bool:
     """A short plain greeting or thanks (a few common words, nothing else). A test message is never one."""
     w = re.sub(r"[^\w\s]|_", " ", re.sub(r"@\[[^\]]*\]", " ", str(text or "").replace("'", "").replace("\u2019", "")).lower()).split()
-    return 0 < len(w) <= 6 and "test" not in w and all(x in GREETING_WORDS for x in w)
+    return 0 < len(w) <= 6 and "test" not in w and (all(x in GREETING_WORDS for x in w) or only_greeting(re.sub(r"@\[[^\]]*\]", " ", str(text or ""))))
 
 
 def only_greeting(piece, channel: Optional[str] = None) -> bool:
@@ -2311,18 +2320,18 @@ def only_greeting(piece, channel: Optional[str] = None) -> bool:
     however many do. A piece can be cut in the middle of a word, so its two ends count as part of one. It may name
     where someone is from, or the channel it is on; any other extra word, a link or a number makes it a message."""
     listed = isinstance(piece, (list, tuple))
-    raw = " ".join(str(x) for x in piece) if listed else str(piece or "")
+    raw = unicodedata.normalize("NFC", " ".join(str(x) for x in piece) if listed else str(piece or ""))   # an accent can come as a character of its own
     if len(raw) > 90 or re.search(r"[/@#:=\\]|\w\.\w", raw):
         return False
     w = re.sub(r"[^\w\s]|_", " ", re.sub(r"['\u2019]", "", raw).lower()).split()
-    if not w or not (any(x in GREETING_CORE for x in w) or ("new" in w and {"year", "years"} & set(w)) or (({"happy", "best"} & set(w)) and re.search(r"\b20[2-9]\d\b", raw))):
+    if not w or not (any(x in GREETING_CORE for x in w) or ("new" in w and {"year", "years"} & set(w)) or ((GREETING_YEAR & set(w)) and re.search(r"\b20[2-9]\d\b", raw))):
         return False
     here = set(re.findall(r"[^\W\d_]+", str(channel or "").lower()))
     words = GREETING_CORE | GREETING_ROUND
     for i, x in enumerate(w):
         if x in words or x in here or re.fullmatch(r"20[2-9]\d|73s?", x):      # 73: best wishes, among radio amateurs
             continue
-        if i and w[i - 1] == "from" and i == len(w) - 1 and x.isalpha() and len(x) <= 14:
+        if i and w[i - 1] in GREETING_FROM and i == len(w) - 1 and x.isalpha() and len(x) <= 14:
             continue
         if not listed and len(w) > 1 and ((i == 0 and any(g.endswith(x) for g in words)) or (i == len(w) - 1 and any(g.startswith(x) for g in words))):
             continue

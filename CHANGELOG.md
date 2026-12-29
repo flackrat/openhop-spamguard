@@ -21,6 +21,7 @@ Fixes only: nothing new is blocked, there are no new settings, and nothing needs
 
 - **FloodGuard 1.9.3:** direct messages and their receipts keep getting through on a busy mesh, unless they are a flood themselves.
 - **FloodGuard after a clock change:** if the repeater's clock is set back, an old flood is no longer counted twice.
+- **New Year greetings:** more languages are recognised.
 
 ## v6.94.5
 
