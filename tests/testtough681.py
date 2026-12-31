@@ -19,7 +19,7 @@ g._add_block("hop:ZZ", "hop", "ZZ", "test", "hop", ttl=3600)
 main, tail = g.build_rule_sets(); allr = main + tail; names = [r["name"] for r in allr]
 check(len(allr) <= 24, f"never above the limit ({len(allr)})")
 check(any("wardriving" in n for n in names), "standing wardriving rule kept")
-check(sum("floodguard" in n for n in names) == 3, "FloodGuard rules kept")
+check(sum("floodguard" in n for n in names) == 4, "FloodGuard rules kept")
 check(any("known-people" in n for n in names), "known-people rule kept")
 check(any("my own block" in n or "text:mine" in n or "yours" in n for n in names), "your own block is kept ahead of automatic ones")
 check(any("ZZ" in n for n in names), "the repeater block added last is kept")

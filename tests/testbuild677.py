@@ -224,8 +224,8 @@ check(set(tl) == {"first", "last", "busiest_minute", "names", "names_first_hour"
 # ---- Health says how many experimental settings are on and how many are off ----
 g = mk(); stt = g.status()
 tot = stt["experimental_total"]; on = len(stt["experimental_on"])
-check(tot == sum(1 for m in sg.SETTINGS_META if m.get("group") == "Experimental" and m.get("type") == "bool") and tot >= on and tot > 5, "the status gives the number of experimental settings: %d, %d on" % (tot, on))
-g.cfg["repeat_discount"] = not g.cfg.get("repeat_discount")
+check(tot == sum(1 for m in sg.SETTINGS_META if m.get("group") == "Experimental" and m["key"] != "show_experimental") and tot >= on and tot > 5, "the status gives the number of experimental settings: %d, %d on" % (tot, on))
+g.cfg["newcomer_relief"] = not g.cfg.get("newcomer_relief")
 check(abs(len(g.status()["experimental_on"]) - on) == 1 and g.status()["experimental_total"] == tot, "switching one changes the on count by one and never the total")
 
 # ---- FloodGuard: busier than usual for this hour of the week (reading only) ----

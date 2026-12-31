@@ -11,11 +11,7 @@ def check(c,msg):
     if c: ok+=1
     else: fail+=1; print("FAIL",msg)
 
-# From 6.58.0 three of them are on by default and out of Experimental (testrelease658.py); replay watch stays.
-for k in ("replay_watch",):
-    check(sg.DEFAULT_CONFIG.get(k) is False,"%s is off by default"%k)
-    meta=[d for d in sg.SETTINGS_META if d["key"]==k]
-    check(meta and meta[0]["group"]=="Experimental","%s is listed under Experimental"%k)
+# From 6.58.0 these three are on by default and out of Experimental (testrelease658.py).
 for k in ("punct_names","newcomer_quiet","renew_holds"):
     meta=[d for d in sg.SETTINGS_META if d["key"]==k]
     check(sg.DEFAULT_CONFIG.get(k) is True and meta and meta[0]["group"]!="Experimental","%s is on by default from 6.58.0"%k)
@@ -82,39 +78,6 @@ check(rows and sorted(rows[0]["lookalikes"])==sorted(["Quarry Q is*a fraudster ð
 g.action("watch_many",{"names":rows[0]["lookalikes"]})
 check(all(n in g.on_watch for n in rows[0]["lookalikes"]) and "Quarry Bob" not in g.on_watch,"one tap watches them all, nobody else")
 check(g.people({"show":"watch"})["rows"][0]["lookalikes"]==[],"and they aren't offered again")
-
-# --- replay watch
-m=mock(); g=guard(m); g.poll_once()
-h=os.urandom(8).hex(); t0=time.time()-3600
-m.packets.append({"id":900,"timestamp":t0,"type":5,"payload":enc("Quarry Ann","meet at the quarry gate"),"packet_hash":h,"original_path":json.dumps(["A1","B2"]),"is_duplicate":False})
-g.poll_once()
-m.packets.append({"id":901,"timestamp":time.time(),"type":5,"payload":m.packets[-1]["payload"],"packet_hash":h,"original_path":json.dumps(["C3"]),"is_duplicate":False})
-g.poll_once()
-check(not g.rw_flags and g.status().get("replay_watch") is None,"off: nothing is flagged")
-m=mock(); g=guard(m,replay_watch=True); g.poll_once()
-m.packets.append({"id":900,"timestamp":t0,"type":5,"payload":enc("Quarry Ann","meet at the quarry gate"),"packet_hash":h,"original_path":json.dumps(["A1","B2"]),"is_duplicate":False})
-g.poll_once()
-m.packets.append({"id":901,"timestamp":t0+20,"type":5,"payload":m.packets[-1]["payload"],"packet_hash":h,"original_path":json.dumps(["D4"]),"is_duplicate":True})
-g.poll_once(); check(not g.rw_flags,"an ordinary echo moments later isn't flagged")
-m.packets.append({"id":902,"timestamp":time.time(),"type":5,"payload":m.packets[-1]["payload"],"packet_hash":h,"original_path":json.dumps(["C3"]),"is_duplicate":False})
-g.poll_once()
-check(len(g.rw_flags)==1 and g.rw_flags[0]["kind"]=="packet" and g.rw_flags[0]["sender"]=="Quarry Ann" and g.rw_flags[0]["gap"]>=3500,"the same packet an hour later is flagged: %s"%list(g.rw_flags))
-check(not g.blocks or not any(b.get("source")=="replay" for b in g.blocks.values()),"nothing is held for it")
-st=g.status()["replay_watch"]; check(st["packet"]==1 and st["days"][-1]==1 and st["latest"][0]["sender"]=="Quarry Ann","Overview counts it: %s"%st)
-q=g.quarantine({"status":"all","days":1}); rr=[r for r in q["rows"] if r["packet"]==h]
-check(rr and rr[0]["replay_watch"] and rr[0]["replay_watch"]["kind"]=="packet","Messages tags the message")
-g.poll_once(); check(len(g.rw_flags)==1,"flagged once")
-# adverts: an older one played back after a newer one
-def advert(t,name="Quarry Hill Rpt",key=b"\x5a"*32):
-    return (key+struct.pack("<I",int(t))+bytes(64)+bytes([2|0x80])+name.encode()).hex()
-m.packets.append({"id":903,"timestamp":time.time(),"type":sg.PAYLOAD_TYPE_ADVERT,"payload":advert(time.time()),"packet_hash":os.urandom(8).hex(),"original_path":"[]"})
-g.poll_once()
-m.packets.append({"id":904,"timestamp":time.time()+1,"type":sg.PAYLOAD_TYPE_ADVERT,"payload":advert(time.time()-86400),"packet_hash":os.urandom(8).hex(),"original_path":json.dumps(["E5"])})
-g.poll_once()
-check(g.status()["replay_watch"]["advert"]==1,"an advert older than one already heard is flagged: %s"%list(g.rw_flags))
-g._rw_save(); save_now(g); g2=sg.SpamGuard(dict(g.file_cfg)); g2._rw_load()
-check(len(g2.rw_seen)==len(g.rw_seen) and len(g2.rw_flags)==len(g.rw_flags),"the packet memory and flags survive a restart")
-check(os.path.getsize(g._rw_file())==10*len(g.rw_seen),"ten bytes per packet remembered")
 
 # --- FloodGuard's own drops say so
 m=mock(); g=guard(m); g.poll_once()

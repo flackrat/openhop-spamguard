@@ -21,7 +21,7 @@ def pkt(ts, hops, route=1, ptype=2, length=60, sent=True, drop=None):
 class P:
     def __init__(s, sender=None, text=None, hops=0):
         s.path=[os.urandom(1).hex().upper() for _ in range(hops)]
-        s.payload=bytearray(bytes.fromhex(enc(sender,text))) if sender else bytearray(os.urandom(40)); s.transport_codes=[0,0]
+        s.payload=bytearray(bytes.fromhex(enc(sender,text))) if sender else bytearray(os.urandom(40)); s.transport_codes=[0x4A2B,0]
     def get_path_hashes_hex(s): return s.path
     def get_payload_type(s): return 5
     def get_payload(s): return s.payload

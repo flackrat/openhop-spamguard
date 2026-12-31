@@ -48,7 +48,7 @@ async def main():
                 (a["ptext"] == "holding back floods" and "plain" in a["ptag"], "page tag: " + a["ptext"]),
                 ("a day or more" not in a["page"], "no long-running note before a day")]
         await show(fgd(70)); a = await info()
-        res += [("a day or more" in a["page"] and "#/settings" in a["link"], "after a day the page points at the busy limit in Settings: " + str(a["link"])),
+        res += [("a day or more" in a["page"] and "#/fgsettings" in a["link"], "after a day the page points at the busy limit in Settings: " + str(a["link"])),
                 ("can adjust its busy limit" in a["page"], "and says FloodGuard can adjust its limit while it is automatic"),
                 ("FloodGuard is active" in a["call"], "the Overview stays calm")]
         await show(fgd(70, auto=[])); a = await info()

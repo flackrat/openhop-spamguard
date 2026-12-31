@@ -49,17 +49,6 @@ e=[x for x in g.events if x.sender=="QX7QA2B9"][0]; e.random=True
 g._xp_count(list(g.events)); g._xp_count(list(g.events))
 check(g.experimental_week()["newcomer_quiet"]["n"]==1,"a new arrival left off Missed spam is counted once: %s"%g.experimental_week()["newcomer_quiet"])
 
-# --- replay flags: how far, and the same way or not
-m=mock(); g=guard(m,replay_watch=True); g.poll_once()
-h=os.urandom(8).hex(); t0=time.time()-3600; pl=enc("Quarry Ann","meet at the quarry gate")
-m.packets.append({"id":900,"timestamp":t0,"type":5,"payload":pl,"packet_hash":h,"original_path":json.dumps(["A1","B2"]),"is_duplicate":False}); g.poll_once()
-m.packets.append({"id":901,"timestamp":time.time(),"type":5,"payload":pl,"packet_hash":h,"original_path":json.dumps(["C3","D4","E5"]),"is_duplicate":False}); g.poll_once()
-f=g.rw_flags[-1]
-check(f["hops"]==3 and f["first_way"]=="A1" and f["same_way"] is False,"a replay from a different way says so: %s"%f)
-lt=g.status()["replay_watch"]["latest"][0]
-check(lt["first_way"]=="A1" and lt["hops"]==3,"and Overview shows it")
-check(g.experimental_week()["replay_watch"]["n"]==1,"counted for its setting")
-
 # --- lookalikes say how alike
 m=mock(); g=guard(m); g.poll_once()
 for n in ("Quarry Q is a fraudster 🦊","Quarry Q is*a fraudster 🦊","Quarry Bob"):

@@ -1,5 +1,5 @@
 # 6.67.0: two guards. (1) A message under a copied name that got through only by a route shorter than the held
-# copies' (copy_far_only) cannot earn its name the known pass. (2) A "not spam" answer sent straight to the action
+# copies' cannot earn its name the known pass. (2) A "not spam" answer sent straight to the action
 # endpoint for a message that was never held or stopped does not stop Auto level tightening. Made-up names only.
 import time, logging
 from harness import *
@@ -10,8 +10,8 @@ def check(c, msg):
     if c: ok += 1
     else: fail += 1; print("FAIL", msg)
 # 1. copy floor and known status
-m = mock(); g = guard(m, floodguard=False, known_min_msgs=2, known_min_minutes=0, copy_far_only=True)
-g.apply_settings({"mode": "protect"}); g.cfg["copy_far_only"] = True
+m = mock(); g = guard(m, floodguard=False, known_min_msgs=2, known_min_minutes=0)
+g.apply_settings({"mode": "protect"})
 g.blocks["imposter:t1"] = {"kind": "imposter", "value": "F1", "who": "Pat Lane", "min_hops": 6, "reason": "t", "source": "manual", "channel": "Public"}
 class E:
     def __init__(s, path): s.sender = "Pat Lane"; s.path = path; s.ts = time.time(); s.matched = None; s.random = s.obfuscated = False; s.text = "evening all"; s.channel = "Public"
@@ -23,7 +23,6 @@ g.learn_sender(near, False); g.learn_sender(near, False); g.learn_sender(near, F
 check(not g.is_known("Pat Lane") and "Pat Lane" not in g.known, "short-route copies never earn the known pass: %s" % g.known.get("Pat Lane"))
 g.learn_sender(far, False); far.ts += 5; g.learn_sender(far, False)
 check(g.is_known("Pat Lane"), "an ordinary arrival still counts")
-g.cfg["copy_far_only"] = False
 g2 = guard(mock(), floodguard=False, known_min_msgs=1, known_min_minutes=0); g2._said_before = lambda e: False
 g2.learn_sender(near, False); check(g2.is_known("Pat Lane"), "with the setting off nothing changes")
 # 2. a direct not_spam on an unheld message

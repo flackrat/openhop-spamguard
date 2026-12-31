@@ -282,7 +282,7 @@ def run(msgs, overrides: dict, channels: dict, quiet_step: float = 0, known_at_s
             m = msgs[i]
             key = keys.get(m.get("channel") or "Public", sg.PUBLIC_CHANNEL_KEY)
             batch.append({"id": i, "timestamp": m["ts"], "type": sg.PAYLOAD_TYPE_GRP_TXT,
-                          "payload": encrypt(m["sender"], m["text"], key, sent_clock(m)), "packet_hash": f"r{i}",
+                          "payload": encrypt(m["sender"] + " " * min(20, int(m.get("pad") or 0)), m["text"], key, sent_clock(m)), "packet_hash": f"r{i}",
                           "original_path": json.dumps(m.get("path") or [])})
             i += 1
         if batch:

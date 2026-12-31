@@ -17,7 +17,7 @@ def run(g,n=2):
     for _ in range(n): g.last_sync=0; g.sync_pending=True; g.poll_once()
 def say(m,g,who,text): m.add(who,text,PATH); run(g,1); return g.events[-1]
 def answer(g,e,v,**k): return g.give_verdict(dict({"verdict":v,"sender":e.sender,"text":e.text,"packet":e.packet,"path":">".join(e.path),"channel":"Public","status":"genuine","confirm":True},**k))
-def out(g): return sorted(b["value"] for b in g.blocks.values() if b.get("source")=="timeout")
+def out(g): return sorted(b["who"] if b["kind"]=="imposter" else b["value"] for b in g.blocks.values() if b.get("source")=="timeout")   # a name it knew is held by the way in (6.95.0)
 def restart(g): save_now(g); return sg.SpamGuard(dict(g.file_cfg))
 
 for who in (N,NEW):

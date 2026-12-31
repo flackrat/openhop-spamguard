@@ -132,15 +132,8 @@ try: g7.action("channel_blocking",{"name":"#nowhere","on":False}); bad=False
 except ValueError: bad=True
 check(bad,"an unknown channel is refused")
 
-# SpamGuard's own holds stay on the channel the spam was seen on, unless you let them follow it (off by default)
+# SpamGuard's own holds stay on the channel the spam was seen on
 m8=mock(); g8=three(m8)
-check(g8.cfg["cross_channel_blocks"] is False,"following spam across channels is off by default")
-g8._add_block("repeat:t","repeat","same line again and again","test","repeat",channel="Public",extra={"who":"Max Dale"})
-g8._add_block("imposter:t","imposter","E7","test","spoof",channel="Public",extra={"who":"Ann Hill"}); sync(g8)
-check(act(m8,"same line again and again","Max Dale",["A1"],PUB)=="drop" and act(m8,"same line again and again","Max Dale",["A1"],TRAIL)=="allow","off: held on its own channel only")
-g8.apply_settings({"cross_channel_blocks":True}); sync(g8)
-check(act(m8,"same line again and again","Max Dale",["A1"],TRAIL)=="drop" and act(m8,"x","Ann Hill",["E7"],BOATS)=="drop","on: the holds follow to every channel")
-check(act(m8,"hello","Ann Hill",["4C"],BOATS)=="allow","the real person elsewhere still gets through")
-e=sg.Event(ts=0,sender="Max Dale",text="same line again and again",path=["A1"],channel="#boatyard")
-check(g8.block_matches(g8.blocks["repeat:t"],e),"and SpamGuard's own count agrees")
+g8._add_block("repeat:t","repeat","same line again and again","test","repeat",channel="Public",extra={"who":"Max Dale"}); sync(g8)
+check(act(m8,"same line again and again","Max Dale",["A1"],PUB)=="drop" and act(m8,"same line again and again","Max Dale",["A1"],TRAIL)=="allow","held on its own channel only")
 print(f"{ok} passed, {fail} failed"); sys.exit(1 if fail else 0)

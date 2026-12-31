@@ -10,7 +10,7 @@ def check(c, msg):
     else: fail += 1; print("FAIL", msg)
 class P:
     def __init__(s, hops=0):
-        s.path = [os.urandom(1).hex().upper() for _ in range(hops)]; s.payload = bytearray(os.urandom(40)); s.transport_codes = [0, 0]
+        s.path = [os.urandom(1).hex().upper() for _ in range(hops)]; s.payload = bytearray(os.urandom(40)); s.transport_codes = [0x4A2B, 0]
     def get_path_hashes_hex(s): return s.path
     def get_payload_type(s): return 5
     def get_payload(s): return s.payload
@@ -52,7 +52,7 @@ m, g = setup(); now = air(g, "direct", 40)
 check(not g._fg_backstop(now, False), "B6 nothing happens while the radio isn't flooded")
 m, g = setup(); now = air(g, "unread", 40, 10); g._fg_backstop(now, True)
 rs = [r for r in g._build_flood() if "unreadable" in r["name"]]
-check(len(rs) == 2 and {"field": "channel_decryptable", "op": "equals", "value": False} in rs[0]["if"]["all"] and 5 in g.fg_spared(), "B7 a flood of unreadable channel packets is limited, readable channel messages are not")
+check(len(rs) == 3 and {"field": "channel_decryptable", "op": "equals", "value": False} in rs[0]["if"]["all"] and 5 in g.fg_spared(), "B7 a flood of unreadable channel packets is limited, readable channel messages are not")
 m.policy["policy_engine"]["rules"] = g._build_flood()
 check(verdict(m, 9) == "allow", "B8 near packets still pass")
 def mixed(nd, nu, no):

@@ -6,6 +6,7 @@ from redteam_seedjudge import judge, PINNED
 SEEDS = ("11", "23")
 # 6.72.0: a flood of new names is now held by design, so both seeds pass; the newcomers it held are counted and shown
 # separately by redteam.py ("N by design"), not hidden.
+# 6.95.0: the simulation's clock is fixed now, so a seed no longer varies with the time of day it runs.
 PIN = {"11": None, "23": None}
 fail = 0
 for seed in SEEDS:

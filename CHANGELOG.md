@@ -15,6 +15,21 @@ The detail is below, newest first. In short:
 | **6.8 to 6.19** | A **protection level slider** that shows what each level would have held on your own traffic, a plainer page, a **Messages** list that works like a mail quarantine, repeat spammers shown as one sender on the map, updates that won't leave a small Pi without SpamGuard, blocking just the route spam starts on, spotting a route that suddenly carries lots of new names, a flood of requests or group data from one repeater, floods spread over a few repeaters, optional counting and checking of signed messages, counting damaged copies of messages, and defences against the usual ways round a spam filter. |
 | **6.20 to 6.27** | Limits that vary by repeater, harder-to-borrow trust, a signed parts list with each release, and counting accidental double sends. An **Experimental** section, hidden until asked for, holds newer ideas that count before they act (keeping bots off Public, stopping repeat sends, spotting reworded spam from your marks). A **settings advisor** suggests changes once it has seen enough traffic, several messages can be labelled at once, and made-up names are spotted better. |
 
+## v6.95.0
+
+Easier to find your way round, fairer to ordinary people, and a tidier Experimental list. New Experimental settings stay off until you switch them on. Nothing needs changing or resetting after the update.
+
+- **Find a block:** Blocks has a search, held messages link to what held them, and blocks link to the messages they caught.
+- **Clearer pages:** plainer wording, figures that add up, and People opens much faster on a small Pi.
+- **Fairer to people:** everyday hellos and thanks in more languages are recognised. Someone whose name is being copied keeps their standing, and an automatic time-out on a name SpamGuard knew covers only the way the trouble came in. Each reason gives one time-out, and a message a radio resends by itself counts once. An ordinary message is no longer held for unseen leftovers some apps add after it.
+- **Messages with no name in front** are caught sooner when they repeat.
+- **Every channel covered:** holds that aren't tied to one channel now work on all the channels SpamGuard protects, and openHop's rules are only written again when something has changed.
+- **FloodGuard 1.10.0:** learns only from ordinary traffic, and treats every kind of flood without a region alike.
+- **Experimental list tidied:** seven settings that didn't earn their place are gone. If you used one, what it was holding ends and nothing is left behind. Two others now work for everyone, and one moved to FloodGuard's settings with your choice kept.
+- **New in Experimental, all off:** hold the way in that spam keeps using, unknown names that send automatically, copies of what people said, and the rest of a picture sent as text; allow unusual letters in names it knows; end a hold on new names when the made-up names stop; and limit unreadable channel messages only when they are a lot of traffic.
+- **After the clock is set back,** new packets are read straight away.
+- **Settings profiles** say that settings a profile doesn't hold go back to their defaults, and ones saved by an older version still load.
+
 ## v6.94.6
 
 Fixes only: nothing new is blocked, there are no new settings, and nothing needs changing or resetting after the update.

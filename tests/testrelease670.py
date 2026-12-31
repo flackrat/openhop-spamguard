@@ -68,10 +68,10 @@ g._add_block("k9", "text", "buy now please", "t", "campaign", channel="Public", 
 check(g.status()["summary"]["attack_now"] is True, "a campaign block in place means an attack is on")
 check("attack_now" in g.status()["summary"], "attack_now is in the summary")
 # Experimental settings on
-g.cfg["repeat_discount"] = True
-check(any("repeat" in x.lower() for x in g.experimental_on()), "an Experimental setting that is on is listed: %s" % g.experimental_on())
-g.cfg["repeat_discount"] = False
-check(not any("repeat" in x.lower() for x in g.experimental_on()), "and not when it is off")
+g.cfg["newcomer_relief"] = True
+check(any("newcomers" in x.lower() for x in g.experimental_on()), "an Experimental setting that is on is listed: %s" % g.experimental_on())
+g.cfg["newcomer_relief"] = False
+check(not any("newcomers" in x.lower() for x in g.experimental_on()), "and not when it is off")
 check("experimental_on" in g.status(), "the status carries the list")
 ac = g.status().get("advert_check") or {}
 check("on" in ac and "ignored" in ac, "the status says whether advert signatures are checked: %s" % ac)

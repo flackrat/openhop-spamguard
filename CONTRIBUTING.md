@@ -23,7 +23,7 @@ For anything bigger than a small fix, please open an issue first to talk it thro
 ## Sending a change
 
 1. Fork the repository and make your change on a branch.
-2. Run the whole test suite with `bash tests/run_all.sh` (about 3 minutes). Nothing in it talks to a real repeater.
+2. Run the whole test suite with `bash tests/run_all.sh` (it can take an hour; `SG_PART=1/6` runs a sixth of it). Nothing in it talks to a real repeater.
    Check the coding standard with `ruff check .` (the rules are in `ruff.toml`).
 3. Open a pull request against `main`. Describe what changed and why, and mention how you tested it.
 

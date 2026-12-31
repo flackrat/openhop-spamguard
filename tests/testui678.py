@@ -44,10 +44,7 @@ async def main():
             t=await pg.evaluate("""()=>[clipWords('one two three four five six seven eight nine ten eleven twelve',30), clipWords('short',30), clipWords('abcdefghijklmnopqrstuvwxyz0123456789',20)]""")
             check(t[0].endswith("…") and not t[0].rstrip("…").endswith(("elev","eleve")) and t[0].rstrip("…").split(" ")[-1] in "one two three four five six seven eight nine ten eleven twelve".split(),f"{name}: cut at a whole word: {t[0]}")
             check(t[1]=="short" and t[2].endswith("…"),f"{name}: short text untouched, one long word still cut: {t}")
-            # --- replay watch names the packet kind ---
             await pg.goto(U+"overview"); await pg.wait_for_timeout(800)
-            names=await pg.evaluate("""()=>[rwKindName({ptype:2}), rwKindName({ptype:5,tag:'7A'}), rwKindName({ptype:6,tag:'7A'}), rwKindName({}), rwKindName({ptype:0})]""")
-            check(names[0]=="Direct message (contents encrypted)" and names[1]=="Channel message, channel tag 7A (contents encrypted)" and names[3]=="Unknown packet" and names[4]=="Request (contents encrypted)",f"{name}: kind names: {names}")
             # --- the held summary keeps flood packets apart ---
             h=await pg.evaluate("""()=>{ const d=JSON.parse(JSON.stringify(S)); d.held_summary={week:{held:1000,campaigns:30,flood:950,routes:15,newcomers:0,other:5,released:1,expired:0,days:7,share_released:3},month:{held:1,campaigns:1,flood:0,routes:0,other:0,released:0,expired:0,days:1},prev:{held:0},now:null,labels:{month:'December',prev:'November'}}; renderHeldSummary(d); return document.querySelector('#heldSumGrid').innerText; }""")
             check("Flood packets stopped (not messages)" in h and "950" in h,f"{name}: flood packets on their own line: {h[:120]!r}")

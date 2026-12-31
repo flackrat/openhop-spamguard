@@ -15,7 +15,7 @@ g.daily[day(2026,11,2)]={"c":50,"fc":0,"kc":50,"rl":1,"bx":1}
 g.daily[day(2026,10,30)]={"c":100,"fc":20,"kc":60,"kr":30,"rl":6,"bx":3}
 g.daily[day(2026,9,30)]={"c":999}
 hs=g.held_summary(now)
-check(hs["week"]["held"]==40 and hs["week"]["released"]==2 and hs["week"]["share_released"]==5.0, f"the last 7 days: {hs['week']}")
+check(hs["week"]["held"]==40 and hs["week"]["released"]==2 and hs["week"]["share_released"]==6.7, f"the last 7 days: {hs['week']}")
 check(hs["week"]["campaigns"]==20 and hs["week"]["routes"]==6 and hs["week"]["flood"]==10 and hs["week"]["other"]==4, "split by broad kind, the rest as other")
 check(hs["month"]["held"]==90 and hs["month"]["expired"]==5, f"this calendar month: {hs['month']}")
 check(hs["prev"]["held"]==120 and hs["prev"]["released"]==6, f"last month, in whole: {hs['prev']}")
@@ -23,7 +23,7 @@ check(hs["labels"]["month"]=="November 2026" and hs["labels"]["prev"]=="October 
 check(hs["week"]["held"]+hs["prev"]["held"]!=hs["month"]["held"], "months are by calendar, not rolling")
 jan=g.held_summary(time.mktime((2027,1,5,9,0,0,0,0,-1)))
 check(jan["labels"]["prev"]=="December 2026", "January's last month is December")
-check(g.held_summary(now+0)["week"]["share_released"]==5.0 and g.held_summary(time.mktime((2026,12,25,0,0,0,0,0,-1)))["week"]["share_released"] is None, "no held messages: no share, not a divide by zero")
+check(g.held_summary(now+0)["week"]["share_released"]==6.7 and g.held_summary(time.mktime((2026,12,25,0,0,0,0,0,-1)))["week"]["share_released"] is None, "no held messages: no share, not a divide by zero")
 # counts from live traffic
 g.daily.clear()
 t=time.time()
@@ -56,7 +56,7 @@ async def main():
         await pg.goto("http://127.0.0.1:18171/"); await pg.wait_for_timeout(1500)
         check(await pg.is_visible("#heldSumSec"), "the card shows on the Overview")
         txt=await pg.text_content("#heldSumGrid")
-        check("412" in txt and "messages held" in txt and "9" in txt and "1.8%" in txt and "31" in txt, f"the figures (the ring counts messages, 6.78.0): {txt}")
+        check("412" in txt and "messages held" in txt and "9" in txt and "2.2%" in txt and "31" in txt, f"the figures (the ring counts messages, 6.78.0): {txt}")
         rows=await pg.text_content("#heldSumGrid")   # 6.49: a doughnut with a legend of why, each with its number as text
         check("Spam campaigns" in rows and "293" in rows and "Flood packets stopped (not messages)" in rows and "86" in rows and "Route blocks" in rows, "the split, with numbers as text")
         check(await pg.locator("#heldSumSec .donut").count()==1, "shown as a doughnut")

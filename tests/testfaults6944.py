@@ -93,9 +93,10 @@ H=[("enable_rotation_guard",KEY,"stem",["2E","DF"],"rotation",{}),("enable_rotat
  ("text_sense","sense:a","repeat","quarry sense","sense",{"set":{"text_sense_log_only":False}}),("auto_timeout","timeout:a","burst",QX,"timeout",{}),("name_budget","budget:a","burst",QX,"budget",{}),
  ("link_campaign","linkhost:quarry.example.test","links",["quarry.example.test/"],"linkhost",{}),("bot_broadcasts","pubbot:a","burst","Quarry Z","pubbot",{"why":"Posts the same message to Public and other channels, like a scheduled bot","on":"hold","off":"off"}),
  ("public_bots","pubbot:b","burst","Quarry Z","pubbot",{"why":"Sends the same text with one part changed, like a bot","set":{"public_bots_log_only":False}}),
- ("type_auto","ptype:0:7E","ptype",{"ptype":0,"hop":"7E"},"type-auto",{"also":["type_surge"]}),("advert_auto","ptype:4:7E","ptype",{"ptype":4,"hop":"7E"},"type-auto",{"also":["type_surge"]}),
- ("private_burst_hold","chan:7E:01","ptype",{"ptype":5,"hop":"7E","chan":1},"chan-auto",{}),("auto_lockdown","lockdown","lockdown",None,"auto-lockdown",{}),
- ("newname_flood_action","newnames:Public","newnames",None,"newname-flood",{"on":"hold","off":"off","only":"Public"}),("source_holds","airtime:4:7E","ptype",{"ptype":4,"hop":"7E"},"source-auto",{"on":"on","off":"off","set":{"floodguard":True}})]
+ ("type_auto","ptype:0:7E","ptype",{"ptype":0,"hop":"7E"},"type-auto",{"also":["type_surge"]}),
+ ("auto_lockdown","lockdown","lockdown",None,"auto-lockdown",{}),
+ ("newname_flood_action","newnames:Public","newnames",None,"newname-flood",{"on":"hold","off":"off","only":"Public"}),("source_holds","airtime:4:7E","ptype",{"ptype":4,"hop":"7E"},"source-auto",{"on":"on","off":"off","set":{"floodguard":True}}),
+ ("auto_senders","timer:a","burst",QX,"timer",{"on":"on","off":"off"}),("copied_lines","copy:a","repeat","quarry copied line","replay",{"on":"on","off":"off"}),("spam_ways","way:9B>76","route",["9B","76"],"spamway",{"on":"on","off":"off","only":"Public"})]
 def make(st,x,**k):
     OFF[0]=0; m=mock(); g=guard(m,renew_holds=True,show_experimental=True,**k); g.apply_settings({"mode":"protect"}); g.apply_settings({st:x.get("on",True),**{a:True for a in x.get("also",())},**x.get("set",{})}); return m,g
 def hold(g,key,kind,val,src,x,ttl=7200):

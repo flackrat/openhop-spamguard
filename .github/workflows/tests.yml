@@ -9,11 +9,10 @@ on:
 permissions:
   contents: read
 jobs:
-  tests:
+  checks:
+    # Everything that isn't a test: packages, privacy, leaks, coding standard and a build that repeats exactly.
     runs-on: ubuntu-latest
-    env:
-      # One place for the browser, so the tests (run with sudo) find the one installed below.
-      PLAYWRIGHT_BROWSERS_PATH: /opt/ms-playwright
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,6 +58,35 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: python -m pip install --require-hashes -r requirements/ci.txt -r requirements/quality.txt -r requirements/browser.txt
+      - name: Coding standard (Ruff, warnings count as errors)
+        run: ruff check --output-format github .
+      - name: Reproducible build (building twice gives the same plugin file)
+        run: |
+          set -euo pipefail
+          python tools/build_plugin.py /tmp/build-a >/dev/null
+          python tools/build_plugin.py /tmp/build-b >/dev/null
+          cmp /tmp/build-a/*.whl /tmp/build-b/*.whl && echo "Reproducible: $(sha256sum /tmp/build-a/*.whl | cut -c1-16)"
+  suite:
+    # The tests in equal shares, side by side, so a run takes minutes and not hours (see tests/run_all.sh).
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    env:
+      # One place for the browser, so the tests (run with sudo) find the one installed below.
+      PLAYWRIGHT_BROWSERS_PATH: /opt/ms-playwright
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install --require-hashes -r requirements/ci.txt -r requirements/quality.txt -r requirements/browser.txt
       - name: Browser for the page tests (page safety, accessibility and the page's views)
         run: |
           # The download servers are sometimes unreachable for a while; try a few times before giving up.
@@ -68,33 +96,62 @@ jobs:
             sleep $((try * 30))
           done
           exit 1
-      - name: Coding standard (Ruff, warnings count as errors)
-        run: ruff check --output-format github .
-      - name: Reproducible build (building twice gives the same plugin file)
-        run: |
-          set -euo pipefail
-          python tools/build_plugin.py /tmp/build-a >/dev/null
-          python tools/build_plugin.py /tmp/build-b >/dev/null
-          cmp /tmp/build-a/*.whl /tmp/build-b/*.whl && echo "Reproducible: $(sha256sum /tmp/build-a/*.whl | cut -c1-16)"
-      - name: Run the tests
+      - name: Run this share of the tests
+        env:
+          PART: ${{ matrix.part }}
+          SG_PART: ${{ matrix.part }}/6
         run: |
           set +e
           # The update script and plugin tests expect to run as root, as they do on a Pi.
           sudo git config --global --add safe.directory '*'
-          # Each test runs under coverage, so the report below shows how much of the shipped code they reach.
+          # Each test runs under coverage, so the report in the last job shows how much of the shipped code they reach.
           sudo -E env "PATH=$PATH" SG_TEST_PY="python3 -m coverage run --parallel-mode --rcfile=../.coveragerc" bash tests/run_all.sh | tee out.txt
           rc=${PIPESTATUS[0]}
           (cd tests && sudo -E env "PATH=$PATH" python3 -m coverage combine -q --rcfile=../.coveragerc \
-            && sudo -E env "PATH=$PATH" python3 -m coverage report --rcfile=../.coveragerc | tee ../coverage.txt) || true
-          if [ -s coverage.txt ]; then
-            { echo "### Test coverage of the shipped code"; echo '```'; cat coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            echo "::notice::Test coverage: $(awk '/^TOTAL/{print $NF}' coverage.txt)"
-          fi
+            && sudo cp .coverage "../coverage-part-$PART" && sudo chmod a+r "../coverage-part-$PART") || true
           grep -E "^(FAIL|      )" out.txt | head -20 | while IFS= read -r l; do echo "::error::$l"; done
-          if [ $rc -ne 0 ]; then
-            (cd tests && sudo -E env "PATH=$PATH" python3 testplugin.py 2>&1 | tail -30 | while IFS= read -r l; do echo "::error::testplugin: $l"; done)
-          fi
           exit $rc
+      - name: Keep this share's coverage for the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.part }}
+          path: coverage-part-${{ matrix.part }}
+          if-no-files-found: ignore
+          retention-days: 1
+  tests:
+    # The one result a merge and a release wait for. It runs whatever happened above, and passes only when all of it passed:
+    # a job that is skipped would count as a pass.
+    needs: [checks, suite]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Everything above passed
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          SUITE: ${{ needs.suite.result }}
+        run: |
+          echo "Checks: $CHECKS. Tests: $SUITE."
+          [ "$CHECKS" = success ] && [ "$SUITE" = success ]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Fetch each share's coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: parts
+          merge-multiple: true
+      - name: Test coverage of the shipped code
+        run: |
+          python -m pip install -q --require-hashes -r requirements/ci.txt -r requirements/quality.txt || exit 0
+          cd tests && python3 -m coverage combine -q --rcfile=../.coveragerc ../parts/* && python3 -m coverage report --rcfile=../.coveragerc | tee ../coverage.txt || exit 0
+          { echo "### Test coverage of the shipped code"; echo '```'; cat ../coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::Test coverage: $(awk '/^TOTAL/{print $NF}' ../coverage.txt)"
   personal-details:
     # A second opinion from Microsoft Presidio on names, places and contact details in the lines a pull
     # request adds. It guesses, so it only warns (see the annotations) and never blocks a merge.

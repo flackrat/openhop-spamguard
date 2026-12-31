@@ -43,41 +43,10 @@ g3 = guard(mock())
 _ = g3.undo_salt
 check(not any("could not save the secret" in w for w in g3.health()["warnings"]), "and says nothing when it was saved")
 
-# --- Experimental: a quiet hold from a Spam answer ends after a day
-check(sg.DEFAULT_CONFIG["idle_answer_holds"] is False, "off by default")
-g4 = guard(mock()); t = time.time()
-g4._add_block("a-quiet", "text", "made up spam line one", "made up", "manual", ttl=7 * 86400); g4.blocks["a-quiet"]["answer"] = "k1"; g4.blocks["a-quiet"]["created"] = t - 2 * 86400
-g4._add_block("a-busy", "text", "made up spam line two", "made up", "manual", ttl=7 * 86400); g4.blocks["a-busy"]["answer"] = "k2"; g4.blocks["a-busy"]["created"] = t - 2 * 86400; g4.blocks["a-busy"]["last_hit"] = t - 3600
-g4._add_block("a-own", "text", "made up spam line three", "made up", "manual", ttl=7 * 86400); g4.blocks["a-own"]["created"] = t - 2 * 86400
-g4._expire_blocks(t)
-check({"a-quiet", "a-busy", "a-own"} <= set(g4.blocks), "with the setting off nothing ends early")
-g4.apply_settings({"idle_answer_holds": True}); g4._expire_blocks(t)
-check("a-quiet" not in g4.blocks and "a-busy" in g4.blocks and "a-own" in g4.blocks, "on: only the quiet hold made from an answer ends; a busy one and one you typed stay")
-
-# --- Experimental: repeats that change a little each time
 import types
-check(sg.DEFAULT_CONFIG["repeat_discount"] is False, "repeat discount is off by default")
-check(sg.NUMBER_TAIL.sub("", "free gravel at the gate 12") == "free gravel at the gate" and sg.NUMBER_TAIL.sub("", "free gravel at the gate 12 3") == "free gravel at the gate",
-      "numbers at the end are left out")
-check(sg.NUMBER_TAIL.sub("", "test 3 from the car today") == "test 3 from the car today", "a number inside a message stays")
 g5 = guard(mock()); g5.sender_history["Quarry Walker"] = {"count": 5, "first": time.time() - 3600, "last": time.time()}
 ev_ = types.SimpleNamespace(sender="Quarry Walker", random=False, obfuscated=False)
 check(not g5.suspect(ev_), "a name that said five things looks established")
-check(g5.suspect(ev_, same=4), "but five exact repeats of one message count as one: still looks new")
-check(not g5.suspect(ev_, same=2), "two repeats are not enough to hide a name with history")
-
-def campaign(on):
-    m = mock(); g = guard(m, floodguard=False); g.apply_settings({"mode": "protect", "repeat_discount": on})
-    for i in range(8): m.add(f"Regular {i}", "Lovely morning on the hill, clear skies and good signal", ["4C", "2F"], ago=90000 - i * 9000)
-    t = 0
-    for n in range(8):
-        for c in range(3):
-            m.add(f"Quarry{n}x{n}7", "Free gravel delivery at the quarry gate today only call now", ["C4", "9D"], ago=600 - t * 5); t += 1
-    g.poll_once(); g.last_sync = 0; g.sync_pending = True; g.poll_once()
-    return g
-off_, on_ = campaign(False), campaign(True)
-check(len(on_.blocks) > len(off_.blocks), f"a slogan repeated three times by each of eight made-up names is held sooner with it on ({len(off_.blocks)} blocks off, {len(on_.blocks)} on)")
-check(not any("lovely morning" in str(b.get("value", "")).lower() for b in on_.blocks.values()), "and the regulars' chat is not held")
 
 # --- a candidate first heard after the spam is marked as such, and stays a candidate
 g6 = guard(mock()); t6 = time.time()

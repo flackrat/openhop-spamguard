@@ -92,7 +92,7 @@ for k in keys[:-1]: g.action("rule_action",{"key":k,"action":"log_only"})
 run(g); check(act(m,NEW,TXT)=="drop","five watching, one stopping"); check(act(m,REG,"good evening all",path=("AB",))=="allow","someone known still gets through")
 g.action("rule_action",{"key":keys[-1],"action":"log_only"}); run(g); check(act(m,NEW,TXT)!="drop","all six only watching: nothing is stopped")
 m,g=make(floodguard=True); g.fg["limit"]=18; run(g); fl=[(r["name"].split(" ")[0],r["then"]["action"]) for r in m.policy["policy_engine"]["rules"] if "flood-" in r["name"]]
-check(not g.fg_can_act() and [a for _,a in fl]==["drop","drop","log_only"] and order(g,m),f"FloodGuard still learning: its basic limits come before the one that only counts {fl}")
+check(not g.fg_can_act() and [a for _,a in fl]==["drop","drop","drop","log_only"] and order(g,m),f"FloodGuard still learning: its basic limits come before the one that only counts {fl}")
 mine={"id":3,"name":"my drop","enabled":True,"if":{"all":[{"field":"payload_type","op":"equals","value":5},{"field":"hop_count","op":"equals","value":2}]},"then":{"action":"drop"}}
 m,g=make(); m.policy["policy_engine"]["rules"].append(mine); g.action("block_text",{"text":TXT,"channel":"#quarry"}); g.action("rule_action",{"key":next(iter(g.blocks)),"action":"log_only"}); run(g)
 check(act(m,REG,TXT)=="drop" and mine in m.policy["policy_engine"]["rules"],"nor in the way of a rule of your own")

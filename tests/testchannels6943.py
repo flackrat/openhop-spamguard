@@ -32,6 +32,7 @@ def run(g,n=2):
     for _ in range(n): g.last_sync=0; g.sync_pending=True; g.poll_once()
 def make(chans,watch=(),safe=(),objs=None,rules=(),**k):
     m=mock(); pe=m.policy["policy_engine"]; pe["objects"].update(copy.deepcopy(objs or {})); pe["rules"]+=list(rules)
+    for i,v in ((objs or {}).get("channel_hash_groups") or {}).items(): m.policy["groups"]["channel_hashes"]=[{"id":i,"entries":[{"value":x} for x in v]}]   # openHop's Groups page
     g=guard(m,**k); g.openhop_rulecheck_fix=lambda *a,**k: True; g.apply_settings({"mode":"protect"}); g.known[REG]=[T-60*86400,T-600,90]
     for c in chans: g.extra_channels[c]=hk(c)
     g.rebuild_cfg(); g.watch_channels|=set(watch); g.botsafe_channels|=set(safe); g.poll_once(); return m,g
@@ -98,7 +99,7 @@ own=[{"channels":{"mine":hk(P2)}},{"channels":[{"name":"mine","secret":hk(P2)}]}
 for o in own:
     m,g=make([P2],watch=[P2],objs=o); hop(g)
     check(say(m,"Public")=="drop","held on Public with a key of your own")
-    check(all(json.dumps(eng(m)["objects"].get(k))==json.dumps(v) if k=="channels" else eng(m)["objects"][k].get("mine")==v["mine"] for k,v in o.items()),"your key is still there")
+    check(all(sg._split_channels(eng(m)["objects"].get(k))[0]==v if k=="channels" else eng(m)["objects"][k].get("mine")==v["mine"] for k,v in o.items()),"your key is still there")
     check(g.channel_notes().get(P2,"")!="","and the page says so")
 rule={"id":7,"name":"mine too","enabled":True,"if":{"all":[{"field":"channel_hash","op":"equals","value":hk(P2)},{"field":"hop_count","op":"equals","value":88}]},"then":{"action":"drop"}}
 m,g=make([P2],watch=[P2],rules=[rule]); hop(g)
@@ -124,13 +125,6 @@ n=g.channel_notes(); check(P2 in n and "Public" in n[P2] and "Public" not in n a
 m,g=make([A,A2]); n=g.channel_notes(); check(A in n and A2 in n[A] and A in n[A2],"two protected ones say they are treated alike")
 m,g=make([LONE]); check(g.channel_notes()=={},"no note when nothing is shared")
 check(g.status_now().get("channel_notes")=={} ,"it is in the page's data")
-
-# 8. A channel only openHop has the key for isn't a new private channel
-m,g=make([],objs={"channels":{"mine":hk(A)}},private_burst_hold=True); run(g); now=time.time()
-for _ in range(g.PRIVATE_BURST_MIN+5): g.chan_events.append((now-10,sg.channel_hash_byte(hk(A)),"9B"))
-check(not g.private_bursts(now),"known to openHop is known")
-m,g=make([]); [g.chan_events.append((now-10,sg.channel_hash_byte(hk(A)),"9B")) for _ in range(g.PRIVATE_BURST_MIN+5)]
-check(len(g.private_bursts(now))==1,"an unknown one is still noticed")
 
 # 9. Every channel with the same code is named, not just one
 m,g=make([A,A2,A3]); h=sg.channel_hash_byte(hk(A)); g.chan_heard[f"h:{h:02x}"]={"name":None,"hash":h,"first":T-90,"last":T,"days":{time.strftime("%Y-%m-%d"):[3,0,[]]}}

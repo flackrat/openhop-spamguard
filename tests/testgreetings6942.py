@@ -29,7 +29,7 @@ def crowd(texts,names="Quarry Guest {}",**k):
         m.add(names.format(i),t,[["C4","E1","77"],["9A","B2"],["5D","1F","30"],["66"],["A8","12"],["3C","0B"],["DE","51"],["F1","61"]][i%8]); g.last_sync=0; g.sync_pending=True; g.poll_once(); held+=bool(g.events[-1].matched)
     return m,g,held
 texts_of=lambda g:[b for b in g.blocks.values() if b["kind"] in ("text","words","links","hop","lockdown")]
-KW=dict(text_distinct_senders=3,min_rule_chars=14,remember_sentences=True,repeat_discount=True,cross_channel_blocks=True,hold_links="campaign")
+KW=dict(text_distinct_senders=3,min_rule_chars=14,remember_sentences=True,hold_links="campaign")
 for name,ts in (("Christmas",GREET),("New Year",[x.replace("Merry Christmas","Happy New Year") for x in GREET]),("the same words",["Happy New Year everyone"]*8),("a town",["Happy New Year from Tulsa"]*8),
                 ("morning",["Good morning everyone","Good morning all","Good morning everybody","Good morning mesh"]*2),("small letters",[x.lower() if i%2 else x for i,x in enumerate(GREET)])):
     for kw in (KW,dict(KW,min_rule_chars=8,dedupe_min_chars=10,text_rule_chars=20,dedupe_enabled=True)):
