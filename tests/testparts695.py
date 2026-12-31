@@ -26,7 +26,7 @@ check(jobs["suite"]["strategy"].get("fail-fast") is False, "one failing share do
 import tempfile
 def share(stand_in):
     d = tempfile.mkdtemp(); os.makedirs(d + "/bin"); os.makedirs(d + "/tests")
-    open(d + "/bin/sudo", "w").write('#!/bin/bash\n[ "$1" = -E ] && shift\n[ "$1" = env ] || exit 0\nshift; exec env -i "$@"\n'); os.chmod(d + "/bin/sudo", 0o755)
+    open(d + "/bin/sudo", "w").write('#!/bin/bash\n[ "$1" = -E ] && shift\n[ "$1" = env ] || exit 0\nshift; exec env -i "$@"\n'); os.chmod(d + "/bin/sudo", 0o700)
     open(d + "/tests/run_all.sh", "w").write(stand_in)
     return subprocess.run(["bash", "-e", "-c", step["run"]], cwd=d, env=dict(os.environ, PATH=d + "/bin:" + os.environ["PATH"], PART="2", SG_PART="2/6"),
                           capture_output=True, text=True, timeout=60)
