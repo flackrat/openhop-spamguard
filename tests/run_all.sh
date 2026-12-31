@@ -49,9 +49,10 @@ if [ -n "${SG_PART:-}" ]; then
 fi
 [ "${1:-}" = "--list" ] && { echo $TESTS | tr ' ' '\n'; exit 0; }
 fail=0
-# The three-hour attack simulation runs as plain Python even when the others run under coverage: line tracing
-# on Python 3.12 slows it past the time limit while measuring nothing the other tests don't already reach.
-NO_TRACE=" redteam redteamalone "
+# The three-hour attack simulation and the tests of size and speed run as plain Python even when the others run under
+# coverage: line tracing on Python 3.12 slows them past the time limit while measuring nothing the other tests don't
+# already reach.
+NO_TRACE=" redteam redteamalone testpilimits681 testholdcap682 testbacklogsafe689 testrotation683 "
 for t in $TESTS; do
   run="$PY"; case "$NO_TRACE" in *" $t "*) run=python3;; esac
   t0=$SECONDS; out=$(timeout 900 $run "$t.py" 2>&1); rc=$?

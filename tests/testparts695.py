@@ -22,6 +22,17 @@ wf = yaml.safe_load(open(os.path.join(HERE, "..", ".github", "workflows", "tests
 step = next(s for s in jobs["suite"]["steps"] if "SG_PART" in (s.get("env") or {}))
 check(part == list(range(1, len(part) + 1)) and step["env"]["SG_PART"].endswith(f"/{len(part)}"), f"the workflow runs every share ({part}, {step['env']['SG_PART']})")
 check(jobs["suite"]["strategy"].get("fail-fast") is False, "one failing share doesn't hide another's result")
+# the step itself, with a sudo that passes nothing on (as on GitHub's machines) and a stand-in for the tests
+import tempfile
+def share(stand_in):
+    d = tempfile.mkdtemp(); os.makedirs(d + "/bin"); os.makedirs(d + "/tests")
+    open(d + "/bin/sudo", "w").write('#!/bin/bash\n[ "$1" = -E ] && shift\n[ "$1" = env ] || exit 0\nshift; exec env -i "$@"\n'); os.chmod(d + "/bin/sudo", 0o755)
+    open(d + "/tests/run_all.sh", "w").write(stand_in)
+    return subprocess.run(["bash", "-e", "-c", step["run"]], cwd=d, env=dict(os.environ, PATH=d + "/bin:" + os.environ["PATH"], PART="2", SG_PART="2/6"),
+                          capture_output=True, text=True, timeout=60)
+r = share('echo "Share ${SG_PART%/*} of ${SG_PART#*/}: 55 tests"; echo "$SG_TEST_PY" | grep -q coverage'); check(r.returncode == 0 and "Share 2 of 6" in r.stdout, f"each machine gets its own share ({r.returncode}, {r.stdout[:80]})")
+check(share('echo "ok all of them"').returncode != 0, "running something other than its share counts as failing")
+check(share('echo "Share 2 of 6: 55 tests"; exit 1').returncode != 0, "a failing share fails")
 last = jobs["tests"]
 check(set(last["needs"]) == {"checks", "suite"} and last["if"] == "always()", "the final result waits for all of it and always reports, as a skipped job would count as a pass")
 gate = last["steps"][0]

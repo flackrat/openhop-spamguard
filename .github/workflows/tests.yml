@@ -105,8 +105,10 @@ jobs:
           # The update script and plugin tests expect to run as root, as they do on a Pi.
           sudo git config --global --add safe.directory '*'
           # Each test runs under coverage, so the report in the last job shows how much of the shipped code they reach.
-          sudo -E env "PATH=$PATH" SG_TEST_PY="python3 -m coverage run --parallel-mode --rcfile=../.coveragerc" bash tests/run_all.sh | tee out.txt
+          # The share is handed over by name: sudo on GitHub's machines doesn't pass the environment on, whatever -E says.
+          sudo -E env "PATH=$PATH" SG_PART="$SG_PART" SG_TEST_PY="python3 -m coverage run --parallel-mode --rcfile=../.coveragerc" bash tests/run_all.sh | tee out.txt
           rc=${PIPESTATUS[0]}
+          grep -q "^Share ${SG_PART%/*} of ${SG_PART#*/}:" out.txt || { echo "::error::These were not the tests of share $SG_PART"; rc=1; }
           (cd tests && sudo -E env "PATH=$PATH" python3 -m coverage combine -q --rcfile=../.coveragerc \
             && sudo cp .coverage "../coverage-part-$PART" && sudo chmod a+r "../coverage-part-$PART") || true
           grep -E "^(FAIL|      )" out.txt | head -20 | while IFS= read -r l; do echo "::error::$l"; done
