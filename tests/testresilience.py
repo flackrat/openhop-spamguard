@@ -38,6 +38,7 @@ check(before == after == ("drop", "allow"), f"the written rules still hold spam 
 
 # a state file damaged mid-write: the last good copy is used, and a leftover temp file is ignored
 st = g.file_cfg["state_file"] + ".gz"
+if getattr(g2, "_save_thread", None): g2._save_thread.join(30)   # the second one here is still saving to the same file on a busy machine
 save_now(g); save_now(g)       # now there is a .bak
 with open(st, "w") as f: f.write('{"blocks": {"x": ')       # cut off mid-write
 with open(st + ".tmp", "w") as f: f.write("garbage")
