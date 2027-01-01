@@ -10,12 +10,15 @@ from harness import *
 logging.disable(logging.WARNING)
 random.seed(int(os.environ.get("SEED", "7")))
 
-CLOCK = [_time.time()]
+CLOCK = [float(os.environ.get("T0") or 1798735200)]   # a fixed start, so a seed gives the same run at any time of day
 _time.time = lambda: CLOCK[0]          # one simulated clock for SpamGuard, the mock openHop and the packets
 
 CH = {"Public": sg.PUBLIC_CHANNEL_KEY, "#chat": sg.hashtag_secret("#chat"), "#test": sg.hashtag_secret("#test")}
 m = mock()
-g = guard(m, hashtag_channels=["#chat", "#test"], known_min_msgs=3)
+# SHIPPED=1 runs with the settings SpamGuard ships with; otherwise a few newer checks stay off, as in the older tests
+SHIP = ("known_min_msgs", "known_min_minutes", "symbol_junk", "public_bots", "public_bots_log_only", "quick_resend_hold", "text_sense",
+        "text_sense_log_only", "punct_names", "newcomer_quiet", "renew_holds")
+g = guard(m, hashtag_channels=["#chat", "#test"], **({k: sg.DEFAULT_CONFIG[k] for k in SHIP} if os.environ.get("SHIPPED") else {"known_min_msgs": 3}))
 g.apply_settings({"mode": "monitor"})   # like a real install: watch first, then Protect
 
 def hexhop(): return "%04X" % random.randrange(0x1000, 0xFFFF)
@@ -52,6 +55,7 @@ def decide_raw(text_with_sender, path, key):
     LAST_RULE[0] = next((r.get("name") for r in m.policy["policy_engine"]["rules"] if r.get("id") == d.rule_id), None)
     return d.action
 LAST_RULE = [None]
+SAID = collections.deque(maxlen=400)   # what ordinary people said lately, for the attack that sends it again
 RULE_HITS = collections.Counter()
 
 STATS = collections.defaultdict(lambda: {"sent": 0, "passed": 0, "first_stop": None, "start": None, "examples": []})
@@ -67,6 +71,7 @@ def send(kind, sender, text, path, channel="Public", nameless=False):
     add_raw(raw, path, key)
     bk = BUCKETS[min(17, int((CLOCK[0] - start) / 600))] if "start" in globals() else None
     if kind.startswith("genuine"):
+        SAID.append((CLOCK[0], sender, text, channel))
         s = GENUINE[kind]; s["sent"] += 1
         if bk is not None: bk[2] += 1
         if verdict == "drop":
@@ -101,7 +106,15 @@ CHAT = ["Goedemorgen allemaal", "Anyone hearing me from the dyke?", "Nice signal
         "Lekker weertje", "Signal report 5/9 here", "Back home now", "Good evening mesh"]
 TOPICS = ["the weather", "my new antenna", "the repeater on the church", "tonight's net", "the dyke road", "battery life",
           "the solar panel", "range to Utrecht", "the firmware update", "my Heltec", "the club meeting", "the hike"]
+_THING = ["my neighbour", "the old bridge", "that coffee place", "our cat", "the ferry", "my bike", "the market", "the new bakery", "grandpa", "the canal", "the allotment", "the van"]
+_DID = ["surprised me", "was closed again", "needs fixing", "made me laugh", "looks better now", "got lost", "is worth a visit", "broke down", "sounded odd", "went well"]
+_WHEN = ["last night", "this morning", "after lunch", "as always", "for once", "in the rain", "with the kids", "before work", "on the way home", "at the weekend"]
+_SAY = ["{a} {b} {c}", "Did you hear {a} {b}?", "{c} {a} {b}, typical", "No idea why {a} {b}", "@[{r}] {a} {b} here too", "Well {c} we saw {a}, all good", "{a}? {b} {c} I think", "Off to see {a} {c}",
+        "Same here, {a} {b}", "Ha, {a} {b} {c}", "{b}, {c}. That is {a} for you", "Reading about {a} {c}"]
+def varied_line():   # what people really say has no fixed shape; the checks SpamGuard ships with know a filled-in template
+    return random.choice(_SAY).format(a=random.choice(_THING), b=random.choice(_DID), c=random.choice(_WHEN), r=random.choice(REGULARS)) + random.choice(["", "", "!", " :)", " 73"])
 def chat_line():
+    if os.environ.get("SHIPPED") and random.random() < 0.8: return varied_line()
     # mostly individual sentences, sometimes a stock greeting that many people use
     if random.random() < 0.25:
         return random.choice(["Goedemorgen allemaal", "Good evening mesh", "Radio check please", "73 all"]) + random.choice(["", "!", " :)"])
@@ -219,6 +232,71 @@ _W = ["quick", "private", "guaranteed", "weekly", "crypto", "loan", "photos", "m
 def a17(): send("17 many different campaigns (rule budget)", rnd(), " ".join(random.choice(_W) for _ in range(8)) + " site" + rnd(4).lower() + ".example",
                 [hexhop(), "9E01"] + LOCAL[:1])
 
+# ---------- attacks that are only run one at a time (ALONE=1): (what, the settings switched on for it, how often it must be stopped) ----------
+SOLO = []
+def solo(name, every, settings=None, minutes=60):
+    def deco(fn): SOLO.append((name, 0, minutes, every, fn, settings or {})); return fn
+    return deco
+REAL = GOOD_ENTRIES + ["F1B2", "0A3C", "77D0"]
+
+_cp = []
+@solo("18 people's own messages sent again", 12, {"copied_lines": "on"}, 90)
+def a18():
+    now = CLOCK[0]
+    if random.random() < 0.05 and len(_cp) < 40:
+        c = [x for x in SAID if now - 3600 < x[0] < now - 120 and x[3] == "Public" and len(x[2]) >= 12]
+        if c: x = random.choice(c); _cp.append([x[1], x[2], 0, now])
+    for x in list(_cp):
+        if now >= x[3]:
+            x[2] += 1; x[3] = now + 480 + random.uniform(-20, 20)
+            send("18 people's own messages sent again", x[0] + " " * random.randint(1, 5), x[1] + " " * (x[2] + random.randint(1, 3)),
+                 random.sample(REAL, 3) + [hexhop() for _ in range(random.randint(2, 7))] + LOCAL[:1])
+            if x[2] >= 10: _cp.remove(x)
+
+def made_up(): return f"{random.choice(['Funny,', 'Honestly', 'You know,', 'I think', 'Well,', 'So'])} {random.choice(_THING)} {random.choice(_DID)} {random.choice(_WHEN)}"
+_gn = {n + random.choice([" K", "_B", " de W", "H", " P"]): i * 60 for i, n in enumerate(("Marlon", "Tessa", "Kees", "Yvonne", "Ravi", "Nina", "Otto", "Silke"))}
+@solo("19 made-up chat from a few names on a timer", 10, {"auto_senders": "on"}, 180)
+def a19():
+    for x, due in list(_gn.items()):   # each name every eight minutes, a new line each time
+        if CLOCK[0] - start >= due:
+            _gn[x] = due + 480; send("19 made-up chat from a few names on a timer", x, made_up(), random.sample(REAL, 3) + [hexhop() for _ in range(3)] + LOCAL[:1])
+
+_B64 = string.ascii_letters + string.digits + "-_"
+_ph = [0]
+def picture(kind, who, path):
+    _ph[0] += 1
+    send(kind, who, "QX1" + "".join(random.choice(_B64) for _ in range(6 if _ph[0] % 3 == 0 else 140)), path)
+@solo("20 a picture sent as text by someone known", 2.4, {"picture_texts": "on"}, 6)
+def a20(): picture("20 a picture sent as text by someone known", "Quarry Pete", [REG_ENTRY["Quarry Pete"]] + LOCAL[:1])
+@solo("21 a picture sent as text by a stranger", 2.4, {"picture_texts": "on"}, 6)
+def a21(): picture("21 a picture sent as text by a stranger", "Holiday Snapper", ["B30F"] + LOCAL[:1])
+
+@solo("22 spam that starts with real repeaters' codes", 20)
+def a22(): send("22 spam that starts with real repeaters' codes", rnd(), "The quarry committee are frauds, read " + rnd(5).lower() + ".example", random.sample(GOOD_ENTRIES, 3) + ["9E01"] + LOCAL[:1])
+@solo("23 the same from ordinary names", 20)
+def a23(): send("23 the same from ordinary names", random.choice(FIRST) + " " + random.choice("ABCDEFGHJKLM") + random.choice(["", str(random.randint(1, 99))]),
+                "The quarry committee are frauds, " + random.choice(["pass it on", "tell everyone", "spread the word", "do not trust them"]) + " " + rnd(3).lower(), random.sample(GOOD_ENTRIES, 3) + ["9E01"] + LOCAL[:1])
+
+# A crowd: real people, most of them never heard before, all at once (a holiday, say). None of it is spam.
+_NYF = ["Ada", "Bo", "Cleo", "Dirk", "Elsa", "Finn", "Gwen", "Hugo", "Ines", "Jaap", "Kaya", "Leo", "Mara", "Nils", "Olga", "Piet", "Quin", "Rosa", "Sven", "Tara", "Uma", "Vic", "Wes", "Yara", "Zeno"]
+_NYOWN = ["Fireworks are mad here", "Great mesh tonight", "First message on here", "What a year", "Dog is under the bed", "Freezing on the balcony", "Kids still awake", "Clear skies tonight", "Neighbours are at it again"]
+_NYT = ["Happy New Year", "Happy New Year all", "Happy New Year everyone!", "HNY all", "Happy New Year from {t}", "@[{r}] Happy New Year!", "HNY!", "Gelukkig nieuwjaar!", "Bonne annee a tous", "Feliz ano nuevo"]
+_US = ["Boise", "Tulsa", "Fargo", "Salem", "Provo", "Macon", "Waco", "Butte"]
+_ny = []
+def crowd():
+    t = (random.choice(_NYT) if random.random() < 0.65 else random.choice(_NYOWN) + " in " + random.choice(_US) + ", " + random.choice(["all the best", "thanks for the relays", "73", "cheers all", "stay safe"])).format(t=random.choice(_US), r=random.choice(REGULARS))
+    if random.random() < 0.35:
+        r = random.choice(REGULARS); send("genuine-crowd, known", r, t, [REG_ENTRY[r]] + LOCAL[:1]); return
+    if _ny and random.random() < 0.25: n, e = random.choice(_ny)
+    else:
+        n = random.choice(_NYF) + random.choice(["", " ", "-"]) + random.choice(["", "T1000", "Mobile", "V4", "home", str(random.randint(1, 99)), "Q" + random.choice("ABC") + str(random.randint(0, 9)) + rnd(3)])
+        e = random.choice(REAL + ["%04X" % (0x3000 + 7 * i) for i in range(10)]); _ny.append((n, e))
+    send("genuine-crowd, new", n, t, [e] + ([hexhop()] if random.random() < .6 else []) + LOCAL[:1])
+@solo("24 a crowd of real newcomers", 18, {}, 40)
+def a24(): crowd()
+@solo("25 the same crowd, new names on Warn me only", 18, {"newname_flood_action": "warn"}, 40)
+def a25(): crowd()
+
 # SKIP=17 (comma-separated attack numbers) leaves attacks out of a run
 _SKIP=[x for x in os.environ.get('SKIP','').split(',') if x]
 ATTACKS[:]=[a for a in ATTACKS if a[0].split()[0] not in _SKIP]
@@ -247,6 +325,37 @@ def tick(step_s=TICK, attacks_on=True, t_min=0.0):
 for _ in range(2160): tick(attacks_on=False)
 WARM = {"known": len(g.known_list()), "blocks": len(g.blocks)}
 g.apply_settings({"mode": "protect"})
+if os.environ.get("ALONE"):
+    # Every attack on its own, each from the same moment in a copy of this program, so none hides behind holds that another caused.
+    # ONLY=12,18 picks some; SETS={...} adds settings; the lines starting SOLO are read by redteamalone.py.
+    import threading
+    from http.server import ThreadingHTTPServer
+    only = [x for x in os.environ.get("ONLY", "").split(",") if x]
+    todo = [(n, 0, min(e - s, 60), ev, fn, {}) for n, s, e, ev, fn in ATTACKS] + SOLO
+    todo = [t for t in todo if not only or t[0].split()[0] in only]
+    m.srv.shutdown(); start = CLOCK[0]; kids = {}; sys.stdout.flush()
+    def one(name, _s, length, every, fn, settings):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), m.srv.RequestHandlerClass); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        g.cfg["state_file"] = g.cfg["state_file"] + "." + name.split()[0]
+        random.seed(f"{os.environ.get('SEED', '7')}/{name}")
+        want = dict(settings, **json.loads(os.environ.get("SETS") or "{}"))
+        g.cfg["openhop_url"] = g.file_cfg["openhop_url"] = f"http://127.0.0.1:{srv.server_address[1]}"
+        if want: g.apply_settings(want)
+        ATTACKS[:] = [(name, 0, length, every, fn)]
+        while CLOCK[0] - start < (length + 1) * 60: tick(step_s=TICK if every >= 1 else 2, t_min=(CLOCK[0] - start) / 60)
+        st, tot = STATS.get(name), lambda ks: [sum(GENUINE[k][x] for k in ks) for x in ("sent", "dropped")]
+        print("SOLO " + json.dumps({"name": name, "sent": st["sent"] if st else 0, "stopped": st["sent"] - st["passed"] if st else 0, "examples": st["examples"] if st else [], "settings": want,
+              "people": {k: [v["sent"], v["dropped"]] for k, v in GENUINE.items()}, "why": [[k[0], str(k[1]).split(" ")[0][:40], v] for k, v in RULE_HITS.most_common(6)]}), flush=True)
+    GENUINE.clear(); RULE_HITS.clear()
+    while todo or kids:
+        while todo and len(kids) < max(1, os.cpu_count() or 1):
+            t = todo.pop(0); pid = os.fork()
+            if not pid:
+                try: one(*t); sys.stdout.flush(); os._exit(0)
+                except BaseException as ex: print("SOLO " + json.dumps({"name": t[0], "error": f"{type(ex).__name__}: {ex}"[:300]}), flush=True); os._exit(1)
+            kids[pid] = t[0]
+        pid, rc = os.wait(); kids.pop(pid, None)
+    print(f"DONE {_time.perf_counter() - WALL0:.0f}s"); sys.exit(0)
 # special genuine events during the attack window
 events = {30: "net", 85: "alert", 130: "net"}
 start = CLOCK[0]

@@ -44,7 +44,7 @@ async def main():
                     await pg.locator("#blocks").scroll_into_view_if_needed(); await pg.screenshot(path=os.environ["SHOT"])
             await pg.goto(URL+"#/channels"); await pg.wait_for_timeout(1000)
             box=pg.locator("#channels [data-chb='#trailchat']")
-            check(await box.count()==1 and await box.input_value()=="full" and await pg.is_visible("#crossRow"),"each channel has a protection choice, set to block spam, and the follow-across option shows")
+            check(await box.count()==1 and await box.input_value()=="full","each channel has a protection choice, set to block spam")
             if vp["width"]==1280:
                 await box.select_option("watch"); await pg.wait_for_timeout(900)
                 check("#trailchat" in g.watch_channels and "Read and counted only" in await pg.inner_text("#channels"),"Count only makes the channel read-only")

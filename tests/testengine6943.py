@@ -28,7 +28,7 @@ bad=collections.Counter(); ex={}; tot=collections.Counter()
 def rec(k,info): bad[k]+=1; ex.setdefault(k,info)
 def history(seed,shared):
     R=random.Random(seed); OFF[0]=0; m=mock(); CH=["Public",BASE]+([TWIN,TWIN2] if shared else APART); KEY={"Public":sg.PUBLIC_CHANNEL_KEY,**{c:hk(c) for c in CH[1:]}}
-    g=guard(m,known_min_msgs=3,auto_timeout=R.random()<.5,renew_holds=R.random()<.5,drop_damaged=R.random()<.3,cross_channel_blocks=R.random()<.3,flood_recent_known=R.random()<.6,newname_flood_action="hold"); g.openhop_rulecheck_fix=lambda *a,**k: True
+    g=guard(m,known_min_msgs=3,auto_timeout=R.random()<.5,renew_holds=R.random()<.5,drop_damaged=R.random()<.3,flood_recent_known=R.random()<.6,newname_flood_action="hold"); g.openhop_rulecheck_fix=lambda *a,**k: True
     g.apply_settings({"mode":"protect"}); g.extra_channels.update({c:KEY[c] for c in CH[1:]}); g.rebuild_cfg(); now=time.time()
     g.known["Quarry Ann"]=[now-60*86400,now-600,90]; g.known["Quarry Bob"]=[now-9*86400,now-600,12]; g.known["Quarry Dee"]=[now-9*86400,now-600,4]   # Dee: known, but only by a few messages
     for p in (["AA"],["AABB"]): m.add("Quarry Z",f"both lengths of code are in use {p}",p)

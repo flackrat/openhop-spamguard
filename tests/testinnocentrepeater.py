@@ -81,7 +81,6 @@ check(seq == ["confirmed", "probable", "ambiguous", "unresolved", "unresolved"],
 check(all(RANK[b] <= RANK[a] for a, b in zip(seq, seq[1:])), "never raised by evidence that conflicts or goes missing")
 check(attr(g5, seconds=())["state"] in ("unresolved",), "unknown stays unknown on a one-repeater route too")
 check(attr(g5, seconds=("ZZ", "YY"))["state"] == "unresolved", "and with several repeaters after it")
-g3.cfg["route_narrowing"] = True
 a = attr(g3)
 late = {c["name"] + c["tail"]: c["late"] for c in a.get("cands", [])}
 check(a["state"] == "ambiguous" and any(late.values()) and not all(late.values()), f"a repeater first heard after the spam is flagged, the state stays ambiguous: {late}")
@@ -89,7 +88,6 @@ check(a["state"] == "ambiguous" and any(late.values()) and not all(late.values()
 # 5. missing evidence counts neither way
 g = world([KA, KB], next_to=[KA, KB], first={KA: now - 30 * 86400})
 del g.node_first[KB]   # no history at all for B
-g.cfg["route_narrowing"] = True
 a = attr(g)
 bysig = {c["tail"]: c for c in a["cands"]}
 cb, ca = bysig[KB[-6:].upper()], bysig[KA[-6:].upper()]
@@ -101,7 +99,6 @@ check(a["state"] == "ambiguous" and len(a["cands"]) == 2, "no position on either
 
 # 6. location and attribution never touch blocks, marks or standing
 g = world([KA, KB], next_to=[KA, KB])
-g.cfg["route_narrowing"] = True
 g._add_block("hop:CD", "hop", "CD", "A first repeater", "spam", channel="Public", ttl=3600)
 snap = lambda: json.dumps([g.blocks, g.known, getattr(g, "allow_senders", set()) and sorted(g.allow_senders), g.trust_on], sort_keys=True, default=str)
 before = snap()

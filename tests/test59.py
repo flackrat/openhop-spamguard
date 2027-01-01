@@ -8,6 +8,7 @@ def obj(m): return (m.policy["policy_engine"].get("objects") or {}).get("spamgua
 
 print("== learning known people")
 m=mock(); m.policy["policy_engine"]["objects"]={"pubkey_groups":{"mine":["AB"]}}
+m.policy["groups"]={"pubkeys":[{"id":"mine","entries":[{"value":"AB"}]}]}   # as openHop keeps it, on its Groups page
 for i in range(3): m.add("Dave M",f"Morning all, net at eight tonight number {i}",["44","13"],ago=900-i*60)
 m.add("Sue","Hello from the hill",["44","13"],ago=880)
 m.add("QX7TP2LM","Random junk here",["44","13"],ago=870)

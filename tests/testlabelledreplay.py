@@ -29,8 +29,8 @@ words = ["morning", "weather", "antenna", "coffee", "radio", "garden", "football
 TAIL = ["82", "A6", "5D", "C1", "3C", "79", "26", "07"]
 
 # 1. the copied-name hold and the short route
-def shape1(floor_on):
-    m = mock(); g = guard(m, floodguard=False, known_min_msgs=3, known_min_minutes=60, spoof_watch=True, copy_far_only=floor_on)
+def shape1():
+    m = mock(); g = guard(m, floodguard=False, known_min_msgs=3, known_min_minutes=60, spoof_watch=True)
     for i in range(8):
         m.add("Ann Hill", f"{words[i]} {words[(i*3)%11]} chat {i}", ["07"] if i % 3 else ["07", "3B"], ago=6600 - i * 700)
     g.apply_settings({"mode": "protect"}); sync(g)
@@ -39,11 +39,8 @@ def shape1(floor_on):
     short = act(m, "evening all", "Ann Hill", ["F1", "5B", "07"])
     usual = act(m, "evening all", "Ann Hill", ["07"])
     return far, short, usual
-far, short, usual = shape1(True)
-check((far, short, usual) == ("drop", "allow", "allow"), "floor on: far copy held, her short route and her usual way pass: %s" % ((far, short, usual),))
-far, short, usual = shape1(False)
-check((far, short, usual) == ("drop", "drop", "allow"), "floor off: her short route through that repeater is held too (why the setting exists): %s" % ((far, short, usual),))
-
+far, short, usual = shape1()
+check((far, short, usual) == ("drop", "allow", "allow"), "far copy held, her short route and her usual way pass: %s" % ((far, short, usual),))
 # 2. the fake-bot campaign: five new names, each repeating its own wordings, over about two hours
 def shape2(suffix, **cfg):
     m = mock(); g = guard(m, floodguard=False, known_min_msgs=3, known_min_minutes=60, **cfg)
@@ -64,14 +61,6 @@ leaks, sent = shape2(False)
 print("fake-bot campaign, same wording repeated, leaked per name:", leaks, "of", sent)
 check(all(v >= 10 for v in sent.values()), "every name posted a dozen times")
 check(all(0 < v <= 6 for v in leaks.values()), "each new name gets its first few posts out and is then held (as seen in the real week): %s" % leaks)
-leaks2, sent2 = shape2(True)
-leaks3, _ = shape2(True, repeat_discount=True)
-print("same, but a changing number on the end of every post, leaked:", sum(leaks2.values()), "of", sum(sent2.values()),
-      "; with the Experimental repeat discount on:", sum(leaks3.values()))
-check(sum(leaks3.values()) <= sum(leaks2.values()), "the Experimental repeat discount never makes the number-on-the-end trick worse")
-# 6.67.0: with the discount on, a changing number on the end gets no further than the same wording repeated plainly
-check(sum(leaks3.values()) <= sum(leaks.values()), "with the discount on, a changing number on the end leaks no more than plain repeats: %d vs %d" % (sum(leaks3.values()), sum(leaks.values())))
-
 # 3. a callsign-style person marked fine
 m = mock(); g = guard(m, floodguard=False); g.apply_settings({"mode": "protect"})
 r = g.give_verdict({"verdict": "not_spam", "sender": "ZQ!X7,KP", "text": "evening all", "path": ["07"], "packet": "c1",

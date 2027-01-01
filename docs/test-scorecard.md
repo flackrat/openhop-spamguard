@@ -19,7 +19,7 @@ What is tested, how much, and what is not. Figures are from the full suite run f
 
 | Area | Examples |
 |---|---|
-| Spam detection | `redteam.py` (17 kinds of attack over simulated hours), `scenarios.py`, route and rotation tests, `teststemmem.py` |
+| Spam detection | `redteam.py` and `redteamalone.py` (23 kinds of attack over simulated hours, together and one at a time), `scenarios.py`, route and rotation tests, `teststemmem.py` |
 | Not harming genuine people | `testfreespeech.py`, known people always pass, three-regular route protection, new-user cases |
 | Feedback and Auto level | `testautolevel.py`, `testautoadv.py` (fake marks, a flapping suggestion, mark storms, a backwards clock, random input over simulated months) |
 | Flood and airtime protection | `testfloodguard.py`, `soakfloodguard.py`, `testfgflap.py` (no flapping on and off), `testsourceholds.py` |

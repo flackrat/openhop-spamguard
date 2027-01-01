@@ -12,7 +12,7 @@ def check(c, msg):
 HERE = os.path.dirname(os.path.abspath(__file__))
 now = time.time()
 
-check(sg.VERSION=="6.94.6", f"version is 6.79.0 ({sg.VERSION})")
+check(sg.VERSION=="6.95.0", f"version is 6.79.0 ({sg.VERSION})")
 
 # --- candidate evidence is matched by public key, never by display name
 g = guard(mock())
@@ -63,10 +63,9 @@ check(bad.node_first == {}, "damaged first-heard records are ignored")
 h = guard(mock()).health()
 check(isinstance(h.get("undo_secret"), dict) and "saved" in h["undo_secret"], "Health has the undo field")
 
-# --- the experimental narrowing: off by default, ranks evidence, never names a source or touches blocks
-check(sg.DEFAULT_CONFIG["route_narrowing"] is False, "narrowing is off by default")
-def amb(on):
-    g = guard(mock()); g.apply_settings({"route_narrowing": on})
+# --- narrowing: ranks evidence, never names a source or touches blocks
+def amb():
+    g = guard(mock())
     cc = {"verdict": "next", "next_to": [{"name": "A", "confirmed": False}, {"name": "B", "confirmed": False}], "same": 3,
           "names": ["A", "B", "C"], "cands_total": 3,
           "cands": [{"name": "C", "lat": 39.0, "lon": -96.8, "next": False, "first_heard": now - 60, "loc": None},
@@ -77,42 +76,37 @@ def amb(on):
     before = len(g.blocks)
     at = g.attribution({"code": "AB", "kind": "id", "exact": 5, "d7": 5, "shared": {"others": 2}, "last": now - 3600, "key": "K" * 64}, ["ZZ"])
     return at, before == len(g.blocks)
-off, same = amb(False); on, same2 = amb(True)
-check(off["state"] == "ambiguous" and "narrowed" not in off and not any("signs" in c for c in off["cands"]), "off: no ranking")
+on, same = amb()
 check(on["state"] == "ambiguous" and [c["name"] for c in on["cands"]] == ["A", "B", "C"], f"on: possible repeaters ordered by support: {[c['name'] for c in on['cands']]}")
 check(on["narrowed"] is False or on["narrowed"] is True, "on: says whether one stands out")
 check(on["cands"][0]["signs"] == ["seen next to the repeaters the spam was handed to", "heard here before the spam"], f"on: signs listed: {on['cands'][0]['signs']}")
 check(not any("location" in x for c in on["cands"] for x in c["signs"]), "an advertised position is never counted as route support")
 check(on["cands"][2]["signs"] == [], "a repeater first heard after the spam with no other sign has none")
-check(same and same2, "narrowing changes no block")
+check(same, "narrowing changes no block")
 check("source" not in on and on["state"] != "confirmed", "narrowing never turns an ambiguous place into a named source")
 
-# --- experimental: a copied name's hold also asks for as many hops as the copies had (off by default)
-check(sg.DEFAULT_CONFIG["copy_far_only"] is False, "the hop floor is off by default")
-def floor(on):
-    g = guard(mock()); g.apply_settings({"copy_far_only": on})
+# --- a copied name's hold also asks for as many hops as the copies had
+def floor():
+    g = guard(mock())
     g._add_block("imposter:t1", "imposter", "BB", "Copied name", "spoof", channel="Public", ttl=3600, extra={"who": "Real Person", "min_hops": 9})
     far = sg.Event(now, ["BB", "5D", "82", "A6", "B7", "91", "DE", "3C", "AB"], "Real Person", "x", "Public"); far.first_hop = "BB"
     short = sg.Event(now, ["07", "BB", "C9"], "Real Person", "y", "Public"); short.first_hop = "07"
     other = sg.Event(now, ["07", "C9", "11"], "Real Person", "z", "Public"); other.first_hop = "07"
     b = g.blocks["imposter:t1"]
     return g, b, g.block_matches(b, far), g.block_matches(b, short), g.block_matches(b, other)
-g, b, f_far, f_short, f_other = floor(True)
+g, b, f_far, f_short, f_other = floor()
 check(f_far and not f_short and not f_other, f"on: the copy's long route is held, a short route through the same repeater is not: {f_far, f_short, f_other}")
 check(any(c.get("field") == "hop_count" and c.get("op") == "gte" and c.get("value") == 9 for r in g.build_rules() if "imposter:t1" in str(r.get("name")) for c in (r.get("if") or {}).get("all", [])), "on: the rule asks for the hop count")
 g._add_block("imposter:t1", "imposter", "BB", "Copied name", "spoof", channel="Public", ttl=3600, extra={"who": "Real Person", "min_hops": 6})
 check(g.blocks["imposter:t1"]["min_hops"] == 6, "a copy with fewer hops lowers the limit")
 g._add_block("imposter:t1", "imposter", "BB", "Copied name", "spoof", channel="Public", ttl=3600, extra={"who": "Real Person", "min_hops": 12})
 check(g.blocks["imposter:t1"]["min_hops"] == 6, "a copy with more hops never raises it")
-g3 = guard(mock()); g3.apply_settings({"copy_far_only": True});
+g3 = guard(mock())
 g3._add_block("imposter:t2", "imposter", "BB", "Copied name", "spoof", channel="Public", ttl=3600, extra={"who": "Real Person", "min_hops": 7})
 saved = json.loads(json.dumps(g3.state_dict()))
-g4 = guard(mock()); g4.apply_settings({"copy_far_only": True}); g4._apply_state(saved)
+g4 = guard(mock()); g4._apply_state(saved)
 check(g4.blocks["imposter:t2"].get("min_hops") == 7, "the hop floor survives a restart")
 check("7 or more hops" in g4.describe(g4.blocks["imposter:t2"]), f"the hold says what the floor is: {g4.describe(g4.blocks['imposter:t2'])}")
-g2, b2, o_far, o_short, o_other = floor(False)
-check(o_far and o_short and not o_other, f"off: any route through the repeater is held as before: {o_far, o_short, o_other}")
-check(not any(c.get("field") == "hop_count" for r in g2.build_rules() if "imposter:t1" in str(r.get("name")) for c in (r.get("if") or {}).get("all", [])), "off: the rule has no hop count")
 
 # --- 6.65.1: a unique code is confirmed only with a repeater seen next to the one after it; a steady spell starts again after a move
 def uniq(verdict):

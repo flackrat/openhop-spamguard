@@ -68,6 +68,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;ma
 .banner.warn{background:var(--amber-tint);border-color:var(--amber);color:var(--ink)}
 .banner.bad{background:var(--stop-tint);border-color:var(--stop)}
 .banner.info{background:var(--signal-tint);border-color:var(--signal)}
+a{color:var(--signal-text)}
 .banner a{color:inherit;text-decoration:underline;font-weight:600}
 .banner.dismissable{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
 .banner.dismissable button{flex:none}
@@ -282,6 +283,7 @@ textarea{width:100%;min-height:60px;font-family:ui-monospace,Consolas,monospace;
 @media (max-width:600px){.rows li{grid-template-columns:minmax(0,1fr)}.rows .acts{justify-content:flex-start}}
 .tag{display:inline-block;font-size:0.75rem;font-weight:600;padding:1px 8px;border-radius:var(--r-tag,10px);margin-left:6px;vertical-align:1px;white-space:nowrap}
 @media (max-width:520px){.tag{overflow-wrap:anywhere;white-space:normal;max-width:100%}}
+.sgwait .page[data-page="overview"]>*:not(.hero):not([id$="Callout"]){visibility:hidden}   /* no made-up values before the real ones arrive */
 .tag.stop{background:var(--stop-tint);color:var(--stop)}
 .tag.would{background:var(--amber-tint);color:var(--amber-text)}
 .tag.sus{background:var(--amber-tint);color:var(--amber-text)}
@@ -387,6 +389,8 @@ dialog#rulesDlg::backdrop{background:rgba(0,0,0,.45)}
 body.advanced .kpis .adv-tile{display:block}
 body.advanced .stats.adv{display:grid}
 @media (max-width:640px){.stats{grid-template-columns:1fr 1fr;gap:8px 12px}}
+button.linkish{all:unset;cursor:pointer;color:inherit;text-decoration:underline;text-underline-offset:2px}button.linkish:focus-visible{outline:2px solid var(--focus,currentColor);outline-offset:2px;border-radius:3px}
+#blkFind{flex:1 1 200px;min-width:0;width:100%;max-width:min(420px,100%)}
 .blk-ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 2px}
 .msg-meta.when{white-space:nowrap}
 
@@ -476,7 +480,7 @@ details.mfold>summary::after{content:"+";margin-left:auto;font-size:1.25rem;colo
 :root[data-theme=dark]{--ak0:#8f78e6;--ak1:#5d9bd8;--ak2:#d56ab0;--ak3:#2ba3a6;--ak4:#cf7a32;--ak5:#d9bf33;--ak6:#e0675f;--ak7:#6dbb6d;--ak8:#b98462;--ak9:#a3c44a;--ak10:#8aa6d8;--ak11:#f08aa8;--ak12:#55c3ee;--ak13:#8896a3;}
 .chart .ak0{fill:var(--ak0)} .chart .ak1{fill:var(--ak1)} .chart .ak2{fill:var(--ak2)} .chart .ak3{fill:var(--ak3)} .chart .ak4{fill:var(--ak4)} .chart .ak5{fill:var(--ak5)} .chart .ak6{fill:var(--ak6)} .chart .ak7{fill:var(--ak7)} .chart .ak8{fill:var(--ak8)} .chart .ak9{fill:var(--ak9)} .chart .ak10{fill:var(--ak10)} .chart .ak11{fill:var(--ak11)} .chart .ak12{fill:var(--ak12)} .chart .ak13{fill:var(--ak13)}
 .sw-ak0{background:var(--ak0)} .sw-ak1{background:var(--ak1)} .sw-ak2{background:var(--ak2)} .sw-ak3{background:var(--ak3)} .sw-ak4{background:var(--ak4)} .sw-ak5{background:var(--ak5)} .sw-ak6{background:var(--ak6)} .sw-ak7{background:var(--ak7)} .sw-ak8{background:var(--ak8)} .sw-ak9{background:var(--ak9)} .sw-ak10{background:var(--ak10)} .sw-ak11{background:var(--ak11)} .sw-ak12{background:var(--ak12)} .sw-ak13{background:var(--ak13)}
-.plain4{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:8px 0}.p4{border:1px solid var(--line);border-radius:8px;padding:10px 12px}.p4 dt{font-weight:700;margin:0 0 4px}.p4 dd{margin:0}.p4 a{color:var(--ink)}.p4-warn{border-left:4px solid var(--amber)}.p4-ok{border-left:4px solid var(--field)}
+.plain4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0}@media (min-width:1200px){.plain4{grid-template-columns:repeat(4,minmax(0,1fr))}}@media (max-width:560px){.plain4{grid-template-columns:minmax(0,1fr)}}.p4{border:1px solid var(--line);border-radius:8px;padding:10px 12px}.p4 dt{font-weight:700;margin:0 0 4px}.p4 dd{margin:0}.p4 a{color:var(--ink)}.p4-warn{border-left:4px solid var(--amber)}.p4-ok{border-left:4px solid var(--field)}
 .donut[data-dn]{cursor:default}
 .airfilt{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .fk{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--ink);font:inherit;cursor:pointer}
@@ -999,14 +1003,6 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <ul class="rows" id="signedSug"></ul>
   <ul class="rows" id="signedTrusted"></ul>
 </section>
-<section id="rwSec" hidden>
-  <div class="health-head"><h2>Replay watch</h2><span class="tag would">Experimental: flagged only, nothing is held</span></div>
-  <p class="lead">Old packets heard again, last 7 days.</p>
-  <dl class="kpis" id="rwKpis"></dl>
-  <div class="chart short" id="chartRw" role="img"></div>
-  <ul class="rows" id="rwList"></ul>
-  <p class="explain">Very slow routes and wrong clocks can look like this, so nothing is stopped.</p>
-</section>
 <section id="workSec" class="adv" hidden>
   <h2>How much work you are doing</h2>
   <p class="explain">Live figures from this instance, not predictions. They refresh by themselves. Periods roll: the last 24 hours, 7 days or 30 days. A higher number is not automatically bad: a busier repeater needs more answers.</p>
@@ -1039,6 +1035,8 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <h2>Blocked right now</h2>
   <p class="lead basic-only">What your repeater is refusing to pass on. Blocks end by themselves once the spam stops. Remove one if it is catching genuine people.</p>
   <p class="lead adv">Every block, including short-lived duplicate blocks. Change how each one acts, how long it lasts, or which routes it covers.</p>
+  <div class="blk-ctl"><input id="blkFind" type="search" aria-label="Find a block" placeholder="A message, name, repeater or rule number" autocomplete="off"><button type="button" class="quiet" id="blkFindClear" hidden>Show all blocks</button></div>
+  <p class="explain" id="blkFindNote" role="status" hidden></p>
   <p class="explain" id="blocksQuiet" hidden></p>
   <ul class="rows" id="blocks"></ul>
   <p class="more" id="blocksMore"></p>
@@ -1090,7 +1088,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
     <button class="go" id="textBtn">Block text</button>
   </div>
 </details>
-</section><section class="adv">
+</section><section>
   <details id="neverBox"><summary><b>Never blocked</b> <span class="explain" id="neverCount"></span></summary>
   <h3 style="font-size:0.90625rem;margin:10px 0 0">Text never blocked</h3>
   <p class="explain">Messages containing any of these (capitals ignored) are never treated as copies or campaigns. Use for bots, net check-ins or regular announcements.</p>
@@ -1270,7 +1268,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <h2>Backup and reset</h2>
   <details id="profBox"><summary><b>Settings profiles</b></summary>
 
-  <p class="lead">A saved set of detection settings you can restore or share as a file. It never includes channels, keys, exceptions, the mode or the evidence log.</p>
+  <p class="lead">A saved set of detection settings you can restore or share as a file. It never includes channels, keys, exceptions, the mode or the evidence log. Settings a profile doesn't hold go back to their defaults when you apply it.</p>
   <p class="explain" id="profState"></p>
   <ul class="rows" id="profList"></ul>
   <div class="inline-form"><input id="profName" aria-label="Profile name" maxlength="40" placeholder="e.g. Busy evenings"><button id="profSave">Save current settings as a profile</button></div>
@@ -1323,7 +1321,6 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <p class="explain" style="margin:6px 0 0"><b>Reading now</b>. Bot-safe suits bot, weather and test channels; Count only blocks nothing. Blocks you add yourself cover every channel that has it on, unless you choose one.</p>
   <div class="callout" id="bsReview" hidden></div>
   <ul class="rows" id="channels"></ul>
-  <p style="margin:10px 0 0" id="crossRow" hidden><label class="switch"><input type="checkbox" id="crossCh"> Spam blocked on one channel is blocked on all of them</label> <span class="tag would">experimental</span><br><span class="explain">Off: SpamGuard's own holds stay on the channel where the spam was seen. On: they follow it to every channel. A different person using the same name on another channel would be held too.</span></p>
   <div id="chChoiceBox" hidden>
     <p class="explain" style="margin:10px 0 0"><b>In openHop's policy settings, not read yet</b> <span id="chChoiceCount"></span>. Add the ones SpamGuard should protect; their keys come from openHop, so there's nothing to type.</p>
     <div class="chips" id="chChoices"></div>
@@ -1423,7 +1420,7 @@ html[data-palette=aaa] :focus-visible,html[data-palette=yellow] :focus-visible{o
   <p>When it finds spam it adds a rule to openHop so your repeater stops passing it on. It never changes your own openHop rules, and every automatic block ends by itself once the spam stops.</p>
   <p>openHop's packet list marks a dropped packet “Policy blocked packet (rule N)”. Each block on this page shows its openHop rule number, so you can see which block stopped it. In openHop's policy settings SpamGuard's rules are named after what they stop, with <em>(yours)</em> on blocks you added and <em>(duplicate)</em>, <em>(campaign)</em>, <em>(repeating)</em> or <em>(auto)</em> on ones SpamGuard made.</p>
   <h3>Spam, not opinions</h3>
-  <p>SpamGuard stops how spam is sent (floods of made-up names, the same message under many names, one name repeating itself) and never what people say. Blocks on message text only stop names SpamGuard doesn't know yet, last at most a week, and need at least 12 characters of a message. People it knows are never blocked for a message; if one of them copies or repeats something, only the extra copies are held back for a while. You can't mark a known person's message as spam.</p>
+  <p>SpamGuard stops how spam is sent (floods of made-up names, the same message under many names, one name repeating itself) and never what people say. Blocks on message text only stop names SpamGuard doesn't know yet, last at most a week, and need at least 12 characters of a message. People it knows are never blocked for a message; if one of them copies or repeats something, only the extra copies are held back for a while.</p>
   <h3 id="help-floodguard">FloodGuard: floods of any kind</h3>
   <p>Some floods aren't channel messages at all: encrypted packets with a new identity on almost every one, sent over and over with long, padded routes, so a single message can arrive dozens of times. Nothing in them can be blocked by name or text. <strong>FloodGuard</strong> (on by default; it can be turned off on the <a href="#/floodguard" class="quietlink">FloodGuard</a> page) watches something a sender can't fake instead: how much of the time this repeater's radio is busy receiving and sending packets. It first spends three days learning how busy this radio normally gets and how far packets normally travel, and only counts meanwhile; then it sets its own limits from that and checks them once a day. When flood traffic keeps the radio busier than its level for a minute, FloodGuard stops passing on flood packets that have already come further than the routes it normally hears, and tightens two hops at a time while the radio stays busy, never below the floor you set. It lifts by itself once the radio has been quiet for a while, and says so in Activity.</p>
   <p>It never looks at who sent a packet or what it says, channel messages, direct messages and their receipts get through (unless packets SpamGuard can't read, direct messages included, are a big part of the flood), so ordinary messaging keeps working. A telemetry flood that keeps coming back through the same repeater is held for longer each time. Nearby repeaters each protect their own airtime, so a flood is held to the area it is actually swamping. The flood packets it stops are shown on the Overview graphs in their own colour, next to the spam, and <em>How busy the radio was</em> shows the busiest five minutes of each hour. Where flood packets first reached this repeater is on the Spam and Flood Source page. FloodGuard slows floods that reach you over several repeaters; traffic heard straight from a nearby sender, or from very close by, is not slowed, only counted. While it's on, FloodGuard also keeps fixed hop limits for flood packets with no region (32 hops) and adverts (8 hops), the same as MeshCore's <code>flood.max.unscoped</code> and <code>flood.max.advert</code>. You can change both on its page, and 0 turns one off. In Monitor, FloodGuard only counts what it would have stopped.</p>
@@ -1496,7 +1493,7 @@ const TTLS = [["1800","for 30 minutes"],["3600","for 1 hour"],["21600","for 6 ho
 function ago(ts){ if(!ts) return "never"; const s=Math.max(0,Date.now()/1000-ts);
   if(s<90) return "just now"; if(s<3600) return Math.round(s/60)+" min ago"; if(s<86400) return Math.round(s/3600)+" h ago"; const d=Math.round(s/86400); return d+(d===1?" day ago":" days ago"); }
 function left(sec, perm){ if(perm) return "Stays until removed"; if(sec<3600) return Math.max(1,Math.round(sec/60))+" min left"; if(sec<172800) return Math.round(sec/3600)+" h left"; return Math.round(sec/86400)+" days left"; }
-document.documentElement.classList.add("sgfresh"); setTimeout(()=>document.documentElement.classList.remove("sgfresh"),900);   // the fade-in plays on first load only, never on refreshes
+document.documentElement.classList.add("sgfresh","sgwait"); setTimeout(()=>document.documentElement.classList.remove("sgfresh"),900);   // the fade-in plays on first load only, never on refreshes
 function toast(t,bad){ if(bad){ const a=$("#alertBox"); a.textContent=""; setTimeout(()=>a.textContent=t,50); } const e=$("#toast"); e.textContent=t; e.className="show"+(bad?" bad":""); clearTimeout(toast.t); toast.t=setTimeout(()=>e.className="",3500); }
 
 function optLabel(b){ /* show a label at once; the refresh below confirms it */
@@ -1562,7 +1559,7 @@ function renderHeldSummary(d){
     $("#heldSumRows").innerHTML="";
   }
   const nw=hs.now, dur=s=>s==null?"":s>=172800?Math.round(s/86400)+" days":s>=7200?Math.round(s/3600)+" hours":Math.max(1,Math.round(s/60))+" minutes";
-  $("#heldSumNow").textContent=nw?`Holding now: ${n(nw.blocks)} block${nw.blocks===1?"":"s"} of SpamGuard's own${nw.yours?` and ${n(nw.yours)} of yours`:""}${nw.oldest_running_s!=null?`. The oldest has been running ${dur(nw.oldest_running_s)}; the longest has ${dur(nw.longest_left_s)} left`:""}. In the last 24 hours ${n(nw.caught_24h)} message${nw.caught_24h===1?" was":"s were"} held, ${n(nw.unreviewed_24h)} you haven't looked at yet. Released and ran-out counts above are separate and are not counted as held.`:"";
+  $("#heldSumNow").textContent=nw?`Holding now: ${n(nw.blocks)} block${nw.blocks===1?"":"s"} of SpamGuard's own${nw.short?` (${n(nw.short)} of them short-lived duplicate blocks)`:""}${nw.yours?` and ${n(nw.yours)} of yours`:""}${nw.oldest_running_s!=null?`. The oldest has been running ${dur(nw.oldest_running_s)}`:""}${nw.longest_left_s!=null?`; the longest has ${dur(nw.longest_left_s)} left`:""}${nw.stay?`, and ${n(nw.stay)} stay${nw.stay===1?"s":""} until removed`:""}. In the last 24 hours ${n(nw.caught_24h)} message${nw.caught_24h===1?" was":"s were"} held, ${n(nw.unreviewed_24h)} you haven't looked at yet. Released and ran-out counts above are separate and are not counted as held.`:"";
   $("#heldSumNote").textContent="A low share released means few mistakes you noticed. Messages you never looked at are not counted as right or wrong."
     +(t.seeded_days?" Days before this update have totals only, so the split may add up to less.":"")
     +(HSP!=="week"?` Covers ${t.days} day${t.days===1?"":"s"} of ${hs.labels[HSP]}.`:"");
@@ -1595,11 +1592,11 @@ function renderTop(d){
       else sub+=" The new-names hold is ready; nothing is held at the moment.";
       if(g.mode!=="off") for(const c of (g.channels||[]).filter(x=>x.thin_flood).slice(0,2)) sub+=` New names on ${c.channel} are not being held: SpamGuard knows too few people there (${c.known_here} of ${g.need_here}).`; } }
   const subBase=sub;   // the everyday counts below fold into one quiet line
-  if(sm.resends_24h&&d.health.ok){ const r=sm.resends_24h, c=sm.resends_confirmed_24h||0; sub+=` ${r} accidental double send${r===1?"":"s"} in the last 24 hours (${sm.resend_airtime_s_24h} s of airtime${c?`, ${c} confirmed, heard back through ${sm.resend_echoes_24h} repeater${sm.resend_echoes_24h===1?"":"s"}`:""}).`; }
+  if(sm.resends_24h&&d.health.ok){ const r=sm.resends_24h, c=sm.resends_confirmed_24h||0; sub+=` ${r} accidental double send${r===1?"":"s"} (${sm.resend_airtime_s_24h} s of airtime${c?`, ${c} confirmed, heard back through ${sm.resend_echoes_24h} repeater${sm.resend_echoes_24h===1?"":"s"}`:""}).`; }
   if(sm.retries_24h&&d.health.ok){ const r=sm.retries_24h; sub+=` ${r} repeat${r===1?"":"s"} of a message this repeater had not passed on, left alone.`; }
   if(sm.machine_24h&&d.health.ok){ const m=sm.machine_24h, rn=sm.machine_reticulum_24h||0;
-    sub+=` ${m} machine message${m===1?"":"s"} in the last 24 hours (${rn?`${rn} Reticulum, `:""}${sm.machine_airtime_s_24h} s of airtime), ${sm.machine_stop?"stopped where you chose":"counted, not stopped"}.`; }
-  if(sm.pubbots_mode&&sm.pubbots_mode!=="off"&&d.health.ok){ const b=sm.pubbots_24h; sub+=` ${b} bot message${b===1?"":"s"} on Public in the last 24 hours (${sm.pubbot_airtime_s_24h} s of airtime), ${sm.pubbots_mode==="count"?"counted only":"kept off"}.`; }
+    sub+=` ${m} machine message${m===1?"":"s"} (${rn?`${rn} Reticulum, `:""}${sm.machine_airtime_s_24h} s of airtime), ${sm.machine_stop?"stopped where you chose":"counted, not stopped"}.`; }
+  if(sm.pubbots_mode&&sm.pubbots_mode!=="off"&&d.health.ok){ const b=sm.pubbots_24h; sub+=` ${b} bot message${b===1?"":"s"} on Public (${sm.pubbot_airtime_s_24h} s of airtime), ${sm.pubbots_mode==="count"?"counted only":"kept off"}.`; }
   const max=Math.max(1,...sm.by_hour);
   const bars=sm.by_hour.map((v,i)=>`<i class="${v?"":"zero"}" style="height:${v?Math.max(8,v/max*100):4}%" title="${v} caught, ${23-i} h ago"></i>`).join("");
   const subMore=sub.slice(subBase.length).trim(); sub=subBase;
@@ -1847,7 +1844,7 @@ function renderMix(d){
     box.innerHTML=""; $("#mixTab").hidden=true; return;
   }
   $("#mixTab").hidden=false;
-  lead.textContent=`${fmtN(m.total)} messages stopped, grouped by the kind of rule that stopped them. These are counts of what each kind stopped, not how often it was right.`;
+  lead.textContent=`${fmtN(m.total)} messages held or stopped, grouped by the kind of rule that did it. Not all of them are spam: new names are held while a channel is flooded, for example. These are counts, not how often it was right.`;
   const fams=m.families, R=42, C=2*Math.PI*R; let off=0;
   const seg=fams.map((f,i)=>{ const len=C*f.n/m.total, el=`<circle class="k${Math.min(i,5)}" cx="60" cy="60" r="${R}" fill="none" stroke-width="18" stroke-dasharray="${len.toFixed(2)} ${(C-len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 60 60)"></circle>`; off+=len; return el; }).join("");
   const top=fams[0];
@@ -1899,13 +1896,13 @@ function renderHealth(d){
   $("#hPill").innerHTML=pill+(h.state==="warn"&&(h.warnings||[]).length?` <span class="explain">${esc(h.warnings[0])}${h.warnings.length>1?` (and ${h.warnings.length-1} more below)`:""}</span>`:"");
   $("#hLine").textContent=`SpamGuard has been running for ${dur(h.uptime)} and last checked for messages ${h.last_check?ago(h.last_check):"not yet"}.`
     +(h.watchdog?" If it ever stops responding it restarts itself automatically.":"");
-  $("#hIssues").innerHTML=(h.problems||[]).map(x=>`<li class="bad">${esc(x)}${h.engine_off&&x.includes("rule engine is switched off")?" "+btn("Switch it on","/engine_on",{},"quiet"):""}</li>`).join("")+(h.warnings||[]).map((x,i)=>{const cmd=(h.commands||[])[i];
+  $("#hIssues").innerHTML=(h.problems||[]).map(x=>`<li class="bad">${esc(x)}${h.engine_off&&x.includes("rule engine is switched off")?" "+btn("Switch it on","/engine_on",{},"quiet"):""}</li>`).join("")+(h.warnings||[]).map((x,i)=>{const cmd=(h.commands||[])[i]; if(i===0&&h.state==="warn"&&!cmd) return "";   // said beside the badge
       return `<li class="warn">${esc(x)}${cmd?`<div class="cmdbox"><code>${esc(cmd)}</code><button class="quiet" data-cmd="${esc(cmd)}" onclick="copyCmd(this)">Copy command</button></div>`:""}</li>`;}).join("")
-    +((h.shared_hops||[]).length?`<li class="warn"><span class="explain">These route blocks are on a one-byte code that other repeaters heard here also use. Remove one if its traffic is genuine; a block learnt from a two-byte route has no such problem and is made again if the spam returns that way.</span><ul class="plain">${h.shared_hops.map(x=>`<li><code>${esc(x.hop)}</code> <span class="explain">${esc(x.what)}; ${fmtN(x.repeaters)} repeaters heard here use this code</span> ${btn("Remove this block","/unblock",{key:x.key},"quiet")}</li>`).join("")}</ul></li>`:"")
+    +((h.shared_hops||[]).length?`<li class="warn"><span class="explain">Remove one if the traffic it stops is genuine. It is made again if the spam or flood comes back.</span><ul class="plain">${h.shared_hops.map(x=>`<li><code>${esc(x.hop)}</code> <span class="explain">${esc(x.what)}; ${fmtN(x.repeaters)} repeaters heard here use this code</span> ${btn("Remove this block","/unblock",{key:x.key},"quiet")}</li>`).join("")}</ul></li>`:"")
     +(h.openhop_rulecheck_fix===false&&h.can_apply_fix?`<li class="warn">${btn("Apply openHop fix","/openhop_fix",{},"go")}</li>`:"");
   const st=(k,v)=>`<div><dt>${k}</dt><dd>${v}</dd></div>`;
   // One summary for a returning operator (6.67.0): processing, engines, saving, Experimental settings, warnings, history. Reading only.
-  { const pt=((d.protection||{}).parts||[]), by=n=>pt.find(p=>p.part===n)||{}, ex=d.experimental_on||[], exTot=Math.max(d.experimental_total||0,(d.experimental_on||[]).length), warn=pt.filter(p=>p.state==="bad"||p.state==="warn").length+(h.problems||[]).length,
+  { const pt=((d.protection||{}).parts||[]), by=n=>pt.find(p=>p.part===n)||{}, ex=d.experimental_on||[], exTot=Math.max(d.experimental_total||0,(d.experimental_on||[]).length), warn=pt.filter(p=>p.state==="bad"||p.state==="warn").length+(h.problems||[]).length+(h.warnings||[]).length,
       ql=d.quality||{}, since=(d.metrics||{}).since;
     const exOpen=!!document.querySelector("#hRelease .exlist[open]");   // a list you opened stays open when the page refreshes
     $("#hRelease").innerHTML=
@@ -1914,7 +1911,7 @@ function renderHealth(d){
       st("Repeater adverts",(d.advert_check||{}).on?`Signatures checked${(d.advert_check||{}).ignored?`, ${fmtN(d.advert_check.ignored)} forged ignored`:""}`:((d.advert_check||{}).state==="off"?"Signature checking is switched off, so adverts are taken as sent":"Signatures can't be checked here (a library is missing), so adverts are taken as sent"))+
       st("Saving what it learnt",h.save_ms!=null?`${fmtN(h.save_ms)} ms, last save fine`:"–")+
       (ex.length?`<div class="wide"><dt>Experimental settings</dt><dd>${ex.length} of ${exTot} on, ${exTot-ex.length} off${(lk=>ex.length>3?`<details class="exlist"><summary>Show which</summary><ul>${ex.map(x=>`<li>${lk(x)}</li>`).join("")}</ul></details>`:`: ${ex.map(lk).join(", ")}`)(x=>`<a href="#/settings" class="quietlink" onclick="return openSettings(${esc(JSON.stringify(x))})" aria-label="Change setting: ${esc(x)}">${esc(x)}</a>`)}</dd></div>`:st("Experimental settings",`None of ${exTot} on, ${exTot} off`))+
-      st("Warnings",warn?`<a href="#/" class="quietlink">${warn} to look at</a> (below and in Protection)`:"None")+
+      st("Warnings",warn?`<a href="#/" class="quietlink">${warn} to look at</a>, listed below`:"None")+
       st("History",(h.history_gaps||[]).length?`Incomplete: ${(h.history_gaps||[]).map(esc).join(" ")}`:ql.from==="memory"?`<a href="#/evidence" class="quietlink">Incomplete</a>: the evidence log is off, so reports only cover what is still in memory`:since&&now-since<7*86400?"Counting since "+new Date(since*1000).toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+", so weekly figures are partial":"Complete for the last 7 days"); { const e=$("#hRelease .exlist"); if(exOpen&&e) e.open=true; } }
   const rules=h.rules_expected==null?"–":(h.rules_seen===h.rules_expected?`${h.rules_expected}, all in place`:`${h.rules_seen} of ${h.rules_expected}`);
   $("#hStats").innerHTML=
@@ -1944,30 +1941,46 @@ function renderHealth(d){
     st("Pi load", h.load!=null?`${h.load} (${h.cpus} cores)`:"–")+
     st("Pi memory free", h.mem_avail_pct!=null?h.mem_avail_pct+"%":"–")+
     st("SpamGuard memory", h.rss_mb!=null?h.rss_mb+" MB":"–")+
-    st("Saving what it learnt", h.save_ms!=null?`${fmtN(h.save_ms)} ms`:"–")+
     st("Saved copy", h.state_bytes?`${(h.state_bytes[0]/1048576).toFixed(1)} MB, ${(h.state_bytes[1]/1048576).toFixed(1)} MB on the card`:"–")+
     st("Where a save's time goes", h.save_parts&&!h.save_parts.skipped?`gather ${fmtN(h.save_parts.build_ms)}, write out ${fmtN(h.save_parts.dump_ms)}, compress ${fmtN(h.save_parts.zip_ms||0)}, store ${fmtN(h.save_parts.write_ms||0)} ms`:"–")+
     st("Notes and figures views", (()=>{ const r=h.record_timings||{}, f=k=>r[k]&&r[k].n?`${r[k].avg_ms} ms average, ${r[k].max_ms} ms slowest (last ${r[k].n})`:"not used yet"; return `evidence notes ${f("ledger")}; work card ${f("metrics")}`; })())+
     st("Saves since restart", `${fmtN(h.saves_written||0)} written (${((h.bytes_written||0)/1048576).toFixed(0)} MB), ${fmtN(h.saves_skipped||0)} skipped as unchanged`)+
     st("Writing rules to openHop", h.sync_ms!=null?`${fmtN(h.sync_ms)} ms`:"–")+
-    st("Rule writes in the last day", h.sync_report?`${fmtN(h.sync_report.writes)} writes of ${fmtN(h.sync_report.rules)} rules (${fmtN(h.sync_report.kb)} KB); ${h.sync_report.changed_avg==null?"changes are counted from the second write":`on average ${h.sync_report.changed_avg} had changed`} since the last restart (${h.sync_report.since_start_hours==null?"":fmtN(h.sync_report.since_start_hours)+" hours"})${h.sync_report.failed?`, ${h.sync_report.failed_24h==null?h.sync_report.failed:h.sync_report.failed_24h} failed in the last 24 hours${h.sync_report.failed>h.sync_report.failed_24h?` (${h.sync_report.failed} since the last restart)`:""}`:""}; openHop took ${fmtN(h.sync_report.write_ms_avg)} ms to accept one`:"none yet")+
+    st("Rule writes in the last day", h.sync_report?`${fmtN(h.sync_report.writes)} writes, ${fmtN(h.sync_report.rules)} rules each (${fmtN(h.sync_report.kb)} KB); ${h.sync_report.changed_avg==null?"changes are counted from the second write":`on average ${h.sync_report.changed_avg} of the rules had changed`}. Counted since the last restart (${h.sync_report.since_start_hours==null?"":fmtN(h.sync_report.since_start_hours)+" hours"})${h.sync_report.failed?`, ${h.sync_report.failed_24h==null?h.sync_report.failed:h.sync_report.failed_24h} failed in the last 24 hours${h.sync_report.failed>h.sync_report.failed_24h?` (${h.sync_report.failed} since the last restart)`:""}`:""}; openHop took ${fmtN(h.sync_report.write_ms_avg)} ms to accept one`:"none yet")+
     st("Disk free", h.disk_free_mb!=null?(h.disk_free_mb>2048?(h.disk_free_mb/1024).toFixed(1)+" GB":h.disk_free_mb+" MB"):"–")+
     st("Pi up for", dur(h.pi_uptime));
 }
 
 /* ---------- blocks ---------- */
+const cap1=t=>t.charAt(0).toUpperCase()+t.slice(1);
+// Finding a block: by anything its line says, by its openHop rule number, or by pasting a message it would match.
+const BLKF={q:"",key:"",t:0};
+function blkText(html){ const e=document.createElement("div"); e.innerHTML=html; return (e.textContent||"").toLowerCase(); }
+function blkHit(b,html,q){
+  const L=q.toLowerCase(), num=/^\d{3,}$/.test(q);
+  if(num&&(b.rules||[]).some(r=>String(r)===q)) return true;
+  if(blkText(html).includes(L)||String(b.key).toLowerCase()===L) return true;
+  const has=v=>typeof v==="string"&&v.trim().length>=3&&L.includes(v.trim().toLowerCase());   // the message pasted in holds what the block looks for
+  if(b.kind==="text"||b.kind==="repeat") return [b.value].concat(b.alts||[]).some(has);
+  if(b.kind==="words") return Array.isArray(b.value)&&b.value.length>0&&b.value.every(has);
+  if(b.kind==="links") return b.source==="linkhost"&&Array.isArray(b.value)&&b.value.some(has);
+  if(b.kind==="burst") return has(b.value); if(b.kind==="imposter") return has(b.who);
+  return false; }
+function blkFind(q,key){ BLKF.q=(q||"").trim(); BLKF.key=key||""; if($("#blkFind").value.trim()!==BLKF.q) $("#blkFind").value=BLKF.q; window.BLK_QUIET=false; if(S) renderBlocks(S); }
+$("#blkFind").addEventListener("input",e=>{ clearTimeout(BLKF.t); BLKF.t=setTimeout(()=>blkFind(e.target.value,""),200); });
+$("#blkFindClear").addEventListener("click",()=>{ blkFind("",""); if(/^#\/blocks\?/.test(location.hash)) history.replaceState(null,"","#/blocks"); $("#blkFind").focus(); });
 const BLKOPEN=new Set();   // which blocks have their Change panel open, kept across refreshes
 document.addEventListener("toggle",e=>{ const t=e.target; if(t&&t.classList&&t.classList.contains("blk-change")){ if(t.open) BLKOPEN.add(t.dataset.k); else BLKOPEN.delete(t.dataset.k); } },true);
 function renderBlocks(d){
   const rr=d.rule_report||[];
   $("#ruleRepSec").hidden=!rr.length&&!(d.idle_blocks&&d.idle_blocks.count);
-  $("#ruleRep").innerHTML=rr.map(x=>`<li><div><div class="what">${esc(x.describe||x.key)} ${x.live?"":'<span class="tag plain">ended</span>'}${x.catching?"":'<span class="tag plain">quiet for a day</span>'}</div>
-    <div class="why">Caught ${fmtN(x.messages)} message${x.messages===1?"":"s"} from ${fmtN(x.names)} name${x.names===1?"":"s"}${x.repeats?`, ${fmtN(x.repeats)} of them repeats of a name already caught`:""}${x.age_days!=null?`. In place for ${esc(String(x.age_days))} day${x.age_days===1?"":"s"}`:""}. ${x.spam_rate!=null?`Of the ${fmtN(x.spam+x.genuine)} you answered, ${x.spam_rate}% were spam. `:""}You said ${fmtN(x.spam)} ${x.spam===1?"was":"were"} spam and ${fmtN(x.genuine)} ${x.genuine===1?"was":"were"} not spam${x.hold_hours?`. Holds for ${esc(String(x.hold_hours))} hours`:""}${x.renewed?`, renewed ${fmtN(x.renewed)} time${x.renewed===1?"":"s"}`:""}.</div></div></li>`).join("");
+  $("#ruleRep").innerHTML=rr.map(x=>`<li><div><div class="what">${x.live?`<a class="quietlink" href="#/blocks?b=${encodeURIComponent(x.key)}">${esc(cap1(x.describe||x.key))}</a>`:esc(cap1(x.describe||x.key))} ${x.live?"":'<span class="tag plain">ended</span>'}${x.catching?"":'<span class="tag plain">quiet for a day</span>'}</div>
+    <div class="why">Caught ${fmtN(x.messages)} message${x.messages===1?"":"s"} from ${fmtN(x.names)} name${x.names===1?"":"s"}${x.repeats?`, ${fmtN(x.repeats)} of them repeats of a name already caught`:""}${x.age_days!=null?`. In place for ${esc(String(x.age_days))} day${x.age_days===1?"":"s"}`:""}. ${x.spam+x.genuine?`Of the ${fmtN(x.spam+x.genuine)} you answered, ${fmtN(x.spam)} ${x.spam===1?"was":"were"} spam and ${fmtN(x.genuine)} ${x.genuine===1?"was":"were"} not. `:""}${x.hold_hours?`Holds for ${dur(x.hold_hours*3600)}${x.renewed?`, renewed ${fmtN(x.renewed)} time${x.renewed===1?"":"s"}`:""}.`:""}</div></div></li>`).join("");
   { const ib=d.idle_blocks, el=$("#idleBlocks"); if(el){ el.hidden=!(ib&&ib.count); if(ib&&ib.count) el.innerHTML=`<summary>${fmtN(ib.count)} block${ib.count===1?"":"s"} in place for days that never caught a message</summary><ul class="rows">${ib.rows.map(x=>`<li><div class="what">${esc(x.what)}</div><div class="why">In place for ${fmtN(x.days)} days, nothing caught.</div><div class="acts">${btn("Remove","/unblock",{key:x.key},"quiet")}</div></li>`).join("")}</ul>${ib.count>ib.rows.length?`<p class="explain">and ${fmtN(ib.count-ib.rows.length)} more</p>`:""}`; } }
   const ql=d.quality||{}, qa=(ql.answered||{}), qn=(qa.spam||0)+(qa.not_spam||0);
   $("#qualSec").hidden=!(ql.read>0);
   if(ql.read>0){
-    const fam={hop:"Route blocks",route:"Route blocks",stem:"Route blocks",suffix:"Unknown repeaters",text:"Message text",words:"Word sets",links:"Links",lockdown:"Lockdown",ptype:"Flood holds",other:"Other"};
+    const fam={hop:"Repeater blocks",route:"Route blocks",stem:"Routes behind any repeater",burst:"Everything from one name",repeat:"Repeated messages",imposter:"Copied names",newnames:"Floods of new names",suffix:"Unknown repeaters",text:"Message text",words:"Word sets",links:"Links",lockdown:"Lockdown",ptype:"Flood holds",other:"Other"};
     const pkb=(ids,title,label)=>ids&&ids.length?` <button type="button" class="quiet" data-msgs="${esc(JSON.stringify({packets:ids,title}))}">${label||"Show them"}</button>`:"", pk=ql.packets||{}, dl=ql.delay||{};
     $("#qualHead").innerHTML=`<b>${fmtN(ql.caught)}</b> of ${fmtN(ql.read)} messages held or blocked`+(qn?`. Of the ${fmtN(qn)} you answered: ${fmtN(ql.missed||0)} spam got through at least, ${fmtN(ql.wrongly_held||0)} genuine held at least.`:". You have not answered any yet.");
     $("#qualList").innerHTML=`<dt>Messages read</dt><dd>${fmtN(ql.read)}, of which ${fmtN(ql.caught)} held or blocked${pkb(pk.caught,"Held or blocked this week","Show held")}</dd>
@@ -1978,7 +1991,7 @@ function renderBlocks(d){
       ${dl.enforced_samples?`<dt>Time to first stop</dt><dd>Middle ${dur(dl.enforced_median_s)}, 9 in 10 within ${dur(dl.enforced_p90_s)}, longest ${dur(dl.enforced_longest_s)}, across ${fmtN(dl.enforced_samples)} episode${dl.enforced_samples===1?"":"s"}, counted to the first copy openHop actually dropped</dd>`:""}
       ${dl.released_names?`<dt>Held, then cleared</dt><dd>${fmtN(dl.released_names)} name${dl.released_names===1?"":"s"} (${fmtN(dl.released_messages||dl.released_names)} message${(dl.released_messages||dl.released_names)===1?"":"s"}) had a message held that you then marked Not spam. Those holds are left out of the figures above</dd>`:""}
       ${ql.repeat_names?`<dt>Names held on more than one day</dt><dd>${fmtN(ql.repeat_names)}. A name is not a person: it only says the same name came back.</dd>`:""}`;
-    $("#qualFam").innerHTML=(ql.families||[]).map(f=>`<li><div><div class="what">${esc(fam[f.kind]||String(f.kind).replace(/^./,c=>c.toUpperCase()))}</div><div class="why">Caught ${fmtN(f.caught)}. You said ${fmtN(f.spam)} ${f.spam===1?"was":"were"} spam and ${fmtN(f.genuine)} ${f.genuine===1?"was":"were"} not spam.${pkb(f.genuine_packets,"Genuine messages held by "+(fam[f.kind]||f.kind).toLowerCase(),"Show the not spam")}</div></div></li>`).join("");
+    $("#qualFam").innerHTML=(ql.families||[]).map(f=>`<li><div><div class="what">${esc(fam[f.kind]||String(f.kind).replace(/^./,c=>c.toUpperCase()))}</div><div class="why">Caught ${fmtN(f.caught)}. ${f.spam+f.genuine?`You said ${fmtN(f.spam)} ${f.spam===1?"was":"were"} spam and ${fmtN(f.genuine)} ${f.genuine===1?"was":"were"} not.`:"You haven't answered any."}${pkb(f.genuine_packets,"Genuine messages held by "+(fam[f.kind]||f.kind).toLowerCase(),"Show the not spam")}</div></div></li>`).join("");
     $("#qualHint").textContent=(qn?"":"You have not answered any messages in this time, so nothing can be said about misses or wrong holds yet. ")+(ql.from==="memory"?"The evidence log is off, so this only covers what SpamGuard still holds in memory. ":"")+"These figures never change or switch off a rule on their own.";
   }
   const adv=document.body.classList.contains("advanced");
@@ -1990,7 +2003,7 @@ function renderBlocks(d){
     <div class="why">${x.names} brand-new name${x.names===1?"":"s"} started on it in the last ${x.minutes} minutes (${x.messages} message${x.messages===1?"":"s"}). Blocking would last ${dur(x.ttl)}.</div></div>
     <div class="acts">${btn("Block it","/accept_route",{route:x.route},"go")}${btn("Not now","/dismiss_route",{route:x.route},"quiet")}</div></li>`).join("");
   const list=d.blocks.filter(b=>b.source!=="dedupe"), dups=d.blocks.filter(b=>b.source==="dedupe");
-  const kindTag=b=>({manual:"<span class='tag plain'>added by you</span>",dedupe:"<span class='tag plain'>duplicate</span>",campaign:"<span class='tag plain'>campaign</span>",links:"<span class='tag plain'>links</span>",lockdown:"<span class='tag would'>lockdown</span>","newname-flood":"<span class='tag would'>flood of new names</span>",rotation:"<span class='tag plain'>changing identity</span>","route-auto":"<span class='tag plain'>automatic route block</span>","hop-route":"<span class='tag plain'>automatic route block</span>","type-auto":"<span class='tag plain'>automatic hold</span>","source-auto":"<span class='tag would'>congestion hold</span>",pubbot:"<span class='tag plain'>bot on Public</span>",repeat:"<span class='tag plain'>repeating</span>",slowrepeat:"<span class='tag plain'>repeating all day</span>",replay:"<span class='tag plain'>replay</span>",budget:"<span class='tag plain'>too many messages</span>",linkhost:"<span class='tag plain'>link campaign</span>",junk:"<span class='tag plain'>symbol junk</span>",imposter:"<span class='tag would'>copied name?</span>",spoof:"<span class='tag would'>copied name</span>",hop:""}[b.source]||"");
+  const kindTag=b=>({manual:"<span class='tag plain'>added by you</span>",dedupe:"<span class='tag plain'>duplicate</span>",campaign:"<span class='tag plain'>campaign</span>",timer:"<span class='tag plain'>automatic</span>",picture:"<span class='tag plain'>picture as text</span>",spamway:"<span class='tag plain'>way spam uses</span>",links:"<span class='tag plain'>links</span>",lockdown:"<span class='tag would'>lockdown</span>","newname-flood":"<span class='tag would'>flood of new names</span>",rotation:"<span class='tag plain'>changing identity</span>","route-auto":"<span class='tag plain'>automatic route block</span>","hop-route":"<span class='tag plain'>automatic route block</span>","type-auto":"<span class='tag plain'>automatic hold</span>","source-auto":"<span class='tag would'>congestion hold</span>",pubbot:"<span class='tag plain'>bot on Public</span>",repeat:"<span class='tag plain'>repeating</span>",slowrepeat:"<span class='tag plain'>repeating all day</span>",replay:"<span class='tag plain'>replay</span>",budget:"<span class='tag plain'>too many messages</span>",linkhost:"<span class='tag plain'>link campaign</span>",junk:"<span class='tag plain'>symbol junk</span>",imposter:"<span class='tag would'>copied name?</span>",spoof:"<span class='tag would'>copied name</span>",hop:""}[b.source]||"");
   const eff=b=>b.effective==="drop"?"<span class='tag stop'>blocking</span>":b.effective==="paused"?"<span class='tag plain'>paused</span>":"<span class='tag would'>watching only</span>";
   const item=b=>{
     const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
@@ -2033,20 +2046,29 @@ function renderBlocks(d){
     const chSel=b.source==="manual"&&b.channel&&b.kind!=="repeat"&&d.channels.length>1?`<select data-k="${esc(b.key)}" onchange="post('/block_channel',{key:this.dataset.k,channel:this.value})" aria-label="Which channels">${
       (d.channels.includes(b.channel)||b.channel==="*"?[]:[b.channel]).concat(d.channels).map(c=>`<option value="${esc(c)}" ${c===b.channel?"selected":""}>On ${esc(c)}</option>`).join("")}<option value="*" ${b.channel==="*"?"selected":""}>On every channel</option></select>`:"";
     return `<li><div><div class="what">${title}${except}${eff(b)}${kindTag(b)}${mapLnk}</div>
-      <div class="why">${esc(b.reason)}. ${b.still?esc(b.still)+" ":""}Caught ${b.hits} message${b.hits===1?"":"s"}${b.last_hit?", last "+ago(b.last_hit):""}. ${b.renewed?`Renewed ${b.renewed} time${b.renewed===1?"":"s"} while still catching spam, made ${ago(b.created)}${b.last_spam?`, last caught spam ${ago(b.last_spam)}`:""}. `:""}${left(b.expires_in,b.permanent)}${routes?". "+routes:""}.${adv&&b.rules&&b.rules.length?` <span class="rulenum">openHop rule ${b.rules.length>3?b.rules.slice(0,3).join(", ")+"…":b.rules.join(", ")}</span>`:""}</div></div>
+      <div class="why">${esc(b.reason)}. ${b.still?esc(b.still)+" ":""}Caught ${(t=>b.hits&&b.kind!=="ptype"&&b.last_hit&&Date.now()/1000-b.last_hit<604800?`<button type="button" class="linkish" data-msgs="${esc(JSON.stringify({block:b.key,title:"Stopped by one block"}))}" aria-label="Show the messages this block stopped in the last 7 days">${t}</button>`:t)(`${b.hits} ${b.kind==="ptype"?"packet":"message"}${b.hits===1?"":"s"}`)}${b.last_hit?", last "+ago(b.last_hit):""}. ${b.renewed?`Renewed ${b.renewed} time${b.renewed===1?"":"s"} while still catching spam, made ${ago(b.created)}${b.last_spam?`, last caught spam ${ago(b.last_spam)}`:""}. `:""}${left(b.expires_in,b.permanent)}${routes?". "+routes:""}.${adv&&b.rules&&b.rules.length?` <span class="rulenum">openHop rule ${b.rules.length>3?b.rules.slice(0,3).join(", ")+"…":b.rules.join(", ")}</span>`:""}</div></div>
       <div class="acts">${btn("Remove","/unblock",{key:b.key},"danger")}</div>${(()=>{ const keep=b.permanent||b.kind==="text"||b.kind==="words"||(b.kind==="hop"&&b.mode==="contains")?"":btn("Keep until I remove it","/extend",{key:b.key,permanent:true},"quiet");
         return chSel||keep||extra?`<details class="blk-change" data-k="${esc(b.key)}"${BLKOPEN.has(b.key)?" open":""}><summary>Change</summary><div class="blk-panel">${chSel||keep?`<div class="inline-form">${chSel}${keep}</div>`:""}${extra}</div></details>`:""; })()}</li>`;
   };
   const quietB=list.filter(b=>!b.hits&&b.source!=="manual"&&b.kind!=="lockdown"&&Date.now()/1000-b.created>86400), qb=$("#blocksQuiet");
-  if(qb){ qb.hidden=!quietB.length; if(quietB.length){ qb.innerHTML=`${quietB.length} of ${list.length} blocks have not caught anything in over a day. They end by themselves; this only shows them so you can look. <button type="button" class="quiet" id="blocksQuietBtn">${window.BLK_QUIET?"Show all blocks":"Show only these"}</button>`; $("#blocksQuietBtn").onclick=()=>{ window.BLK_QUIET=!window.BLK_QUIET; renderBlocks(d); }; } else window.BLK_QUIET=false; }
-  const items=(window.BLK_QUIET?quietB:list).map(item);
+  if(qb){ qb.hidden=!quietB.length; if(quietB.length){ qb.innerHTML=`${quietB.length} of ${list.length} blocks have not caught anything in over a day. ${quietB.some(b=>b.permanent)?"Those with an end time go by themselves, the others stay until you remove them":"They end by themselves"}; this only shows them so you can look. <button type="button" class="quiet" id="blocksQuietBtn">${window.BLK_QUIET?"Show all blocks":"Show only these"}</button>`; $("#blocksQuietBtn").onclick=()=>{ window.BLK_QUIET=!window.BLK_QUIET; renderBlocks(d); }; } else window.BLK_QUIET=false; }
+  const items=(window.BLK_QUIET?quietB:list).map(item), finding=!!(BLKF.q||BLKF.key);
   const fg=(d.metrics||{}).floodguard||{}, fgEff=d.paused?"<span class='tag plain'>paused</span>":fg.acting?"<span class='tag stop'>blocking</span>":fg.learning?"<span class='tag would'>counting while learning</span>":"<span class='tag would'>watching only</span>";
-  const fgRow=(title,why)=>`<li><div><div class="what">${title}${fgEff}<span class="tag fg">FloodGuard</span></div><div class="why">${why}${adv&&fg.rules&&fg.rules.length?` <span class="rulenum">openHop rule ${fg.rules.join(", ")}</span>`:""}</div></div><div class="acts"><a href="#/floodguard" class="quietlink">FloodGuard</a></div></li>`;
-  const fgItems=[fg.limit?fgRow(`Flood packets from ${fg.limit} or more hops away`,`The radio is ${fg.busy==null?"–":Math.round(fg.busy)+"%"} busy with flood traffic. Direct messages and people SpamGuard knows still get through. Lifts by itself once the radio is quiet.`):"",
-    fg.unscoped?fgRow(`Flood packets with no region, from ${fg.unscoped} or more hops away`,"A fixed hop limit while FloodGuard is on, like MeshCore's flood.max.unscoped."):"",
-    fg.advert?fgRow(`Adverts from ${fg.advert} or more hops away`,"A fixed hop limit while FloodGuard is on, like MeshCore's flood.max.advert."):""].filter(Boolean);
+  const fgRow=(title,why,which)=>`<li><div><div class="what">${title}${fgEff}<span class="tag fg">FloodGuard</span></div><div class="why">${why}${adv&&((fg.rules_by||{})[which]||[]).length?` <span class="rulenum">openHop rule ${fg.rules_by[which].join(", ")}</span>`:""}</div></div><div class="acts"><a href="#/floodguard" class="quietlink">FloodGuard</a></div></li>`;
+  const fgItems=[fg.limit?fgRow(`Flood packets from ${fg.limit} or more hops away`,`The radio is ${fg.busy==null?"–":Math.round(fg.busy)+"%"} busy. ${fg.spares?`People's messages still get through${(fg.guards||[]).length?", except kinds that are most of the flood":""}.`:"This goes by distance only, so messages from that far away are held too."} Lifts by itself once the radio is quiet.`,"limit"):"",
+    fg.unscoped?fgRow(`Flood packets with no region, from ${fg.unscoped} or more hops away`,"A fixed hop limit while FloodGuard is on, like MeshCore's flood.max.unscoped.","unscoped"):"",
+    fg.advert?fgRow(`Adverts from ${fg.advert} or more hops away`,"A fixed hop limit while FloodGuard is on, like MeshCore's flood.max.advert.","advert"):""].filter(Boolean), fgKinds=["limit","unscoped","advert"].filter(k=>fg[k]);
   items.unshift(...fgItems);
-  fold("blocks","blocksFold",items,`<li><p class="empty">Nothing is blocked. SpamGuard will add blocks here when spam turns up.</p></li>`,matchMedia("(max-width:640px)").matches?5:0);
+  if(finding){   // the short-lived ones too, whatever the Advanced switch says: one of them may be the answer
+    const all=list.concat(dups).map(b=>[b,item(b)]), hit=BLKF.key?all.filter(([b])=>b.key===BLKF.key):all.filter(([b,h])=>blkHit(b,h,BLKF.q));
+    const rows=hit.map(x=>x[1]).concat(BLKF.q?fgItems.filter((h,i)=>blkText(h).includes(BLKF.q.toLowerCase())||((fg.rules_by||{})[fgKinds[i]]||[]).map(String).includes(BLKF.q)):[]);
+    const rule=/^\d{3,}$/.test(BLKF.q)&&!rows.length?((d.rule_summary||{}).rules||[]).find(r=>String(r[0])===BLKF.q):null;
+    items.length=0; items.push(...rows);
+    $("#blkFindNote").textContent=BLKF.key?(rows.length?"This is the block that stopped that message.":"That block has ended, so it isn't stopping anything now. How the blocks are doing, further down with Advanced on, may still list it.")
+      :rule?`Rule ${rule[0]} isn't a block: ${rule[3]}.`:rows.length?`${rows.length} of ${list.length+dups.length+fgItems.length} match.`:"No block matches that. If a message was stopped, open it under Messages: it links to the block.";
+  }
+  $("#blkFindNote").hidden=$("#blkFindClear").hidden=!finding; if(finding&&qb) qb.hidden=true;
+  fold("blocks","blocksFold",items,`<li><p class="empty">${finding?"Nothing to show.":"Nothing is blocked. SpamGuard will add blocks here when spam turns up."}</p></li>`,matchMedia("(max-width:640px)").matches?5:0);
   const ded=d.summary.dedupe_rules;
   const wasOpen=!!document.querySelector("#blocksMore details[open]");
   $("#blocksMore").innerHTML=!adv?(ded?esc(`Plus ${ded} short-lived duplicate block${ded===1?"":"s"}, each stopping a repeat of a message seen in the last few minutes.`):"")
@@ -2069,22 +2091,6 @@ function renderSigned(d){
     <div class="acts">${btn("Trust it","/accept_signer",{kid:x.kid},"go")}${btn("Not now","/dismiss_signer",{kid:x.kid},"quiet")}</div></li>`).join("");
   $("#signedTrusted").innerHTML=tr.map(x=>`<li><div><div class="what">Trusted key <span class="route">${esc(x.kid.slice(0,8))}</span> as ${esc(x.name)}</div></div>
     <div class="acts">${btn("Stop trusting","/unbind_signer",{kid:x.kid},"quiet")}</div></li>`).join("");
-}
-
-/* ---------- replay watch (experimental, flags only) ---------- */
-// No readable sender (direct messages, requests and channels SpamGuard has no key for): say what the packet was instead
-const RW_KINDS={0:"Request",1:"Response",2:"Direct message",3:"Acknowledgement",4:"Advert",5:"Channel message",6:"Channel data",7:"Anonymous request",8:"Path update",9:"Trace"};
-function rwKindName(x){ const k=RW_KINDS[x.ptype]; if(!k) return "Unknown packet"; return x.tag&&(x.ptype===5||x.ptype===6)?`${k}, channel tag ${x.tag} (contents encrypted)`:`${k} (contents encrypted)`; }
-function renderReplayWatch(d){
-  const r=d.replay_watch, sec=$("#rwSec"); sec.hidden=!(r&&r.on); if(!r||!r.on) return;
-  const t=(k,v)=>`<div><dt>${esc(k)}</dt><dd>${fmtN(v)}</dd></div>`;
-  $("#rwKpis").innerHTML=t("Same packet, later",r.packet)+t("Signed message copied",r.signed)+t("Old advert played back",r.advert);
-  $("#rwKpis").style.setProperty("--n","3");
-  const now=Date.now()/1000, days=(r.days||[]).map((n,i)=>{ const when=new Date((now-(6-i)*86400)*1000); const full=when.toLocaleDateString([],{weekday:"long",day:"numeric",month:"short"}); return {x:n,label:when.toLocaleDateString([],{weekday:"short"}),full,tip:`${full}: ${n} flagged`}; });
-  columns($("#chartRw"),days,{every:1,col:"Day",cols:[["x","Flagged"]],segs:["x"]});
-  $("#chartRw").setAttribute("aria-label",`Packets flagged as possible replays each day, last 7 days, not counting old adverts: ${(r.days||[]).join(", ")}.`);
-  const kind={packet:"heard again",signed:"signed message heard again",advert:"advert older than one already heard"};
-  $("#rwList").innerHTML=(r.latest||[]).map(x=>`<li><span class="what">${esc(x.sender||rwKindName(x))}${x.channel?`, ${esc(x.channel)}`:""}: ${esc(kind[x.kind]||x.kind)}</span><span class="why">${ago(x.ts)}${x.kind==="advert"?"":`, ${x.gap>=3600?Math.round(x.gap/3600)+" h":Math.max(1,Math.round(x.gap/60))+" min"} after it first passed`}, came in via <span class="route">${esc(x.hop||"?")}</span>${x.same_way===true?", the same way as before":x.same_way===false?` (first via <span class="route">${esc(x.first_way)}</span>)`:""}${x.hops?`, ${x.hops} hops${x.hops>=32?" (a very long route, possibly a damaged or made-up path)":""}`:""}</span></li>`).join("");
 }
 
 /* ---------- most held, last 7 days ---------- */
@@ -2118,7 +2124,7 @@ function chAuto(r){ const a=r.auto; if(!a) return "";
   return `. Protection was switched on by itself on ${chdDay(a.on_at)} after a 72 hour watch, where ${fmtN(a.would)} would have been held. Messages held since then are held for real`; }
 function provTag(k){ return `<b>${k==="measured"?"Measured":k==="estimated"?"Estimated":"Not available"}:</b>`; }
 function chdBtn(r){ if(!(r.kind==="unnamed"||((r.kind==="read"||r.kind==="found")&&r.d30))) return ""; const k=chdKey(r), on=CHD.open.has(k);
-  return `<button type="button" class="quiet ch-more" data-chdetail="${esc(k)}" aria-expanded="${on}">${on?"Hide details":"Details"}</button><div class="ch-detail" data-chdetail-panel="${esc(k)}"${on?"":" hidden"}></div>`; }
+  return `&nbsp; <button type="button" class="quiet ch-more" data-chdetail="${esc(k)}" aria-expanded="${on}">${on?"Hide details":"Details"}</button><div class="ch-detail" data-chdetail-panel="${esc(k)}"${on?"":" hidden"}></div>`; }
 function chdWhen(ts){ return ts?new Date(ts*1000).toLocaleString([],{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"never"; }
 function chdDay(ts){ return ts?new Date(ts*1000).toLocaleDateString([],{weekday:"short",day:"numeric",month:"short"}):"never"; }
 function chdBars(s){ const m=Math.max(1,...s.map(x=>x[1])), w=300, h=60, pl=30, pb=12, bw=(w-pl-4)/s.length;
@@ -2178,7 +2184,7 @@ function renderChHeard(d){
   const n=pick==="all"?want.length:Math.min(want.length,+pick||10), rows=want.slice(0,n), top=Math.max(1,...all.map(r=>r.d7));
   $("#chTopNote").textContent=(want.length?`Showing ${n} of ${want.length}${kind==="all"&&!unHid?"":" ("+all.length+" in all)"}`:"None of these")
     +(unHid?`, ${unHid} unnamed hidden`:"");
-  const TAG={read:["Read and protected","stop"],found:["Found, counted only","plain"],unnamed:["No name known, can't be read","plain"]};
+  const TAG={read:["Read and protected","ok"],found:["Found, counted only","plain"],unnamed:["No name known, can't be read","plain"]};
   $("#chHeard").innerHTML=rows.map((r,i)=>{ const t=r.kind==="read"&&r.watch?["Read, counted only","plain"]:r.kind==="read"&&r.botsafe?["Bot-safe","plain"]:TAG[r.kind];
     if(r.kind==="read"&&!r.d30) return `<li class="ch-row ch-empty"><span class="ch-rank">${i+1}</span><div class="ch-main"><div class="ch-line"><b>${esc(r.name)}</b><span class="tag ${t[1]}">${t[0]}</span><span class="explain">Not heard yet${/^#public$/i.test(r.name)?". This is not the main Public channel, so it will hear very little":""}</span></div></div></li>`;
     return `<li class="ch-row"><span class="ch-rank">${i+1}</span><div class="ch-main"><div class="ch-line"><b>${r.kind==="unnamed"?`Unnamed channel <span class="explain">tag ${esc((r.name.match(/\(([0-9A-F]{2})\)/)||[])[1]||"?")}</span>`:esc(r.name)}</b><span class="tag ${t[1]}">${t[0]}</span>${r.bots?`<span class="tag would">${r.bots_by==="traffic"?"looks automated?":"bot channel"}</span>`:""}${r.kind==="found"?`<button type="button" class="quiet ch-prot" data-chprotect="${esc(r.name)}">${r.bots?"Protect, bot-safe":"Protect"}</button>`:""}${r.alert?`<span class="tag would">${r.alert==="names"?"many new names":"surging"}</span>`:""}${r.auto&&r.auto.state==="on"?`<button type="button" class="quiet ch-prot" data-p="/auto_chan_undo" data-b="${esc(JSON.stringify({name:r.name}))}" onclick="act(this)">Undo auto-protection</button>`:""}</div>
@@ -2205,7 +2211,6 @@ function renderChannels(d){
     return `<li><div><div class="what">${esc(c)}${c==="Public"?" <span class='explain'>(the main channel, always read)</span>":""}</div><div class="why">${WHY[m]}${(d.channel_notes||{})[c]?`. ${esc(d.channel_notes[c])}`:""}${/^#public$/i.test(c)?". This is not the main Public channel, which is always read, so it will hear very little":""}${nnAdvice(d,c,m)}${(d.chan_new||{})[c]?`. New names a day: usually ${fmtN(d.chan_new[c].median)}, busiest ${fmtN(d.chan_new[c].busiest)} in ${d.chan_new[c].days} days; ${fmtN(d.chan_new[c].today)} today`:""}</div></div>
       <div class="acts"><label class="explain" for="chm-${esc(c)}">Protection</label><select id="chm-${esc(c)}" data-chb="${esc(c)}"><option value="full" ${m==="full"?"selected":""}>Block spam</option><option value="botsafe" ${m==="botsafe"?"selected":""}>Bot-safe</option><option value="watch" ${m==="watch"?"selected":""}>Count only</option></select>${c==="Public"?"":btn("Remove","/remove_channel",{name:c},"quiet danger")}</div></li>`; }).join("")
     +(d.channels.length>chShown.length&&!q?`<li><span class="explain">and ${d.channels.length-chShown.length} more (search, or Show all)</span></li>`:"");
-  $("#crossRow").hidden=d.channels.length<2; if(document.activeElement!==$("#crossCh")) $("#crossCh").checked=!!d.cross_channel_blocks;
   $("#chChoiceBox").hidden=!choices.length;
   const pick=choices.filter(hit), pickShown=chAll||q?pick.slice(0,300):pick.slice(0,12);
   $("#chChoiceCount").textContent=`(${choices.length})`;
@@ -2280,7 +2285,7 @@ function pplRender(){
         ${p.device&&p.device.also.length?`<dt>Also called</dt><dd>${p.device.also.map(n=>`<button type="button" class="quietlink" data-pf="${esc(n)}">${esc(n)}</button>`).join(", ")} <span class="explain">names the same device has used in the last month</span></dd>`:""}
         ${p.device&&p.device.devices>1?`<dt>Devices</dt><dd>${fmtN(p.device.devices)} devices have used this name in the last month <span class="explain">from their signed adverts</span></dd>`:""}
         ${p.last_route?`<dt>Last route</dt><dd>${code(p.last_route)} <span class="explain">${ago(p.last_route_at)}</span></dd>`:""}
-        ${p.spam?`<dt>Held</dt><dd>${fmtN(p.spam.copies)} of ${fmtN(p.spam.msgs)} messages in the last 7 days</dd>
+        ${p.spam?`<dt>Held</dt><dd>${fmtN(p.spam.copies)} of ${fmtN(p.spam.msgs)} messages in the last 7 days. <a href="#/blocks?q=${encodeURIComponent(p.name)}">See the blocks on this name</a></dd>
           ${p.spam.holds.length?`<dt>Holding now</dt><dd>${p.spam.holds.map(esc).join("<br>")}${p.spam.until?` <span class="explain">${left(Math.max(0,p.spam.until-Date.now()/1000))}</span>`:""}</dd>`:""}
           ${p.dims?`<dt>What is on record</dt><dd class="explain">${p.dims.map(x=>`<b>${esc(x.dim)}:</b> ${esc(x.label)} ${x.facts.length?`<span class="small">(${x.facts.map(esc).join("; ")})</span>`:""}`).join("<br>")}<br><span class="small">Five separate lines with no total. They are notes only and decide nothing.</span></dd>`:""}
           ${p.changed?`<dt>Changed lately</dt><dd>${p.changed.map(x=>x.kind==="back"?`${provTag("measured")} back after ${x.after_days} days quiet.`:`${provTag("measured")} ${fmtN(x.last_day)} messages in the last day against about ${x.usual_per_day} a day before.`).join(" ")} <span class="explain">This is only a note: trust and holds are unchanged, and a change of habit is often innocent.</span> ${btn("Hide","/dismiss_change",{name:p.name},"quiet")}</dd>`:""}
@@ -2353,7 +2358,7 @@ function profApply(name){
   const p=(S.profiles.list||[]).find(x=>x.name===name); if(!p) return;
   const diff=profDiff(S,p);
   if(!diff.length){ toast("Nothing would change: these settings are already in force"); return; }
-  if(!confirm(`Apply the profile "${name}"?\n\nThis changes:\n${diff.join("\n")}\n\nChannels, exceptions, the mode and the evidence log stay as they are.`)) return;
+  if(!confirm(`Apply the profile "${name}"?\n\nThis changes:\n${diff.join("\n")}\n\n"default" means the profile doesn't hold that setting, so it goes back to its default. Channels, exceptions, the mode and the evidence log stay as they are.`)) return;
   post("/profile_apply",{name});
 }
 function profExport(name){
@@ -2366,7 +2371,6 @@ $("#profSave").onclick=()=>{ const n=$("#profName").value.trim(); if(!n){ toast(
 $("#profFile").onchange=e=>{ const f=e.target.files[0]; if(!f) return; if(f.size>65536){ toast("That file is too big for a profile",true); e.target.value=""; return; }
   f.text().then(t=>{ let p; try{ p=JSON.parse(t); }catch(err){ toast("That file isn't a SpamGuard profile",true); return; } post("/profile_import",{profile:p}); }).finally(()=>{ e.target.value=""; }); };
 $("#channels").addEventListener("change",e=>{ const t=e.target.closest("[data-chb]"); if(t) post("/channel_blocking",{name:t.dataset.chb,mode:t.value}).then(()=>{ if(S) renderChannels(S); }); });
-$("#crossCh").onchange=e=>{ if(e.target.checked&&!confirm("Let SpamGuard's own holds follow spam to every channel? A different person using the same name on another channel would be held too.")){ e.target.checked=false; return; } post("/settings",{cross_channel_blocks:e.target.checked}); };
 $("#decExport").onclick=async()=>{
   const r=await fetch("/decisions_export",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},body:"{}"});
   if(r.status===401){ const k=prompt("Enter the SpamGuard password (listen_api_key in the config file)"); if(k){ store.set("sgkey",k); $("#decExport").click(); } return; }
@@ -2541,7 +2545,7 @@ document.addEventListener("click",e=>{ const b=e.target.closest("[data-msgs]"); 
 const QLOOK={stopped:["Stopped","var(--signal)"],held:["Stopped, may be real","var(--amber)"],letthrough:["Missed spam","var(--stop)"],notpassed:["Not passed on","var(--soft)"],genuine:["Delivered","var(--field)"]};
 let Q={status:"review",auto:true,q:"",group:true,days:1,codes:[],names:[],packets:[],title:"",limit:PGSZ,sel:-1,inc:null,ticks:{},data:null,busy:false,t:0};
 function showMsgs(spec){
-  Q.codes=spec.codes||[]; Q.names=spec.names||[]; Q.packets=spec.packets||[]; Q.title=spec.title||""; Q.status="all"; Q.auto=false; Q.days=7; Q.sel=-1; Q.ticks={};
+  Q.codes=spec.codes||[]; Q.names=spec.names||[]; Q.packets=spec.packets||[]; Q.block=spec.block||""; Q.title=spec.title||""; Q.status="all"; Q.auto=false; Q.days=7; Q.sel=-1; Q.ticks={};
   Q.q=spec.q||""; $("#qFind").value=Q.q;   // 6.67.0: a table row can open the messages behind it by words too
   $("#qDays").value="7";
   if(location.hash.split("?")[0]!=="#/messages") location.hash="#/messages"; else qLoad();
@@ -2550,7 +2554,7 @@ async function qLoad(){
   if(Q.busy){ Q.again=true; return; } Q.busy=true; Q.again=false; Q.t=Date.now();
   try{
     const r=await fetch("/quarantine",{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":store.get("sgkey")||""},
-      body:JSON.stringify({status:Q.status,q:Q.q,group:Q.group,days:Q.days,codes:Q.codes,names:Q.names,packets:Q.packets,limit:Q.limit})});
+      body:JSON.stringify({status:Q.status,q:Q.q,group:Q.group,days:Q.days,codes:Q.codes,names:Q.names,packets:Q.packets,block:Q.block||"",limit:Q.limit})});
     if(r.status===401){ Q.busy=false; const k=prompt("Enter the SpamGuard password (listen_api_key in the config file)"); if(k){ store.set("sgkey",k); return qLoad(); } $("#qNote").textContent="The message list needs SpamGuard's password."; return; }
     const d=await r.json();
     if(d.error){ $("#qNote").textContent=d.error; }
@@ -2562,20 +2566,18 @@ async function qLoad(){
 }
 function qAge(ts){ const m=Math.max(1,Math.round((Date.now()/1000-ts)/60)); return m<90?m+" minutes":m<2880?Math.round(m/60)+" hours":Math.round(m/1440)+" days"; }
 function qWhen(ts){ return new Date(ts*1000).toLocaleString([],Q.days>1?{weekday:"short",hour:"2-digit",minute:"2-digit"}:{hour:"2-digit",minute:"2-digit"}); }
-function rwTag(r){ return r.replay_watch?` <span class="tag sus">Possible replay</span>`:""; }
-function rwWhy(w){ if(!w) return ""; const g=w.gap>=3600?Math.round(w.gap/3600)+" h":Math.max(1,Math.round(w.gap/60))+" min"; const way=w.same_way===true?`, and came the same way (via ${w.hop})`:w.same_way===false?`, first via ${w.first_way} and now via ${w.hop}`:""; return w.kind==="advert"?"An advert older than one already heard from this node":`The same packet${w.kind==="signed"?" (a signed message)":""} first passed ${g} earlier${way}${w.hops?`, ${w.hops} hops`:""}. Flagged only, passed on as normal`; }
 function qRender(){
   const d=Q.data; if(!d) return;
   const c=d.counts||{}, all=d.total||0;
   $("#qChips").innerHTML=[["review","To review",c.review||0,"var(--amber)"],["all","All",all,"var(--ink)"]].concat(Object.keys(QLOOK).filter(k=>((k!=="held"||c.settled)&&(k!=="notpassed"||c.notpassed))||Q.status===k).map(k=>[k,QLOOK[k][0],c[k]||0,QLOOK[k][1]])).concat([["reviewed","Answered",c.reviewed||0,"var(--field)"]]).concat(c.undecided||Q.status==="undecided"?[["undecided","Undecided",c.undecided||0,"var(--soft)"]]:[]).concat(c.matched?[["matched","Matched your answers",c.matched,"var(--soft)"]]:[]).concat((c.unlisted_new||0)+(c.unlisted_botsafe||0)||Q.status==="unlisted"?[["unlisted","Left off Missed spam",(c.unlisted_new||0)+(c.unlisted_botsafe||0),"var(--soft)"]]:[])
     .map(([k,l,n,col])=>`<button type="button" class="quiet" data-q="${k}" aria-pressed="${Q.status===k}"><i style="background:${col}" aria-hidden="true"></i>${esc(l)} <b>${fmtN(n)}</b></button>`).join("");
-  const fl=Q.codes.length||Q.names.length||Q.packets.length?`<span class="chip">${esc(Q.title||"Filtered")} <button type="button" class="quiet" id="qClear" aria-label="Remove this filter">✕</button></span>`:"";
+  const fl=Q.codes.length||Q.names.length||Q.packets.length||Q.block?`<span class="chip">${esc(Q.title||"Filtered")} <button type="button" class="quiet" id="qClear" aria-label="Remove this filter">✕</button></span>`:"";
   $("#qFilters").innerHTML=fl;
   const what={review:"messages waiting for your answer",reviewed:"messages you have answered",undecided:"messages you left undecided. Nothing was marked, and you can answer them at any time",matched:"messages SpamGuard matched to one you said was spam (you can still answer them)",all:"messages you haven't answered",stopped:"messages SpamGuard stopped",held:"messages stopped that may be from a real person (they also show under To review until answered)",letthrough:"messages that looked like spam but went out (already sent, so answering only teaches SpamGuard)",genuine:"messages delivered as normal",notpassed:"messages openHop didn't pass on although SpamGuard had nothing against them, mostly FloodGuard's hop limit while the radio was congested",unlisted:`messages left off Missed spam: ${fmtN(c.unlisted_new||0)} from new arrivals on a familiar way in, ${fmtN(c.unlisted_botsafe||0)} on Bot-safe channels`}[Q.status];
-  $("#qShowing").textContent=`${fmtN(d.shown)} ${what}, last ${d.days===1?"24 hours":"7 days"}${Q.group&&d.rows.length<d.shown?`, ${d.rows.length} after grouping copies`:""}${d.groups&&d.groups<d.rows.length?`, in ${d.groups} group${d.groups===1?"":"s"} of similar messages`:""}${Q.status==="review"&&d.review_wait?`. Oldest has waited ${qAge(d.review_wait.oldest)}${d.review_wait.over_day?`, ${fmtN(d.review_wait.over_day)} for more than a day`:""}`:""}`;
+  $("#qShowing").textContent=`${fmtN(d.shown)} ${what}, last ${d.days===1?"24 hours":"7 days"}${Q.group&&d.rows.length<d.shown?`. The newest ${d.rows.length} are listed, copies together`:""}${d.groups&&d.groups<d.rows.length?`, in ${d.groups} group${d.groups===1?"":"s"} of similar messages`:""}${Q.status==="review"&&d.review_wait?`. Oldest has waited ${qAge(d.review_wait.oldest)}${d.review_wait.over_day?`, ${fmtN(d.review_wait.over_day)} for more than a day`:""}`:""}`;
   const rows=d.rows;
   $("#qList").innerHTML=rows.length?rows.map((r,i)=>`<li class="${i===Q.sel?"sel":""}"><input type="checkbox" data-qt="${i}" ${Q.ticks[i]?"checked":""} aria-label="Select the message from ${esc(r.sender)}">
-    <button type="button" class="q-open" data-qi="${i}" aria-label="Open the message from ${esc(r.sender)}"><span class="q-line"><b>${esc(r.sender)}</b>${copyTag(r.copy)}${rwTag(r)}<span class="explain">${qWhen(r.ts)}${r.channel&&r.channel!=="Public"?", "+esc(r.channel):""}</span></span>
+    <button type="button" class="q-open" data-qi="${i}" aria-label="Open the message from ${esc(r.sender)}"><span class="q-line"><b>${esc(r.sender)}</b>${copyTag(r.copy)}<span class="explain">${qWhen(r.ts)}${r.channel&&r.channel!=="Public"?", "+esc(r.channel):""}</span></span>
       <span class="q-txt">${r.reaction?`<span class="explain">Reacted ${esc(r.reaction.emoji)} to ${esc(r.reaction.to)}</span>`:esc(r.text)}</span><span class="explain">${esc(r.why)}</span></button>
     <span class="q-line" style="justify-content:flex-end">${r.group_size>1&&(i===0||rows[i-1].group!==r.group)?`<button type="button" class="quiet q-grp" data-qg="${r.group}">Select these ${r.group_size}</button>`:""}${qLabTag(r)}${r.copies>1?`<span class="q-badge q-genuine" title="${r.copies} copies from ${r.senders} name${r.senders===1?"":"s"}">${r.copies} copies</span>`:""}<span class="q-badge q-${r.status}">${esc(r.status==="stopped"&&d.mode!=="protect"?"Would be stopped":QLOOK[r.status][0]+(r.result==="unknown"?", not confirmed":""))}</span></span></li>`).join("")
     :`<li><p class="empty">${Q.q||fl?"Nothing matches.":Q.status==="review"?"Nothing is waiting for your answer.":Q.status==="undecided"?"Nothing is undecided.":"Nothing here for the last "+(d.days===1?"24 hours":"7 days")+"."}</p></li>`;
@@ -2662,12 +2664,11 @@ function qDetail(){
   const routeBtn=(r.status==="stopped"||r.status==="letthrough")&&hops.length>=2&&!(r.matched||"").startsWith("route:"+rt)
     ?`<button type="button" class="quiet" data-confirm="Block messages that start on route ${esc(rt)}? People SpamGuard knows still get through." data-p="/block_route" data-b="${esc(JSON.stringify({route:rt}))}" onclick="act(this)">Block route ${esc(rt)}</button>`:"";
   box.innerHTML=`<div class="q-line" style="justify-content:space-between"><span class="q-badge q-${r.status}">${esc(r.status==="stopped"&&d.mode!=="protect"?"Would be stopped":QLOOK[r.status][0]+(r.result==="unknown"?", not confirmed":""))}</span><span class="explain">${qWhen(r.ts)}${r.channel?", "+esc(r.channel):""}</span></div>
-    <h3 style="margin:10px 0 0;font-size:1rem">${esc(r.sender)}</h3>
+    <h3 style="margin:10px 0 0;font-size:1rem">${r.sender&&r.sender!=="?"?`<a class="quietlink" href="#/people?q=${encodeURIComponent(r.sender)}" title="See this name under People">${esc(r.sender)}</a>`:esc(r.sender)}</h3>
     <div class="msg-text">${esc(r.text)}</div>
     ${r.reaction?`<p class="explain">An emoji reaction (${esc(r.reaction.emoji)}) to a message from ${esc(r.reaction.to)} heard here, so it isn't counted as a repeat.</p>`:""}
     ${r.label?`<p class="q-labline"><span class="tag ${r.label==="spam"?"stop":"plain"}">${r.label==="spam"?"Spam":r.label==="bot"?"Bot":"Not spam"}</span> ${esc(qLab(r))}${r.label_at?" "+esc(qLabWhen(r.label_at)):""}. </p>`:r.undecided?`<p class="q-labline"><span class="tag plain">Undecided</span> You left this undecided ${esc(qLabWhen(r.undecided))}. It counts neither for nor against anyone. The same words on this channel aren't listed for review again for 30 days.</p>`:""}
-    ${r.replay_watch?`<p class="explain"><span class="tag sus">Possible replay</span> ${esc(rwWhy(r.replay_watch))}.</p>`:""}
-    <dl><dt>Why</dt><dd>${esc(r.why)}</dd>
+    <dl><dt>Why</dt><dd>${esc(r.why)}${r.matched&&(r.status==="held"||r.status==="stopped")?(((S||{}).blocks||[]).some(x=>x.key===r.matched)?`. <a href="#/blocks?b=${encodeURIComponent(r.matched)}" id="qBlk">See the block</a>`:`<span class="explain">. That block has since ended.</span>`):""}</dd>
       <dt>Copies</dt><dd>${r.copies>1?`${r.copies} copies from ${r.senders} name${r.senders===1?"":"s"}`:"Just this one"}</dd>
       <dt>Came in via</dt><dd><span class="route">${esc(r.path)}</span>${hops.length?` ${repLink(hops[0],"See "+hops[0]+" on the map")}`:""}</dd>
       ${r.copy?`<dt>Name</dt><dd>${copyTag(r.copy)} ${esc(r.copy.signs.join(". "))}.</dd>`:""}
@@ -2681,7 +2682,7 @@ function qDetail(){
     <p class="explain" style="margin:8px 0 0">${!r.label&&r.like?"This is a reworded copy of a message you said was spam, so it counts as answered. You can still answer it yourself.":!r.label&&knownName&&r.sender!=="?"?"Spam means this person sent it. Spoofed means someone is using their name: only that name coming through this repeater is held, and the real person still gets through.":r.label?"It stays under Answered. Take it back to undo what your answer did.":r.status==="stopped"||r.status==="held"?"Not spam lifts what held it. It was already stopped, so it can't be sent again. Bot holds just that name here for a week.":r.status==="letthrough"||!r.known?"Spam stops more copies of it. Bot holds just that name here for a week, not its words.":"Your answer helps SpamGuard check itself. Bot holds just that name here for a week."}</p>`;
 }
 $("#qChips").addEventListener("click",e=>{ const b=e.target.closest("[data-q]"); if(!b) return; Q.status=b.dataset.q; Q.sel=-1; Q.ticks={}; Q.limit=PGSZ; qLoad(); });
-$("#qFilters").addEventListener("click",e=>{ if(e.target.id==="qClear"){ Q.codes=[]; Q.names=[]; Q.packets=[]; Q.title=""; Q.sel=-1; qLoad(); } });
+$("#qFilters").addEventListener("click",e=>{ if(e.target.id==="qClear"){ Q.codes=[]; Q.names=[]; Q.packets=[]; Q.block=""; Q.title=""; Q.sel=-1; qLoad(); } });
 let qTimer=null; $("#qFind").addEventListener("input",e=>{ clearTimeout(qTimer); qTimer=setTimeout(()=>{ Q.q=e.target.value; Q.sel=-1; qLoad(); },350); });
 $("#qGroup").addEventListener("change",e=>{ Q.group=e.target.checked; Q.sel=-1; Q.ticks={}; qLoad(); });
 $("#qDays").addEventListener("change",e=>{ Q.days=+e.target.value; Q.sel=-1; Q.ticks={}; qLoad(); });
@@ -2876,12 +2877,12 @@ function render(d, editing){
   if(typeof d.site==="string"&&d.site!==SITE){ SITE=d.site; setTitle(); }
   // While a box or list is being edited, the sections holding form controls are left alone
   // (so typing isn't wiped), but the status, health and messages keep updating.
+  document.documentElement.classList.remove("sgwait");
   renderHeldSummary(d); renderTrustReview(d); renderTop(d); renderProtection(d); renderHistory(d); renderRouteChecks(d); renderAdvisor(d);
   { const care=$("#careSec"); if(care) care.hidden=[...care.querySelectorAll(":scope>.care-part")].every(x=>x.hidden); } renderHeld(d); renderLockdown(d); renderHealth(d); renderUpdate(d); renderRecent(d);
   renderNav(d); renderFloodNav(d); renderFloodPage(d); renderWardrive(d); renderJam(d); if(PAGE==="overview"){ renderOverview(d); loadWork(); } if(PAGE==="sources") renderSources(d);
   renderMostHeld(d);
   renderSigned(d);
-  renderReplayWatch(d);
   renderKnown(d);
   if(!editing){ renderBlocks(d); renderChannels(d); renderChHeard(d); if(document.body.classList.contains("advanced")){ renderAdvanced(d); renderProfiles(d); } else if(!Object.keys(dirty).length) renderSettings(d); }
   $("#ver").textContent="v"+d.version; $("#footVer").textContent="v"+d.version+(d.floodguard_version?" with FloodGuard v"+d.floodguard_version:"");
@@ -2928,7 +2929,7 @@ function route(keepMenu){
   if(p==="exceptions"){ location.replace("#/people"); return; }   // trusted and known names now live on People
   if(p==="held"){ location.replace("#/messages?f=review"); return; }   // held messages are now a filter in Messages
   if(p==="settings"&&!document.body.classList.contains("advanced")) p="display";   // General is an Advanced page; everyone else lands on Display
-  if(!TITLES[p]||(ADV_PAGES.includes(p)&&!document.body.classList.contains("advanced"))) p="overview";
+  if(!TITLES[p]||(ADV_PAGES.includes(p)&&!document.body.classList.contains("advanced"))){ if(TITLES[p]) toast(`${TITLES[p]} is part of Advanced. Switch it on at the bottom of the menu.`); p="overview"; }
   if(p==="linkguard"&&S&&!S.linkguard) p="activity";   // the page exists only while LinkGuard is switched on
   const changed=p!==PAGE; PAGE=p; document.body.dataset.page=p;
   document.querySelectorAll(".page").forEach(el=>el.classList.toggle("on",el.dataset.page===p));
@@ -2940,16 +2941,22 @@ function route(keepMenu){
   if(changed) window.scrollTo(0,0);
   if(changed&&route.ready){ const h=document.querySelector(`.page[data-page="${p}"] h1, .page[data-page="${p}"] h2`); if(h){ h.setAttribute("tabindex","-1"); h.focus({preventScroll:true}); } }
   route.ready=true;
+  const arg=k=>{ const m=location.hash.match(new RegExp("[?&]"+k+"=([^&]*)")); try{ return m?decodeURIComponent(m[1]):""; }catch(e){ return ""; } };
+  if(p==="blocks"){ const k=arg("b"), bq=arg("q"); if(k||bq||BLKF.key) blkFind(bq,k); if(k||bq) window.scrollTo(0,0); }
   if(p==="linkguard") lgLoad();
-  if(p==="people"){ PPL.t=Date.now(); pplLoad(); }
+  if(p==="people"){ const who=arg("q"); if(who){ PPL.q=who; PPL.show="all"; PPL.open=who; $("#pplFind").value=who; } PPL.t=Date.now(); pplLoad(); }
   if(p==="messages"){
     const f=(location.hash.match(/[?&]f=([a-z]+)/)||[])[1];
-    if(f&&(f==="all"||f==="review"||f==="reviewed"||f==="matched"||QLOOK[f])){ Q.status=f; Q.auto=false; Q.packets=[]; Q.codes=[]; Q.names=[]; Q.title=""; Q.sel=-1; Q.ticks={}; }
+    if(f&&(f==="all"||f==="review"||f==="reviewed"||f==="matched"||QLOOK[f])){ Q.status=f; Q.auto=false; Q.packets=[]; Q.codes=[]; Q.names=[]; Q.block=""; Q.title=""; Q.sel=-1; Q.ticks={}; }
     qLoad();
   }
   if(S){ if(p==="overview") renderOverview(S); if(p==="sources") renderSources(S); if(p==="floodguard"){ renderFloodPage(S); renderJam(S); } }
 }
 window.addEventListener("hashchange",()=>route());
+// A link to a page that is part of Advanced opens it, and says so, rather than landing somewhere else without a word.
+document.addEventListener("click",e=>{ const a=e.target.closest&&e.target.closest('a[href^="#/"]'); if(!a||e.defaultPrevented||a.closest("#side")||document.body.classList.contains("advanced")) return;
+  const p=(a.getAttribute("href").match(/^#\/([a-z]+)/)||[])[1]; if(!ADV_PAGES.includes(p)) return;
+  const sw=$("#advToggle"); sw.checked=true; sw.onchange(); toast("That page is part of Advanced, so it is now switched on. The switch is at the bottom of the menu."); });
 document.querySelectorAll(".grp-h").forEach((b,i)=>{
   if(store.get("sggrp"+i)==="0") b.setAttribute("aria-expanded","false");
   b.onclick=()=>{ const o=b.getAttribute("aria-expanded")!=="false"; b.setAttribute("aria-expanded",String(!o)); store.set("sggrp"+i,o?"0":"1"); };
@@ -3275,7 +3282,7 @@ async function loadWork(force){
     const tl=(n,l)=>m.history_trimmed&&n!=null?`<div><b>at least ${fmtN(n)}</b><span>${l}</span></div>`:t(n,l);   // an incomplete record can only say "at least", never a plain zero
     const h=m.this_hour||{}, hr0=new Date((h.from||Math.floor(Date.now()/3600000)*3600)*1000);
     $("#workHour").innerHTML=t(h.messages,"messages since "+hr0.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}))+t(h.stopped,"stopped since "+hr0.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}))+t(m.waiting_for_review,"waiting for you right now, whichever period is shown");
-    $("#workTiles").innerHTML=t(m.interventions_per_1000,"of your answers per 1,000 messages")+t(m.review_volume,"messages listed for review")+t(m.waiting_for_review,"waiting for you now")+t(m.left_undecided,"left undecided by you")+t(m.corrections_per_1000_reviewed,"of your answers per 1,000 reviewed")+tl(m.first_time_marks,"first Not spam answers")+tl(m.repeated_fine_marks,"repeats for a name you had already cleared there")+t(m.trust_grants,"names trusted by your answers, "+m.trust_revoked+" ended"+(m.legacy_trust?", "+m.legacy_trust+" carried over from before":""));
+    $("#workTiles").innerHTML=t(m.interventions_per_1000,"of your answers per 1,000 messages")+t(m.review_volume,"messages listed for review")+t(m.waiting_for_review,"waiting for you now")+t(m.left_undecided,"left undecided by you")+(m.corrections_per_1000_reviewed>1000?"":t(m.corrections_per_1000_reviewed,"of your answers per 1,000 reviewed"))+tl(m.first_time_marks,"first Not spam answers")+tl(m.repeated_fine_marks,"repeats for a name you had already cleared there")+t(m.trust_grants,"names trusted by your answers, "+m.trust_revoked+" ended"+(m.legacy_trust?", "+m.legacy_trust+" carried over from before":""));
     $("#workNote").textContent=`${fmtN(m.not_spam_marks)} Not spam and ${fmtN(m.spam_marks)} Spam answers from you in ${m.days} days. ${fmtN(m.greetings_calmed)} plain greetings were left out of review, counted separately from your answers.${m.greeting_new_name_waves?` ${m.greeting_new_name_waves} time${m.greeting_new_name_waves===1?"":"s"} several new names sent the same greeting close together (only noted, nothing held).`:""}${m.history_trimmed?` The record behind these answers is full, so the start of this period may be undercounted (it goes back to ${new Date(m.history_from*1000).toLocaleDateString()}).`:""} Updated ${new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}.`;
   }catch(e){}
 }
@@ -3309,8 +3316,8 @@ function renderFloodPage(d){
   } else if(fg.limit&&fgLong(fg)){
     const days=(Date.now()/1000-fg.since)/86400;
     h+=`<div class="callout info"><span><strong>Holding back long-distance floods.</strong> Radio ${fg.busy==null?"–":Math.round(fg.busy)+"%"} busy (peak ${Math.round(fg.peak||0)}%), limit ${fg.level}%. Flood packets from ${fg.limit}+ hops ${fgKept(fg)}</span></div>`;
-    if(days>=1&&fg.always_busy) h+=`<p class="explain"><strong>This radio stayed busy all week.</strong> A higher level would not have changed that. ${fg.messages&&fg.messages.extra?`Channel messages now get ${fg.messages.extra} extra hop${fg.messages.extra===1?"":"s"}.`:fg.spares===false?`Switch on "Never hold back people's messages" under <a href="#/settings">Settings</a>.`:(fg.guards||[]).length?"":"People's messages still get through."}</p>`;
-    else if(days>=1) h+=`<p class="explain">It has been on for a day or more, so this site is probably just busy. ${(fg.auto||[]).includes("flood_busy_percent")?"FloodGuard can adjust its busy limit once it has heard enough ordinary traffic, or you":"You"} can raise it under <a href="#/settings">Settings</a>.</p>`;
+    if(days>=1&&fg.always_busy) h+=`<p class="explain"><strong>This radio stayed busy all week.</strong> A higher level would not have changed that. ${fg.messages&&fg.messages.extra?`Channel messages now get ${fg.messages.extra} extra hop${fg.messages.extra===1?"":"s"}.`:fg.spares===false?`Switch on "Never hold back people's messages" in <a href="#/fgsettings">its settings</a>.`:(fg.guards||[]).length?"":"People's messages still get through."}</p>`;
+    else if(days>=1) h+=`<p class="explain">It has been on for a day or more, so this site is probably just busy. ${(fg.auto||[]).includes("flood_busy_percent")?"FloodGuard can adjust its busy limit once it has heard enough ordinary traffic, or you":"You"} can raise it in <a href="#/fgsettings">FloodGuard's settings</a>.</p>`;
   } else if(fg.limit){
     h+=`<div class="callout"><span><strong>Containing a flood.</strong> Radio ${fg.busy==null?"–":Math.round(fg.busy)+"%"} busy (peak ${Math.round(fg.peak||0)}%). Flood packets from ${fg.limit}+ hops ${fgKept(fg)} It lifts by itself when the radio is quiet.</span></div>`;
   } else {
@@ -3393,10 +3400,10 @@ function renderOverview(d){
     const todo=(d.to_review||0)+(prt.length?prt.length:0);
     const row=(q,state,txt,href)=>`<div class="p4 p4-${state}"><dt>${q}</dt><dd>${href?`<a href="${href}">${txt}</a>`:txt}</dd></div>`;
     $("#plain4").innerHTML=
-      row("Are we under attack?",sm.attack_now||fgm.acting?"warn":"ok",sm.attack_now?"Yes, spam is arriving in a campaign right now."+(fgm.acting?" FloodGuard is also containing a flood.":""):fgm.acting?({busier:"Busier than usual for this hour, and FloodGuard is containing it.",usual:"FloodGuard is limiting long-distance packets, but the radio is about as busy as usual for this hour.",quieter:"FloodGuard is limiting long-distance packets, but the radio is quieter than usual for this hour."}[(fgm.baseline||{}).state]||"A flood, and FloodGuard is containing it."):"No sign of one in the last hour.","#/blocks")+
+      row("Are we under attack?",sm.attack_now||fgm.acting?"warn":"ok",sm.attack_now?"Yes, spam is arriving in a campaign right now."+(fgm.acting?" FloodGuard is also containing a flood.":""):fgm.acting?({busier:"Busier than usual for this hour, and FloodGuard is containing it.",usual:"FloodGuard is limiting long-distance packets, but the radio is about as busy as usual for this hour.",quieter:"FloodGuard is limiting long-distance packets, but the radio is quieter than usual for this hour."}[(fgm.baseline||{}).state]||(fgm.since&&Date.now()/1000-fgm.since>172800?`No sign of a new one. The radio has been busy for ${Math.floor((Date.now()/1000-fgm.since)/86400)} days, so FloodGuard is limiting packets from far away.`:"A flood, and FloodGuard is containing it.")):"No sign of one in the last hour.",!sm.attack_now&&fgm.acting&&fgm.limit?"#/floodguard":"#/blocks")+
       row("Is it being handled?",mon?"warn":"ok",mon?`Monitor only: ${fmtN(a.c)} would have been stopped in 24 hours, nothing is blocked.`:`${fmtN(a.c)} spam stopped in 24 hours${a.x?`, ${fmtN(a.x)} looked like spam but got through`:""}.`,"#/messages?f=stopped")+
       row("Is genuine traffic affected?",ql.wrongly_held?"warn":"ok",ql.read>0?(ql.wrongly_held?`At least ${fmtN(ql.wrongly_held)} genuine message${ql.wrongly_held===1?"":"s"} held this week, from your answers.`:"None you have told us about this week."):"Not known yet: answer a few messages to find out.","#/blocks")+
-      row("Is there anything for me to do?",todo?"warn":"ok",todo?`${d.to_review?`${fmtN(d.to_review)} message${d.to_review===1?"":"s"} to review`:""}${d.to_review&&prt.length?" and ":""}${prt.length?`${prt.length} thing${prt.length===1?"":"s"} to look at in Protection`:""}.`:"No, nothing is waiting.",d.to_review?"#/messages?f=review":""); }
+      row("Is there anything for me to do?",todo?"warn":"ok",todo?`${d.to_review?`${fmtN(d.to_review)} message${d.to_review===1?"":"s"} to review`:""}${d.to_review&&prt.length?" and ":""}${prt.length?`${prt.length} thing${prt.length===1?"":"s"} to look at in Protection`:""}.`:((d.service||{}).warnings||[]).length?`Nothing is waiting. Health has ${d.service.warnings.length===1?"one thing":`${d.service.warnings.length} things`} worth a look when you have time.`:"No, nothing is waiting.",d.to_review?"#/messages?f=review":!todo&&((d.service||{}).warnings||[]).length?"#/health":""); }
   const tile=(t,v,sub,cls,go,href)=>`<div${cls?` class="${cls}"`:""}><dt>${t.replace(/ (h|days)\b/g,"&nbsp;$1")}</dt><dd>${go||href?`<a class="tile-go" href="${href||"#/messages?f="+go}" aria-label="${esc(v)} ${esc(t)}: show them">${v}</a>`:v}<small>${String(sub||"").replace(/ (h|days)\b/g,"&nbsp;$1")}</small></dd></div>`;
   $("#kpis").innerHTML=
     tile("Spam stopped, 24 h",fmtN(a.c),`${fmtN(w.c)} in 7 days`,"","stopped")+
@@ -3404,7 +3411,7 @@ function renderOverview(d){
     tile("Spam share of channel traffic",a.spam_share==null?"–":a.spam_share+"%",`${fmtN(a.spam)} of ${fmtN(a.m)} messages, 24 h`,"","all")+
     tile("Airtime saved, 24 h",m.radio_known?fmtAir(a.a):"–",m.radio_known?`${fmtAir(w.a)} in 7 days`:"needs openHop's radio settings")+
     tile("To review",fmtN(d.to_review||0),d.to_review_stale?"couldn't refresh, last count shown":d.to_review?"spam or not?":"nothing waiting","","review")+
-    tile("Known people",fmtN((d.known||{}).count),(d.known||{}).learning?`getting to know ${d.known.learning} more`:"let through blocks","adv-tile","","#/people")+
+    tile("Known people",fmtN((d.known||{}).count),(d.known||{}).waiting?`${fmtN(d.known.waiting)} newer ones held with new names for now`:(d.known||{}).learning?`getting to know ${d.known.learning} more`:"let through blocks","adv-tile","","#/people")+
     tile("Active blocks",fmtN(d.summary.active_blocks),`${d.summary.rules_written} rules in openHop`,"","","#/blocks")+
     ((m.floodguard||{}).enabled?tile("Flood packets stopped, 24 h",fmtN(a.fc||0),m.radio_known&&a.fs?`${fmtAir(a.fs)} of airtime saved`:`${fmtN(w.fc||0)} in 7 days`,"adv-tile","","#/floodguard"):"");
   // all tiles in one row on wide screens, however many there are

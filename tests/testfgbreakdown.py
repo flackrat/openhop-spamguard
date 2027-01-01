@@ -19,7 +19,7 @@ def pkt(ts,rule,ptype=5,route=1,hops=20):
             "transmitted":False,"is_duplicate":False,"packet_hash":os.urandom(8).hex(),
             "original_path":json.dumps([os.urandom(1).hex().upper() for _ in range(hops)]),"payload":"00",
             "drop_reason":f"Policy blocked packet (rule {rule})" if rule else ""}
-t0=now-1800
+t0=now-1800; t0-=60 if t0%3600>3540 else 0   # all of it in one hour, whenever this runs
 for i in range(5): g.fg_observe(pkt(t0+i,901))
 for i in range(3): g.fg_observe(pkt(t0+10+i,902))
 for i in range(2): g.fg_observe(pkt(t0+20+i,903,ptype=4))

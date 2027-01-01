@@ -21,7 +21,7 @@ main, tail = g.build_rule_sets()
 allr=main+tail; names=[r["name"] for r in allr]
 check(len(allr)<=20, f"never more than the limit: {len(allr)}")
 check(any("wardriving" in n for n in names),"the wardriving rule is kept")
-check(sum("floodguard" in n for n in names)==3,"all FloodGuard rules are kept (limit, unscoped, adverts)")
+check(sum("floodguard" in n for n in names)==4,"all FloodGuard rules are kept (limit, the two for no region, adverts)")
 ki=[i for i,r in enumerate(tail) if "known-people" in r["name"]]; fi=[i for i,r in enumerate(tail) if "flood-limit" in r["name"]]
 check(ki and fi and ki[0]<fi[0],"with the known-people rule before them")
 check(any("text:" in n for n in names),"and the blocks share what's left")

@@ -324,14 +324,6 @@ gy.known["Quick Sleeper"]=[time.time()-2*86400,time.time()-8000,4]
 oy=series(gy,my,"Quick Sleeper",lambda i:" ".join(w+",.;:"[(i+j)%4] for j,w in enumerate(PLAIN.split())))
 check(any(b["kind"]=="imposter" and b.get("who")=="Quick Sleeper" for b in gy.blocks.values()) and sum(oy)>=6,f"a name only just known, then the same thing all day, is held through the way those copies came ({sum(oy)} of 12)")
 check(my.decide("Quick Sleeper","evening all",["4C","D2"])=="allow","and still gets through any other way")
-# packed text: experimental, off by default
-check(sg.DEFAULT_CONFIG["packed_text_junk"] is False and sg.META_BY_KEY["packed_text_junk"]["group"]=="Experimental","packed-text hold is experimental and off")
-mp2,gp2=new(symbol_junk=True)
-check(mp2.decide("NEWNAME1","mct:Ab3xYz9+/qqqqqqqqqqqqqqqqq",["F1"])=="allow","off: nothing held")
-gp2.apply_settings({"packed_text_junk":True}); sync(gp2)
-check(mp2.decide("NEWNAME1","mct:Ab3xYz9+/qqqqqqqqqqqqqqqqq",["F1"])=="drop","on: held from a name it doesn't know")
-gp2.allow_senders.add("Ann Hill"); sync(gp2)
-check(mp2.decide("Ann Hill","mcmp3:Ab3xYz9+/qqqqqqqqqqqqqq",["4C"])=="allow","someone it knows gets through")
 # when rules are short, each hold keeps one extra piece
 mt,gt=new()
 for j in range(70):

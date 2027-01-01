@@ -71,7 +71,11 @@ class Mock:
                     if not m.plugins: self.send_response(404); self.end_headers(); return
                     return m.plugins(self, "POST", self.path.split("?")[0], {})
                 body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                m.policy["policy_engine"]=body["policy_engine"]; m.posts+=1
+                pe=body["policy_engine"]; objs=pe["objects"]=dict(pe.get("objects") or {})
+                # openHop builds these two from its own Groups page at every save (1.1.2 to 1.1.6), whatever was sent
+                gs=m.policy.get("groups") or {}; ids=lambda k: {x["id"]:[e["value"] for e in x.get("entries",[])] for x in gs.get(k,[])}
+                objs["channel_hash_groups"]=ids("channel_hashes"); objs["pubkey_groups"]=ids("pubkeys")
+                m.policy["policy_engine"]=pe; m.posts+=1
                 self.send_response(200); self.end_headers(); self.wfile.write(b'{"success":true}')
         self.srv=ThreadingHTTPServer(("127.0.0.1",port),H); threading.Thread(target=self.srv.serve_forever,daemon=True).start()
     def add(self, sender, text, path, ago=0, key=sg.PUBLIC_CHANNEL_KEY, rssi=None):
